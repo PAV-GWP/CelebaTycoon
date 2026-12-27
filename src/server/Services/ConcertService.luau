@@ -12,6 +12,7 @@ local Analytics = require(script.Parent.Analytics)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local LevelService = require(script.Parent.LevelService)
+local MonetizationService = require(script.Parent.MonetizationService)
 local PlotService = require(script.Parent.PlotService)
 
 type ActiveCue = {
@@ -130,6 +131,13 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 
 	if wasTutorial then
 		Analytics.LogOnboardingStep(player, "FirstConcertDone")
+		MonetizationService.AwardBadge(player, "FirstConcert")
+	end
+	if profile.ManagerLevel >= 5 then
+		MonetizationService.AwardBadge(player, "Level5")
+	end
+	if profile.ManagerLevel >= 10 then
+		MonetizationService.AwardBadge(player, "Level10")
 	end
 	Analytics.LogEconomyEvent(
 		player,

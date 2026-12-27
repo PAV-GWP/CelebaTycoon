@@ -89,9 +89,58 @@ local DICT: { [string]: Entry } = {
 	THEME_pop_fest = { RU = "Поп-фест", EN = "Pop Fest" },
 	THEME_premium = { RU = "Премиум", EN = "Premium" },
 	SHOP_NOTE = {
-		RU = "В плейтесте покупки выключены (цены при релизе тянутся из Roblox Marketplace).",
+		RU = "В плейтесте покупки выключены (при релизе цены подтянутся из Roblox Marketplace).",
 		EN = "Purchases disabled in playtest (live prices come from Roblox Marketplace).",
 	},
+
+	-- Пассы и продукты (ручная локализация без автоперевода)
+	PASS_GOLDEN_STAGE = { RU = "Золотая сцена", EN = "Golden Stage" },
+	PASS_GOLDEN_STAGE_DESC = {
+		RU = "Эксклюзивная золотая отделка и блеск сцены",
+		EN = "Exclusive gold trim and sparkle finish",
+	},
+	PASS_AUTO_COLLECT = { RU = "Авто-сбор кассы", EN = "Auto Collect" },
+	PASS_AUTO_COLLECT_DESC = {
+		RU = "Деньги из кассы сами летят на баланс",
+		EN = "Register cash auto-collects automatically",
+	},
+	PASS_VIP = { RU = "VIP Менеджер", EN = "VIP Manager" },
+	PASS_VIP_DESC = {
+		RU = "VIP-стиль площадки и +25% к доходу",
+		EN = "VIP stage style and +25% income",
+	},
+	PASS_AUTO_UPGRADE = { RU = "Авто-апгрейд", EN = "Auto Upgrade" },
+	PASS_AUTO_UPGRADE_DESC = {
+		RU = "Умная прокачка доступных улучшений",
+		EN = "Smart auto-buy for affordable upgrades",
+	},
+	PASS_DOUBLE_INCOME = { RU = "2x Доход навсегда", EN = "2x Income Forever" },
+	PASS_DOUBLE_INCOME_DESC = {
+		RU = "Удваивает пассив и выплаты с концертов",
+		EN = "Doubles passive and concert payouts",
+	},
+	PASS_MEGA_STAGE = { RU = "Мега-сцена", EN = "Mega Stage" },
+	PASS_MEGA_STAGE_DESC = {
+		RU = "Легендарная купольная сцена со световым кольцом",
+		EN = "Legendary dome stage with glowing halo",
+	},
+	PROD_CASH_GRANT = { RU = "Кейс с кэшем", EN = "Cash Drop" },
+	PROD_CASH_GRANT_DESC = {
+		RU = "Мгновенный грант (~35% до следующей цели)",
+		EN = "Instant cash grant (~35% to next goal)",
+	},
+	PROD_OFFLINE_DOUBLE = { RU = "x2 Оффлайн-доход", EN = "2x Offline Cash" },
+	PROD_OFFLINE_DOUBLE_DESC = {
+		RU = "Удвой текущую оффлайн-награду",
+		EN = "Double your pending offline reward",
+	},
+	PROD_SERVER_HYPE = { RU = "Серверный Хайп", EN = "Server Hype" },
+	PROD_SERVER_HYPE_DESC = {
+		RU = "15 минут x2 дохода для всего сервера!",
+		EN = "15 min 2x income for the entire server!",
+	},
+	SHOP_SECTION_PASSES = { RU = "ПОСТОЯННЫЕ ПАССЫ", EN = "PERMANENT PASSES" },
+	SHOP_SECTION_BOOSTS = { RU = "РАЗОВЫЕ БУСТЫ", EN = "BOOSTS & DROPS" },
 
 	-- Уведомления
 	NOTIFY_TRACK_READY = { RU = "Новый трек вышел!", EN = "New track dropped!" },

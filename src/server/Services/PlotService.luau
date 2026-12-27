@@ -1,5 +1,9 @@
 --!strict
 
+-- 6-плотовый менеджер с 5 контрастными тирами сцены, тур-автобусом и концертными VFX.
+-- Все координаты внутри плота считаются через локальный CFrame (plotCF),
+-- поэтому оба ряда плотов (z = -56 и z = +56) идеально смотрят на центральный бульвар.
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -19,12 +23,18 @@ export type PlotHandle = {
 	TrashGroups: { [string]: { BasePart } },
 	StagePart: BasePart?,
 	StageTrim: BasePart?,
+	StageTierGroups: { { BasePart } }, -- [2]..[5] progressive stage visuals
 	MicGroup: { BasePart },
 	LightParts: { BasePart },
 	SpotLights: { SpotLight },
 	PromoGroup: { BasePart },
+	TourBusGroup: { BasePart },
 	CarGroups: { { BasePart } },
 	ArtistModels: { [string]: Model },
+	ConfettiEmitters: { ParticleEmitter },
+	SmokeEmitters: { ParticleEmitter },
+	FireEmitters: { ParticleEmitter },
+	EncoreEmitters: { ParticleEmitter },
 	SpawnCFrame: CFrame,
 }
 
@@ -66,7 +76,7 @@ local function makeBillboard(
 	gui.Size = UDim2.fromOffset(180, 48)
 	gui.StudsOffset = offset
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = 75
+	gui.MaxDistance = 85
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
@@ -85,7 +95,7 @@ local function makeBillboard(
 	return label
 end
 
--- Оригинальные стилизованные фигурки 5 вымышленных артистов (без чужих имён/образов)
+-- Оригинальные стилизованные фигурки 5 вымышленных артистов
 local ARTIST_LOOKS: {
 	[string]: {
 		Outfit: Color3,
@@ -133,7 +143,7 @@ local ARTIST_LOOKS: {
 		},
 	}
 
-local function buildArtistModel(celebId: string, basePos: Vector3, parent: Instance): Model
+local function buildArtistModel(celebId: string, worldCF: CFrame, parent: Instance): Model
 	local look = ARTIST_LOOKS[celebId]
 		or {
 			Outfit = Color3.fromRGB(80, 90, 130),
@@ -146,7 +156,7 @@ local function buildArtistModel(celebId: string, basePos: Vector3, parent: Insta
 	model.Name = "Artist_" .. celebId
 	model:SetAttribute("VisibleOnStage", false)
 
-	local cf = CFrame.new(basePos) * CFrame.Angles(0, math.pi, 0) -- лицом к зрителям (+Z)
+	local cf = worldCF * CFrame.Angles(0, math.pi, 0) -- лицом к зрителям (+Z локально)
 	local torso = makePart(
 		"Torso",
 		Vector3.new(2.0, 2.3, 1.1),
@@ -274,7 +284,6 @@ local function buildArtistModel(celebId: string, basePos: Vector3, parent: Insta
 		cap.Shape = Enum.PartType.Ball
 	end
 
-	-- По умолчанию скрываем до выбора на сцене
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			d.Transparency = 1
@@ -284,82 +293,90 @@ local function buildArtistModel(celebId: string, basePos: Vector3, parent: Insta
 	return model
 end
 
-local function buildSpeakerStack(pos: Vector3, parent: Instance)
-	makePart(
-		"SpeakerSub",
-		Vector3.new(4.2, 4.0, 3.4),
-		CFrame.new(pos + Vector3.new(0, 2.0, 0)),
-		Color3.fromRGB(26, 28, 36),
-		parent,
-		Enum.Material.Metal
+local function buildSpeakerStack(cf: CFrame, parent: Instance): { BasePart }
+	local list: { BasePart } = {}
+	table.insert(
+		list,
+		makePart(
+			"SpeakerSub",
+			Vector3.new(4.2, 4.0, 3.4),
+			cf * CFrame.new(0, 2.0, 0),
+			Color3.fromRGB(26, 28, 36),
+			parent,
+			Enum.Material.Metal
+		)
 	)
-	makePart(
-		"SpeakerTop",
-		Vector3.new(3.8, 3.4, 2.8),
-		CFrame.new(pos + Vector3.new(0, 5.7, 0)),
-		Color3.fromRGB(32, 34, 44),
-		parent,
-		Enum.Material.Metal
+	table.insert(
+		list,
+		makePart(
+			"SpeakerTop",
+			Vector3.new(3.8, 3.4, 2.8),
+			cf * CFrame.new(0, 5.7, 0),
+			Color3.fromRGB(32, 34, 44),
+			parent,
+			Enum.Material.Metal
+		)
 	)
 	for _, y in { 2.0, 5.7 } do
 		local cone = makePart(
 			"Cone",
-			Vector3.new(2.3, 2.3, 0.35),
-			CFrame.new(pos + Vector3.new(0, y, 1.72)),
+			Vector3.new(0.35, 2.3, 2.3),
+			cf * CFrame.new(0, y, 1.72) * CFrame.Angles(0, math.rad(90), 0),
 			Color3.fromRGB(58, 62, 74),
 			parent,
 			Enum.Material.Fabric,
 			false
 		)
 		cone.Shape = Enum.PartType.Cylinder
-		cone.Orientation = Vector3.new(0, 90, 0)
+		table.insert(list, cone)
 	end
+	return list
 end
 
-local function buildCar(
-	pos: Vector3,
-	bodyColor: Color3,
-	name: string,
-	parent: Instance
-): { BasePart }
+local function buildCar(cf: CFrame, bodyColor: Color3, name: string, parent: Instance): { BasePart }
 	local parts: { BasePart } = {}
-	local body = makePart(
-		name,
-		Vector3.new(6.2, 1.7, 11.4),
-		CFrame.new(pos + Vector3.new(0, 1.55, 0)),
-		bodyColor,
-		parent,
-		Enum.Material.SmoothPlastic,
-		false
+	table.insert(
+		parts,
+		makePart(
+			name,
+			Vector3.new(6.2, 1.7, 11.4),
+			cf * CFrame.new(0, 1.55, 0),
+			bodyColor,
+			parent,
+			Enum.Material.SmoothPlastic,
+			false
+		)
 	)
-	local cabin = makePart(
-		name .. "_Cabin",
-		Vector3.new(5.4, 1.45, 5.8),
-		CFrame.new(pos + Vector3.new(0, 2.95, -0.4)),
-		Color3.fromRGB(28, 36, 52),
-		parent,
-		Enum.Material.Glass,
-		false
+	table.insert(
+		parts,
+		makePart(
+			name .. "_Cabin",
+			Vector3.new(5.4, 1.45, 5.8),
+			cf * CFrame.new(0, 2.95, -0.4),
+			Color3.fromRGB(28, 36, 52),
+			parent,
+			Enum.Material.Glass,
+			false
+		)
 	)
-	local glow = makePart(
-		name .. "_Underglow",
-		Vector3.new(5.6, 0.18, 10.6),
-		CFrame.new(pos + Vector3.new(0, 0.7, 0)),
-		bodyColor,
-		parent,
-		Enum.Material.Neon,
-		false
+	table.insert(
+		parts,
+		makePart(
+			name .. "_Underglow",
+			Vector3.new(5.6, 0.18, 10.6),
+			cf * CFrame.new(0, 0.7, 0),
+			bodyColor,
+			parent,
+			Enum.Material.Neon,
+			false
+		)
 	)
-	table.insert(parts, body)
-	table.insert(parts, cabin)
-	table.insert(parts, glow)
-
 	for _, wx in { -3.05, 3.05 } do
 		for _, wz in { -3.4, 3.4 } do
 			local wheel = makePart(
 				name .. "_Wheel",
 				Vector3.new(0.8, 1.65, 1.65),
-				CFrame.new(pos + Vector3.new(wx, 1.05, wz)) * CFrame.Angles(0, 0, math.rad(90)),
+				cf * CFrame.new(wx, 1.05, wz) * CFrame.Angles(0, 0, math.rad(90)),
 				Color3.fromRGB(24, 24, 28),
 				parent,
 				Enum.Material.Rubber,
@@ -370,16 +387,18 @@ local function buildCar(
 		end
 	end
 	for _, hx in { -2.0, 2.0 } do
-		local hl = makePart(
-			name .. "_Light",
-			Vector3.new(1.1, 0.42, 0.25),
-			CFrame.new(pos + Vector3.new(hx, 1.6, 5.75)),
-			Color3.fromRGB(255, 248, 214),
-			parent,
-			Enum.Material.Neon,
-			false
+		table.insert(
+			parts,
+			makePart(
+				name .. "_Light",
+				Vector3.new(1.1, 0.42, 0.25),
+				cf * CFrame.new(hx, 1.6, 5.75),
+				Color3.fromRGB(255, 248, 214),
+				parent,
+				Enum.Material.Neon,
+				false
+			)
 		)
-		table.insert(parts, hl)
 	end
 	for _, p in parts do
 		p.Transparency = 1
@@ -387,15 +406,96 @@ local function buildCar(
 	return parts
 end
 
-local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHandle
+-- Стилизованный тур-автобус фанатов (вдохновлено успехом механики автобуса у конкурентов)
+local function buildTourBus(cf: CFrame, parent: Instance): { BasePart }
+	local parts: { BasePart } = {}
+	table.insert(
+		parts,
+		makePart(
+			"TourBusBody",
+			Vector3.new(7.4, 6.2, 16.0),
+			cf * CFrame.new(0, 3.9, 0),
+			Color3.fromRGB(244, 246, 252),
+			parent,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+	)
+	table.insert(
+		parts,
+		makePart(
+			"TourBusStripe",
+			Vector3.new(7.55, 1.2, 16.1),
+			cf * CFrame.new(0, 2.7, 0),
+			Color3.fromRGB(37, 104, 232),
+			parent,
+			Enum.Material.Neon,
+			false
+		)
+	)
+	table.insert(
+		parts,
+		makePart(
+			"TourBusWindows",
+			Vector3.new(7.52, 2.0, 13.6),
+			cf * CFrame.new(0, 5.1, 0),
+			Color3.fromRGB(26, 36, 54),
+			parent,
+			Enum.Material.Glass,
+			false
+		)
+	)
+	for _, wx in { -3.55, 3.55 } do
+		for _, wz in { -4.8, 4.8 } do
+			local w = makePart(
+				"BusWheel",
+				Vector3.new(0.9, 2.1, 2.1),
+				cf * CFrame.new(wx, 1.1, wz) * CFrame.Angles(0, 0, math.rad(90)),
+				Color3.fromRGB(22, 22, 26),
+				parent,
+				Enum.Material.Rubber,
+				false
+			)
+			w.Shape = Enum.PartType.Cylinder
+			table.insert(parts, w)
+		end
+	end
+	for _, p in parts do
+		p.Transparency = 1
+	end
+	return parts
+end
+
+local function makeEmitter(
+	parent: Instance,
+	colorSeq: ColorSequence,
+	sizeSeq: NumberSequence,
+	speed: NumberRange,
+	lifetime: NumberRange,
+	spread: Vector2
+): ParticleEmitter
+	local pe = Instance.new("ParticleEmitter")
+	pe.Enabled = false
+	pe.Rate = 0
+	pe.Color = colorSeq
+	pe.Size = sizeSeq
+	pe.Speed = speed
+	pe.Lifetime = lifetime
+	pe.SpreadAngle = spread
+	pe.Acceleration = Vector3.new(0, -12, 0)
+	pe.LightEmission = 0.65
+	pe.Parent = parent
+	return pe
+end
+
+local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHandle
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. tostring(index)
 
-	-- Площадка с аккуратным бордюром
 	local base = makePart(
 		"Base",
 		Vector3.new(58, 1, 58),
-		CFrame.new(origin + Vector3.new(0, 0.5, 0)),
+		plotCF * CFrame.new(0, 0.5, 0),
 		Color3.fromRGB(54, 58, 70),
 		model,
 		Enum.Material.Concrete
@@ -405,7 +505,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 	makePart(
 		"Walkway",
 		Vector3.new(14, 1.06, 30),
-		CFrame.new(origin + Vector3.new(0, 0.53, 14)),
+		plotCF * CFrame.new(0, 0.53, 14),
 		Color3.fromRGB(76, 80, 96),
 		model,
 		Enum.Material.Pavement,
@@ -415,18 +515,18 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		makePart(
 			"CurbSide",
 			Vector3.new(0.8, 1.35, 58),
-			CFrame.new(origin + Vector3.new(sx, 0.68, 0)),
+			plotCF * CFrame.new(sx, 0.68, 0),
 			Color3.fromRGB(142, 146, 158),
 			model,
 			Enum.Material.Concrete
 		)
 	end
 
-	-- Сцена + неон-окантовка + ступеньки + фермы + LED-задник + колонки
+	-- === TIER 1 (always visible): compact street stage ===
 	local stagePart = makePart(
 		"Stage",
 		Vector3.new(26, 2.2, 14),
-		CFrame.new(origin + Vector3.new(0, 2.1, -16)),
+		plotCF * CFrame.new(0, 2.1, -16),
 		Color3.fromRGB(46, 50, 66),
 		model,
 		Enum.Material.WoodPlanks
@@ -434,7 +534,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 	local stageTrim = makePart(
 		"StageTrim",
 		Vector3.new(26.4, 0.35, 14.4),
-		CFrame.new(origin + Vector3.new(0, 3.15, -16)),
+		plotCF * CFrame.new(0, 3.15, -16),
 		Color3.fromRGB(155, 89, 255),
 		model,
 		Enum.Material.Neon,
@@ -443,86 +543,247 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 	makePart(
 		"StageStep",
 		Vector3.new(10, 1.1, 2.4),
-		CFrame.new(origin + Vector3.new(0, 1.55, -7.8)),
+		plotCF * CFrame.new(0, 1.55, -7.8),
 		Color3.fromRGB(58, 62, 78),
 		model,
 		Enum.Material.Concrete
 	)
-	-- Задник LED-экрана и алюминиевая ферма
-	makePart(
-		"BackdropWall",
-		Vector3.new(24, 11.5, 0.8),
-		CFrame.new(origin + Vector3.new(0, 8.8, -22.5)),
-		Color3.fromRGB(22, 24, 38),
-		model,
-		Enum.Material.Glass
-	)
-	for _, x in { -12.6, 12.6 } do
+
+	-- Progressive Stage Tiers [2..5]
+	local stageTierGroups: { { BasePart } } = { {}, {}, {}, {}, {} }
+
+	-- TIER 2 (Club): LED backdrop + dual speaker stacks
+	table.insert(
+		stageTierGroups[2],
 		makePart(
-			"TrussPost",
-			Vector3.new(1.1, 13.5, 1.1),
-			CFrame.new(origin + Vector3.new(x, 9.6, -22.5)),
+			"BackdropWall",
+			Vector3.new(24, 11.5, 0.8),
+			plotCF * CFrame.new(0, 8.8, -22.5),
+			Color3.fromRGB(22, 24, 38),
+			model,
+			Enum.Material.Glass
+		)
+	)
+	for _, p in buildSpeakerStack(plotCF * CFrame.new(-15.5, 1.0, -16), model) do
+		table.insert(stageTierGroups[2], p)
+	end
+	for _, p in buildSpeakerStack(plotCF * CFrame.new(15.5, 1.0, -16), model) do
+		table.insert(stageTierGroups[2], p)
+	end
+
+	-- TIER 3 (Festival): Full aluminum truss archway
+	for _, x in { -12.6, 12.6 } do
+		table.insert(
+			stageTierGroups[3],
+			makePart(
+				"TrussPost",
+				Vector3.new(1.1, 13.5, 1.1),
+				plotCF * CFrame.new(x, 9.6, -22.5),
+				Color3.fromRGB(168, 174, 186),
+				model,
+				Enum.Material.Metal
+			)
+		)
+	end
+	table.insert(
+		stageTierGroups[3],
+		makePart(
+			"TrussBeam",
+			Vector3.new(26.8, 1.0, 1.1),
+			plotCF * CFrame.new(0, 16.2, -22.5),
 			Color3.fromRGB(168, 174, 186),
 			model,
 			Enum.Material.Metal
 		)
-	end
-	makePart(
-		"TrussBeam",
-		Vector3.new(26.8, 1.0, 1.1),
-		CFrame.new(origin + Vector3.new(0, 16.2, -22.5)),
-		Color3.fromRGB(168, 174, 186),
-		model,
-		Enum.Material.Metal
 	)
-	buildSpeakerStack(origin + Vector3.new(-15.5, 1.0, -16), model)
-	buildSpeakerStack(origin + Vector3.new(15.5, 1.0, -16), model)
 
-	-- Микрофонная стойка (MicSound)
-	local micGroup: { BasePart } = {}
-	local micBase = makePart(
-		"MicSound",
-		Vector3.new(1.4, 0.25, 1.4),
-		CFrame.new(origin + Vector3.new(0, 3.35, -11.5)),
-		Color3.fromRGB(48, 50, 58),
+	-- TIER 4 (Arena): Angled side LED wing screens + gold corner pillars
+	for _, side in { -1, 1 } do
+		table.insert(
+			stageTierGroups[4],
+			makePart(
+				"ArenaWing",
+				Vector3.new(6.8, 9.2, 0.7),
+				plotCF
+					* CFrame.new(side * 16.2, 8.2, -20.5)
+					* CFrame.Angles(0, side * math.rad(-26), 0),
+				Color3.fromRGB(28, 36, 62),
+				model,
+				Enum.Material.Glass,
+				false
+			)
+		)
+		table.insert(
+			stageTierGroups[4],
+			makePart(
+				"GoldTower",
+				Vector3.new(1.2, 16.5, 1.2),
+				plotCF * CFrame.new(side * 19.6, 9.2, -18.5),
+				Color3.fromRGB(245, 182, 66),
+				model,
+				Enum.Material.Neon,
+				false
+			)
+		)
+	end
+
+	-- TIER 5 (Mega Star Dome): Floating glowing halo ring overhead
+	local haloParts = {}
+	for i = 0, 11 do
+		local a = (i / 12) * math.pi * 2
+		local hp = makePart(
+			"HaloSeg_" .. i,
+			Vector3.new(5.6, 0.9, 1.1),
+			plotCF
+				* CFrame.new(math.cos(a) * 10.5, 22.5, -16 + math.sin(a) * 5.2)
+				* CFrame.Angles(0, -a + math.pi * 0.5, 0),
+			Color3.fromRGB(255, 212, 88),
+			model,
+			Enum.Material.Neon,
+			false
+		)
+		table.insert(haloParts, hp)
+	end
+	for _, hp in haloParts do
+		table.insert(stageTierGroups[5], hp)
+	end
+
+	for tier = 2, 5 do
+		for _, p in stageTierGroups[tier] do
+			p.Transparency = 1
+		end
+	end
+
+	-- === Concert VFX anchors (confetti / smoke / fire / encore) ===
+	local confettiEmitters: { ParticleEmitter } = {}
+	local smokeEmitters: { ParticleEmitter } = {}
+	local fireEmitters: { ParticleEmitter } = {}
+	local encoreEmitters: { ParticleEmitter } = {}
+
+	local vfxTop = makePart(
+		"VfxTop",
+		Vector3.new(20, 0.5, 2),
+		plotCF * CFrame.new(0, 16.5, -14),
+		Color3.new(1, 1, 1),
 		model,
-		Enum.Material.Metal,
+		Enum.Material.SmoothPlastic,
 		false
 	)
-	local micPole = makePart(
-		"MicPole",
-		Vector3.new(0.22, 4.4, 0.22),
-		CFrame.new(origin + Vector3.new(0, 5.55, -11.5)),
-		Color3.fromRGB(196, 200, 212),
-		model,
-		Enum.Material.Metal,
-		false
+	vfxTop.Transparency = 1
+	vfxTop.CanQuery = false
+	table.insert(
+		confettiEmitters,
+		makeEmitter(
+			vfxTop,
+			ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromHex("#FF4D8D")),
+				ColorSequenceKeypoint.new(0.5, Color3.fromHex("#F5A623")),
+				ColorSequenceKeypoint.new(1, Color3.fromHex("#38BDF8")),
+			}),
+			NumberSequence.new(0.45, 0.15),
+			NumberRange.new(10, 22),
+			NumberRange.new(1.8, 3.0),
+			Vector2.new(65, 65)
+		)
+	)
+	table.insert(
+		encoreEmitters,
+		makeEmitter(
+			vfxTop,
+			ColorSequence.new(Color3.fromHex("#FDE047"), Color3.fromHex("#FFFFFF")),
+			NumberSequence.new(0.7, 0.0),
+			NumberRange.new(14, 28),
+			NumberRange.new(1.2, 2.2),
+			Vector2.new(90, 90)
+		)
+	)
+
+	for _, sx in { -9.5, 9.5 } do
+		local jet = makePart(
+			"VfxJet",
+			Vector3.new(1, 0.5, 1),
+			plotCF * CFrame.new(sx, 3.4, -11.5),
+			Color3.new(1, 1, 1),
+			model,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+		jet.Transparency = 1
+		jet.CanQuery = false
+
+		local sm = makeEmitter(
+			jet,
+			ColorSequence.new(Color3.fromHex("#E0F2FE"), Color3.fromHex("#FFFFFF")),
+			NumberSequence.new(1.2, 3.2),
+			NumberRange.new(10, 18),
+			NumberRange.new(1.0, 1.8),
+			Vector2.new(18, 18)
+		)
+		sm.Acceleration = Vector3.new(0, 4, 0)
+		table.insert(smokeEmitters, sm)
+
+		local fr = makeEmitter(
+			jet,
+			ColorSequence.new(Color3.fromHex("#FDE047"), Color3.fromHex("#EA580C")),
+			NumberSequence.new(1.4, 0.2),
+			NumberRange.new(16, 26),
+			NumberRange.new(0.4, 0.8),
+			Vector2.new(8, 8)
+		)
+		fr.Acceleration = Vector3.new(0, 8, 0)
+		fr.LightEmission = 1
+		table.insert(fireEmitters, fr)
+	end
+
+	-- Mic stand (MicSound)
+	local micGroup: { BasePart } = {}
+	table.insert(
+		micGroup,
+		makePart(
+			"MicSound",
+			Vector3.new(1.4, 0.25, 1.4),
+			plotCF * CFrame.new(0, 3.35, -11.5),
+			Color3.fromRGB(48, 50, 58),
+			model,
+			Enum.Material.Metal,
+			false
+		)
+	)
+	table.insert(
+		micGroup,
+		makePart(
+			"MicPole",
+			Vector3.new(0.22, 4.4, 0.22),
+			plotCF * CFrame.new(0, 5.55, -11.5),
+			Color3.fromRGB(196, 200, 212),
+			model,
+			Enum.Material.Metal,
+			false
+		)
 	)
 	local micHead = makePart(
 		"MicHead",
 		Vector3.new(0.55, 0.55, 0.55),
-		CFrame.new(origin + Vector3.new(0, 7.85, -11.5)),
+		plotCF * CFrame.new(0, 7.85, -11.5),
 		Color3.fromRGB(38, 42, 52),
 		model,
 		Enum.Material.Metal,
 		false
 	)
 	micHead.Shape = Enum.PartType.Ball
-	table.insert(micGroup, micBase)
-	table.insert(micGroup, micPole)
 	table.insert(micGroup, micHead)
 	for _, p in micGroup do
 		p.Transparency = 1
 	end
 
-	-- Световые колонны и прожекторы (LightsFX)
+	-- LightsFX Spotlights
 	local lightParts: { BasePart } = {}
 	local spotLights: { SpotLight } = {}
 	for i, x in { -10.5, 0, 10.5 } do
 		local lp = makePart(
 			"Light_" .. i,
 			Vector3.new(1.3, 1.3, 1.3),
-			CFrame.new(origin + Vector3.new(x, 15.1, -21.2)),
+			plotCF * CFrame.new(x, 15.1, -21.2),
 			Color3.fromRGB(155, 89, 255),
 			model,
 			Enum.Material.Neon,
@@ -533,7 +794,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		sl.Face = Enum.NormalId.Front
 		sl.Angle = 55
 		sl.Brightness = 3.2
-		sl.Range = 36
+		sl.Range = 38
 		sl.Enabled = false
 		sl.Color = Color3.fromRGB(155, 89, 255)
 		sl.Parent = lp
@@ -541,33 +802,38 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		table.insert(spotLights, sl)
 	end
 
-	-- Промо-билборд (Promo)
+	-- Promo Billboard + Tour Bus
 	local promoGroup: { BasePart } = {}
-	local promoPole = makePart(
-		"PromoPole",
-		Vector3.new(0.8, 6.0, 0.8),
-		CFrame.new(origin + Vector3.new(-21, 3.8, -8)),
-		Color3.fromRGB(58, 62, 74),
-		model,
-		Enum.Material.Metal,
-		false
+	table.insert(
+		promoGroup,
+		makePart(
+			"PromoPole",
+			Vector3.new(0.8, 6.0, 0.8),
+			plotCF * CFrame.new(-21, 3.8, -8),
+			Color3.fromRGB(58, 62, 74),
+			model,
+			Enum.Material.Metal,
+			false
+		)
 	)
-	local promoBoard = makePart(
-		"Promo",
-		Vector3.new(11, 5.8, 0.7),
-		CFrame.new(origin + Vector3.new(-21, 8.2, -8)) * CFrame.Angles(0, math.rad(28), 0),
-		Color3.fromRGB(255, 196, 61),
-		model,
-		Enum.Material.Neon,
-		false
+	table.insert(
+		promoGroup,
+		makePart(
+			"Promo",
+			Vector3.new(11, 5.8, 0.7),
+			plotCF * CFrame.new(-21, 8.2, -8) * CFrame.Angles(0, math.rad(28), 0),
+			Color3.fromRGB(255, 196, 61),
+			model,
+			Enum.Material.Neon,
+			false
+		)
 	)
-	table.insert(promoGroup, promoPole)
-	table.insert(promoGroup, promoBoard)
 	for _, p in promoGroup do
 		p.Transparency = 1
 	end
+	local tourBusGroup = buildTourBus(plotCF * CFrame.new(-21, 0.5, 14), model)
 
-	-- 3 стилизованных спорткара (Car_1..3)
+	-- 3 Sport Cars
 	local carColors = {
 		Color3.fromRGB(235, 76, 92),
 		Color3.fromRGB(78, 168, 255),
@@ -578,7 +844,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		table.insert(
 			carGroups,
 			buildCar(
-				origin + Vector3.new(21, 0.5, -10 + (i - 1) * 14),
+				plotCF * CFrame.new(21, 0.5, -10 + (i - 1) * 14),
 				carColors[i],
 				"Car_" .. i,
 				model
@@ -586,11 +852,11 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		)
 	end
 
-	-- Касса / сбор денег (CollectPad) — чистая изумрудная площадка с тонкой неоновой рамкой
+	-- CollectPad (emerald pad + thin neon rim)
 	local collectPad = makePart(
 		"CollectPad",
 		Vector3.new(7.5, 0.45, 7.5),
-		CFrame.new(origin + Vector3.new(-15, 1.22, 16)),
+		plotCF * CFrame.new(-15, 1.22, 16),
 		Color3.fromRGB(54, 178, 102),
 		model,
 		Enum.Material.SmoothPlastic
@@ -598,7 +864,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 	makePart(
 		"CollectPadRim",
 		Vector3.new(8.0, 0.25, 8.0),
-		CFrame.new(origin + Vector3.new(-15, 1.12, 16)),
+		plotCF * CFrame.new(-15, 1.12, 16),
 		Color3.fromRGB(92, 238, 152),
 		model,
 		Enum.Material.Neon,
@@ -607,11 +873,11 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 	local registerLabel =
 		makeBillboard(collectPad, "$0", Vector3.new(0, 4.2, 0), Color3.fromRGB(128, 255, 172))
 
-	-- Табличка владельца
+	-- OwnerSign
 	local signPart = makePart(
 		"OwnerSign",
 		Vector3.new(8.5, 3.6, 0.7),
-		CFrame.new(origin + Vector3.new(14, 3.2, 24)),
+		plotCF * CFrame.new(14, 3.2, 24),
 		Color3.fromRGB(36, 38, 52),
 		model,
 		Enum.Material.Metal
@@ -623,15 +889,15 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		Color3.new(1, 1, 1)
 	)
 
-	-- 3 аккуратные кучки стартового мусора (коробки/бумага)
+	-- 3 onboarding trash piles
 	local trashParts: { [string]: BasePart } = {}
 	local trashGroups: { [string]: { BasePart } } = {}
 	for i, trashId in EconomyConfig.TrashIds do
-		local tpos = origin + Vector3.new((i - 2) * 8.5, 1.0, 6)
+		local tcf = plotCF * CFrame.new((i - 2) * 8.5, 1.0, 6)
 		local main = makePart(
 			trashId,
 			Vector3.new(2.8, 1.6, 2.8),
-			CFrame.new(tpos + Vector3.new(0, 0.8, 0)) * CFrame.Angles(0, math.rad(i * 22), 0),
+			tcf * CFrame.new(0, 0.8, 0) * CFrame.Angles(0, math.rad(i * 22), 0),
 			Color3.fromRGB(224, 186, 86),
 			model,
 			Enum.Material.Cardboard
@@ -639,7 +905,7 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		local scrap = makePart(
 			trashId .. "_Scrap",
 			Vector3.new(1.5, 0.9, 1.5),
-			CFrame.new(tpos + Vector3.new(1.1, 0.45, 0.7)) * CFrame.Angles(0, math.rad(-18), 0),
+			tcf * CFrame.new(1.1, 0.45, 0.7) * CFrame.Angles(0, math.rad(-18), 0),
 			Color3.fromRGB(238, 232, 214),
 			model,
 			Enum.Material.SmoothPlastic,
@@ -649,21 +915,21 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		trashGroups[trashId] = { main, scrap }
 	end
 
-	-- 5 оригинальных фигурок артистов на сцене (видна только активная)
+	-- 5 original artist figures on stage
 	local artistsFolder = Instance.new("Folder")
 	artistsFolder.Name = "StageArtists"
 	artistsFolder.Parent = model
 	local artistModels: { [string]: Model } = {}
 	for celebId in ARTIST_LOOKS do
 		artistModels[celebId] =
-			buildArtistModel(celebId, origin + Vector3.new(0, 3.2, -16), artistsFolder)
+			buildArtistModel(celebId, plotCF * CFrame.new(0, 3.2, -16), artistsFolder)
 	end
 
-	-- Аудиозона (без коллизии)
+	-- AudioZone
 	local zone = makePart(
 		"AudioZone",
 		Vector3.new(58, 22, 58),
-		CFrame.new(origin + Vector3.new(0, 11, 0)),
+		plotCF * CFrame.new(0, 11, 0),
 		Color3.new(1, 1, 1),
 		model,
 		Enum.Material.SmoothPlastic,
@@ -685,13 +951,19 @@ local function buildPlot(index: number, origin: Vector3, parent: Folder): PlotHa
 		TrashGroups = trashGroups,
 		StagePart = stagePart,
 		StageTrim = stageTrim,
+		StageTierGroups = stageTierGroups,
 		MicGroup = micGroup,
 		LightParts = lightParts,
 		SpotLights = spotLights,
 		PromoGroup = promoGroup,
+		TourBusGroup = tourBusGroup,
 		CarGroups = carGroups,
 		ArtistModels = artistModels,
-		SpawnCFrame = CFrame.new(origin + Vector3.new(0, 5, 21), origin + Vector3.new(0, 4, -16)),
+		ConfettiEmitters = confettiEmitters,
+		SmokeEmitters = smokeEmitters,
+		FireEmitters = fireEmitters,
+		EncoreEmitters = encoreEmitters,
+		SpawnCFrame = plotCF * CFrame.new(0, 5, 21) * CFrame.Angles(0, 0, 0),
 	}
 end
 
@@ -708,11 +980,13 @@ function PlotService.Init()
 	end
 
 	for i = 1, EconomyConfig.PlotCount do
-		local col = (i - 1) % 2
-		local row = math.floor((i - 1) / 2)
-		local x = if col == 0 then 0 else 80
-		local z = -row * 80
-		table.insert(plots, buildPlot(i, Vector3.new(x, 0, z), plotsFolder))
+		local col = (i - 1) % 3
+		local row = math.floor((i - 1) / 3)
+		local x = (col - 1) * 76
+		local z = if row == 0 then -56 else 56
+		local rotY = if row == 0 then 0 else math.pi
+		local plotCF = CFrame.new(x, 0, z) * CFrame.Angles(0, rotY, 0)
+		table.insert(plots, buildPlot(i, plotCF, plotsFolder))
 	end
 end
 
@@ -774,12 +1048,21 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		return
 	end
 
-	-- Trash visibility
+	-- Trash
 	for trashId, grp in plot.TrashGroups do
 		local cleared = profile.TrashCleared[trashId] == true
 		for i, p in grp do
 			p.Transparency = if cleared then 1 else 0
 			p.CanCollide = (not cleared) and (i == 1)
+		end
+	end
+
+	-- Progressive Stage Tiers (1 -> 5)
+	local stageLvl = profile.Upgrades.Stage or 1
+	for tier = 2, 5 do
+		local visible = stageLvl >= tier
+		for _, p in plot.StageTierGroups[tier] do
+			p.Transparency = if visible then 0 else 1
 		end
 	end
 
@@ -797,7 +1080,7 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		plot.StageTrim.Color = accentColor
 	end
 
-	-- Lights & spotlights
+	-- Lights
 	local hasLights = profile.Upgrades.LightsFX >= 1
 	for idx, lp in plot.LightParts do
 		lp.Transparency = if hasLights then 0 else 1
@@ -809,9 +1092,12 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		end
 	end
 
-	-- Promo billboard
+	-- Promo billboard + Tour Bus
 	local hasPromo = profile.Upgrades.Promo >= 1
 	for _, p in plot.PromoGroup do
+		p.Transparency = if hasPromo then 0 else 1
+	end
+	for _, p in plot.TourBusGroup do
 		p.Transparency = if hasPromo then 0 else 1
 	end
 
@@ -848,6 +1134,10 @@ function PlotService.SetConcertActive(player: Player, active: boolean)
 	for _, sl in plot.SpotLights do
 		sl.Brightness = if active then 5.5 else 3.2
 	end
+	for _, ce in plot.ConfettiEmitters do
+		ce.Enabled = active
+		ce.Rate = if active then 22 else 0
+	end
 end
 
 function PlotService.PulseConcertLights(player: Player, kind: string)
@@ -858,10 +1148,26 @@ function PlotService.PulseConcertLights(player: Player, kind: string)
 	local flashColor = Color3.fromRGB(255, 224, 96)
 	if kind == "SMOKE" then
 		flashColor = Color3.fromRGB(160, 220, 255)
+		for _, em in plot.SmokeEmitters do
+			em:Emit(24)
+		end
 	elseif kind == "FIRE" then
 		flashColor = Color3.fromRGB(255, 92, 48)
+		for _, em in plot.FireEmitters do
+			em:Emit(28)
+		end
 	elseif kind == "ENCORE" then
 		flashColor = Color3.fromRGB(255, 102, 220)
+		for _, em in plot.EncoreEmitters do
+			em:Emit(36)
+		end
+		for _, em in plot.ConfettiEmitters do
+			em:Emit(30)
+		end
+	else
+		for _, em in plot.ConfettiEmitters do
+			em:Emit(18)
+		end
 	end
 	for idx, lp in plot.LightParts do
 		lp.Transparency = 0

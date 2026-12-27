@@ -1795,60 +1795,162 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 
 	local function buildShop()
 		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_SHOP"))
-		local note = makeCard(scroll, "ShopNote", UDim2.new(1, -4, 0, 56), PALETTE.AmberSoft, 14)
+		local note = makeCard(scroll, "ShopNote", UDim2.new(1, -4, 0, 52), PALETTE.AmberSoft, 14)
 		note.LayoutOrder = 1
 		local nl = Instance.new("TextLabel")
 		nl.Size = UDim2.new(1, -24, 1, -8)
 		nl.Position = UDim2.fromOffset(12, 4)
 		nl.BackgroundTransparency = 1
 		nl.Font = Enum.Font.GothamBold
-		nl.TextSize = 13
+		nl.TextSize = 12
 		nl.TextColor3 = Color3.fromHex("#92400E")
 		nl.TextWrapped = true
 		nl.Text = Localization.Get(currentLang, "SHOP_NOTE")
 		nl.Parent = note
 
 		local ord = 2
-		for name, pass in
-			MonetizationConfig.GamePasses :: {
-				[string]: { read Id: number, read FallbackRobux: number },
-			}
-		do
-			local card = makeCard(
-				scroll,
-				"ShopCard_" .. name,
-				UDim2.new(1, -4, 0, 66),
-				PALETTE.CardWhite,
-				16
-			)
-			card.LayoutOrder = ord
-			ord += 1
-			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.new(1, -180, 1, 0)
-			lbl.Position = UDim2.fromOffset(16, 0)
-			lbl.BackgroundTransparency = 1
-			lbl.Font = Enum.Font.GothamBlack
-			lbl.TextSize = 16
-			lbl.TextColor3 = PALETTE.TextDark
-			lbl.TextXAlignment = Enum.TextXAlignment.Left
-			lbl.Text = "⭐ " .. name
-			lbl.Parent = card
+		local secPasses = Instance.new("TextLabel")
+		secPasses.LayoutOrder = ord
+		ord += 1
+		secPasses.Size = UDim2.new(1, -8, 0, 22)
+		secPasses.BackgroundTransparency = 1
+		secPasses.Font = Enum.Font.GothamBlack
+		secPasses.TextSize = 12
+		secPasses.TextColor3 = PALETTE.TextLight
+		secPasses.TextXAlignment = Enum.TextXAlignment.Left
+		secPasses.Text = Localization.Get(currentLang, "SHOP_SECTION_PASSES")
+		secPasses.Parent = scroll
 
-			local btn = makePillBtn(
-				card,
-				"Shop_" .. name,
-				pass.FallbackRobux .. " R$",
-				UDim2.fromOffset(132, 42),
-				PALETTE.Gold,
-				PALETTE.TextDark,
-				11,
-				function()
-					callbacks.ShopNote()
-				end
-			)
-			btn.AnchorPoint = Vector2.new(1, 0.5)
-			btn.Position = UDim2.new(1, -12, 0.5, 0)
-			addStroke(btn, PALETTE.Outline, 1.5)
+		for _, key in MonetizationConfig.GamePassOrder do
+			local pass = MonetizationConfig.GamePasses[key]
+			if pass then
+				local card = makeCard(
+					scroll,
+					"ShopPass_" .. pass.Key,
+					UDim2.new(1, -4, 0, 68),
+					PALETTE.CardWhite,
+					16
+				)
+				card.LayoutOrder = ord
+				ord += 1
+
+				local tierCol = if pass.Tier == "Impulse"
+					then PALETTE.Green
+					elseif pass.Tier == "Anchor" then PALETTE.Red
+					else PALETTE.Blue
+				local stripe = Instance.new("Frame")
+				stripe.Size = UDim2.new(0, 5, 1, -16)
+				stripe.Position = UDim2.fromOffset(8, 8)
+				stripe.BackgroundColor3 = tierCol
+				stripe.BorderSizePixel = 0
+				addCorner(stripe, 3)
+				stripe.Parent = card
+
+				local titleLbl = Instance.new("TextLabel")
+				titleLbl.Size = UDim2.new(1, -180, 0, 24)
+				titleLbl.Position = UDim2.fromOffset(22, 11)
+				titleLbl.BackgroundTransparency = 1
+				titleLbl.Font = Enum.Font.GothamBlack
+				titleLbl.TextSize = 15
+				titleLbl.TextColor3 = PALETTE.TextDark
+				titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+				titleLbl.Text = Localization.Get(currentLang, pass.TitleKey)
+				titleLbl.Parent = card
+
+				local descLbl = Instance.new("TextLabel")
+				descLbl.Size = UDim2.new(1, -180, 0, 22)
+				descLbl.Position = UDim2.fromOffset(22, 36)
+				descLbl.BackgroundTransparency = 1
+				descLbl.Font = Enum.Font.GothamMedium
+				descLbl.TextSize = 11
+				descLbl.TextColor3 = PALETTE.TextMuted
+				descLbl.TextXAlignment = Enum.TextXAlignment.Left
+				descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				descLbl.Text = Localization.Get(currentLang, pass.DescKey)
+				descLbl.Parent = card
+
+				local btn = makePillBtn(
+					card,
+					"BuyPass_" .. pass.Key,
+					pass.FallbackRobux .. " R$",
+					UDim2.fromOffset(124, 42),
+					PALETTE.Gold,
+					PALETTE.TextDark,
+					11,
+					function()
+						callbacks.ShopNote()
+					end
+				)
+				btn.AnchorPoint = Vector2.new(1, 0.5)
+				btn.Position = UDim2.new(1, -12, 0.5, 0)
+				addStroke(btn, PALETTE.Outline, 1.5)
+			end
+		end
+
+		local secBoosts = Instance.new("TextLabel")
+		secBoosts.LayoutOrder = ord
+		ord += 1
+		secBoosts.Size = UDim2.new(1, -8, 0, 22)
+		secBoosts.BackgroundTransparency = 1
+		secBoosts.Font = Enum.Font.GothamBlack
+		secBoosts.TextSize = 12
+		secBoosts.TextColor3 = PALETTE.TextLight
+		secBoosts.TextXAlignment = Enum.TextXAlignment.Left
+		secBoosts.Text = Localization.Get(currentLang, "SHOP_SECTION_BOOSTS")
+		secBoosts.Parent = scroll
+
+		for _, key in MonetizationConfig.DevProductOrder do
+			local prod = MonetizationConfig.DevProducts[key]
+			if prod then
+				local card = makeCard(
+					scroll,
+					"ShopProd_" .. prod.Key,
+					UDim2.new(1, -4, 0, 64),
+					Color3.fromHex("#E0F2FE"),
+					16
+				)
+				card.LayoutOrder = ord
+				ord += 1
+
+				local titleLbl = Instance.new("TextLabel")
+				titleLbl.Size = UDim2.new(1, -180, 0, 22)
+				titleLbl.Position = UDim2.fromOffset(16, 10)
+				titleLbl.BackgroundTransparency = 1
+				titleLbl.Font = Enum.Font.GothamBlack
+				titleLbl.TextSize = 15
+				titleLbl.TextColor3 = Color3.fromHex("#0369A1")
+				titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+				titleLbl.Text = Localization.Get(currentLang, prod.TitleKey)
+				titleLbl.Parent = card
+
+				local descLbl = Instance.new("TextLabel")
+				descLbl.Size = UDim2.new(1, -180, 0, 20)
+				descLbl.Position = UDim2.fromOffset(16, 34)
+				descLbl.BackgroundTransparency = 1
+				descLbl.Font = Enum.Font.GothamMedium
+				descLbl.TextSize = 11
+				descLbl.TextColor3 = PALETTE.TextMuted
+				descLbl.TextXAlignment = Enum.TextXAlignment.Left
+				descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				descLbl.Text = Localization.Get(currentLang, prod.DescKey)
+				descLbl.Parent = card
+
+				local btn = makePillBtn(
+					card,
+					"BuyProd_" .. prod.Key,
+					prod.FallbackRobux .. " R$",
+					UDim2.fromOffset(124, 40),
+					PALETTE.Blue,
+					Color3.new(1, 1, 1),
+					11,
+					function()
+						callbacks.ShopNote()
+					end
+				)
+				btn.AnchorPoint = Vector2.new(1, 0.5)
+				btn.Position = UDim2.new(1, -12, 0.5, 0)
+				addStroke(btn, PALETTE.Outline, 1.5)
+			end
 		end
 	end
 

@@ -423,6 +423,14 @@ function EconomyService.UpdateSettings(
 	return true
 end
 
+function EconomyService.ActivateServerHype(durationSec: number)
+	local now = os.time()
+	serverHypeEndsAt = math.max(serverHypeEndsAt, now) + math.max(60, durationSec)
+	for _, player in Players:GetPlayers() do
+		EconomyService.PushState(player, true)
+	end
+end
+
 function EconomyService.ClearPlayer(player: Player)
 	prBoostReadyAt[player] = nil
 end

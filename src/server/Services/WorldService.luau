@@ -1,5 +1,9 @@
 --!strict
 
+-- 6-плотовый бульвар «Селеба Сити» + тёплое вечернее освещение.
+-- Плоты расположены в 2 ряда (z = -56 и z = +56) по 3 штуки (x = -76, 0, +76)
+-- и смотрят друг на друга через широкий центральный бульвар (z = 0).
+
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
@@ -28,8 +32,8 @@ local function makePart(
 	return p
 end
 
-local function makeStreetLamp(pos: Vector3, parent: Instance)
-	local pole = makePart(
+local function makeStreetLamp(pos: Vector3, faceZ: number, parent: Instance)
+	makePart(
 		"LampPole",
 		Vector3.new(0.55, 13, 0.55),
 		CFrame.new(pos + Vector3.new(0, 6.5, 0)),
@@ -37,10 +41,10 @@ local function makeStreetLamp(pos: Vector3, parent: Instance)
 		Enum.Material.Metal,
 		parent
 	)
-	local arm = makePart(
+	makePart(
 		"LampArm",
-		Vector3.new(3.2, 0.4, 0.4),
-		CFrame.new(pos + Vector3.new(1.3, 12.8, 0)),
+		Vector3.new(0.4, 0.4, 3.0),
+		CFrame.new(pos + Vector3.new(0, 12.8, faceZ * 1.2)),
 		Color3.fromRGB(48, 52, 64),
 		Enum.Material.Metal,
 		parent,
@@ -48,20 +52,18 @@ local function makeStreetLamp(pos: Vector3, parent: Instance)
 	)
 	local bulb = makePart(
 		"LampBulb",
-		Vector3.new(1.8, 0.45, 0.9),
-		CFrame.new(pos + Vector3.new(2.3, 12.45, 0)),
-		Color3.fromRGB(255, 224, 158),
+		Vector3.new(1.0, 0.42, 1.6),
+		CFrame.new(pos + Vector3.new(0, 12.45, faceZ * 2.1)),
+		Color3.fromRGB(255, 224, 162),
 		Enum.Material.Neon,
 		parent,
 		false
 	)
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 222, 168)
-	light.Brightness = 1.6
+	light.Brightness = 1.5
 	light.Range = 28
 	light.Parent = bulb
-	local _ = pole
-	local _ = arm
 end
 
 local function makeTree(pos: Vector3, scale: number, parent: Instance)
@@ -169,7 +171,7 @@ local function makeSkylineBuilding(
 		false
 	)
 
-	-- Мягкие окна без «пересвета» Bloom
+	-- Мягкие окна без пересвета Bloom
 	local rows = math.min(5, math.floor(size.Y / 14))
 	for r = 1, rows do
 		local wy = r * (size.Y / (rows + 1))
@@ -187,8 +189,32 @@ local function makeSkylineBuilding(
 	b.Parent = parent
 end
 
+local function makeBoulevardArch(pos: Vector3, parent: Instance)
+	local arch = Instance.new("Model")
+	arch.Name = "BoulevardArch"
+	for _, z in { -18, 18 } do
+		makePart(
+			"ArchPost",
+			Vector3.new(1.6, 20, 1.6),
+			CFrame.new(pos + Vector3.new(0, 10, z)),
+			Color3.fromRGB(48, 54, 72),
+			Enum.Material.Metal,
+			arch
+		)
+	end
+	makePart(
+		"ArchBeam",
+		Vector3.new(1.8, 2.2, 38),
+		CFrame.new(pos + Vector3.new(0, 20, 0)),
+		Color3.fromRGB(255, 196, 68),
+		Enum.Material.Neon,
+		arch,
+		false
+	)
+	arch.Parent = parent
+end
+
 local function setupLighting()
-	-- Яркий тёплый закат (уютно и чисто, без пересвета Neon и тёмных силуэтов)
 	Lighting.ClockTime = 17.6
 	Lighting.Brightness = 2.8
 	Lighting.Ambient = Color3.fromRGB(132, 126, 152)
@@ -198,10 +224,13 @@ local function setupLighting()
 	Lighting.EnvironmentSpecularScale = 0.4
 	Lighting.GlobalShadows = true
 
-	local oldAtm = Lighting:FindFirstChild("CelebaAtmosphere")
-	if oldAtm then
-		oldAtm:Destroy()
+	for _, name in { "CelebaAtmosphere", "CelebaBloom", "CelebaColor" } do
+		local old = Lighting:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
 	end
+
 	local atm = Instance.new("Atmosphere")
 	atm.Name = "CelebaAtmosphere"
 	atm.Density = 0.20
@@ -212,10 +241,6 @@ local function setupLighting()
 	atm.Haze = 0.8
 	atm.Parent = Lighting
 
-	local oldBloom = Lighting:FindFirstChild("CelebaBloom")
-	if oldBloom then
-		oldBloom:Destroy()
-	end
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name = "CelebaBloom"
 	bloom.Intensity = 0.16
@@ -223,10 +248,6 @@ local function setupLighting()
 	bloom.Threshold = 1.9
 	bloom.Parent = Lighting
 
-	local oldCC = Lighting:FindFirstChild("CelebaColor")
-	if oldCC then
-		oldCC:Destroy()
-	end
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "CelebaColor"
 	cc.Saturation = 0.08
@@ -238,14 +259,13 @@ end
 function WorldService.Init()
 	setupLighting()
 
-	-- Мягко стилизуем Baseplate в тёмно-серый городской асфальт/газон
 	local baseplate = Workspace:FindFirstChild("Baseplate")
 	if baseplate and baseplate:IsA("BasePart") then
+		baseplate.Size = Vector3.new(600, 16, 600)
 		baseplate.Color = Color3.fromRGB(58, 72, 66)
 		baseplate.Material = Enum.Material.Grass
 	end
 
-	-- Убираем лишний тестовый Part если остался в пустом плейсе
 	local strayPart = Workspace:FindFirstChild("Part")
 	if strayPart and strayPart:IsA("BasePart") and strayPart.Size == Vector3.new(4, 1, 2) then
 		strayPart:Destroy()
@@ -260,20 +280,20 @@ function WorldService.Init()
 	decor.Name = "CelebaCityDecor"
 	decor.Parent = Workspace
 
-	-- Бульвар перед сценой (вдоль +Z от плота)
+	-- Центральный бульвар (z = 0), соединяющий все 6 плотов
 	makePart(
 		"BoulevardRoad",
-		Vector3.new(280, 0.35, 24),
-		CFrame.new(Vector3.new(40, 0.18, 44)),
+		Vector3.new(320, 0.35, 26),
+		CFrame.new(Vector3.new(0, 0.18, 0)),
 		Color3.fromRGB(48, 50, 58),
 		Enum.Material.Asphalt,
 		decor
 	)
-	for i = -5, 7 do
+	for i = -7, 7 do
 		makePart(
 			"RoadStripe_" .. i,
 			Vector3.new(9, 0.38, 0.8),
-			CFrame.new(Vector3.new(i * 20, 0.2, 44)),
+			CFrame.new(Vector3.new(i * 20, 0.2, 0)),
 			Color3.fromRGB(235, 224, 180),
 			Enum.Material.SmoothPlastic,
 			decor,
@@ -281,82 +301,100 @@ function WorldService.Init()
 		)
 	end
 
-	-- Тротуар перед плотом
-	makePart(
-		"Sidewalk",
-		Vector3.new(280, 0.5, 6),
-		CFrame.new(Vector3.new(40, 0.25, 31)),
-		Color3.fromRGB(168, 170, 178),
-		Enum.Material.Concrete,
-		decor
-	)
-
-	-- Уличные фонари, лавочки и деревья по периметру
-	for _, x in { -38, 0, 38, 76, 114 } do
-		makeStreetLamp(Vector3.new(x, 0.4, 30), decor)
-	end
-	for _, x in { -22, 22, 58, 98 } do
-		makeBench(Vector3.new(x, 0.45, 31), 0, decor)
+	-- Тротуары по обе стороны бульвара
+	for _, z in { -18, 18 } do
+		makePart(
+			"Sidewalk_" .. z,
+			Vector3.new(320, 0.5, 10),
+			CFrame.new(Vector3.new(0, 0.25, z)),
+			Color3.fromRGB(168, 170, 178),
+			Enum.Material.Concrete,
+			decor
+		)
 	end
 
-	local treeSpots = {
-		{ Pos = Vector3.new(-36, 0, 18), S = 1.05 },
-		{ Pos = Vector3.new(-38, 0, -4), S = 1.2 },
-		{ Pos = Vector3.new(-36, 0, -26), S = 1.0 },
-		{ Pos = Vector3.new(36, 0, 16), S = 1.1 },
-		{ Pos = Vector3.new(38, 0, -8), S = 1.15 },
-		{ Pos = Vector3.new(36, 0, -28), S = 0.95 },
-		{ Pos = Vector3.new(-18, 0, 58), S = 1.2 },
-		{ Pos = Vector3.new(24, 0, 58), S = 1.05 },
-		{ Pos = Vector3.new(68, 0, 58), S = 1.15 },
-	}
-	for _, t in treeSpots do
-		makeTree(t.Pos, t.S, decor)
+	-- Фонари и лавочки вдоль обоих тротуаров
+	for _, x in { -114, -38, 38, 114 } do
+		makeStreetLamp(Vector3.new(x, 0.4, -17), 1, decor)
+		makeStreetLamp(Vector3.new(x, 0.4, 17), -1, decor)
+	end
+	for _, x in { -76, 0, 76 } do
+		makeBench(Vector3.new(x - 20, 0.45, -19), 0, decor)
+		makeBench(Vector3.new(x + 20, 0.45, 19), 180, decor)
 	end
 
-	-- Фон: современный городской силуэт вокруг концертной площадки
+	-- Входные световые арки «Селеба Сити» по краям бульвара
+	makeBoulevardArch(Vector3.new(-126, 0, 0), decor)
+	makeBoulevardArch(Vector3.new(126, 0, 0), decor)
+
+	-- Деревья между плотами и по внешнему периметру
+	for _, x in { -118, -38, 38, 118 } do
+		makeTree(Vector3.new(x, 0, -56), 1.08, decor)
+		makeTree(Vector3.new(x, 0, 56), 1.08, decor)
+	end
+
+	-- Городской силуэт вокруг всей 6-плотовой улицы
 	local buildings = {
 		{
-			Pos = Vector3.new(-82, 0, -68),
-			Size = Vector3.new(34, 68, 26),
+			Pos = Vector3.new(-110, 0, -126),
+			Size = Vector3.new(38, 74, 28),
 			Col = Color3.fromRGB(58, 62, 86),
 			Acc = Color3.fromRGB(162, 112, 255),
 		},
 		{
-			Pos = Vector3.new(-36, 0, -82),
-			Size = Vector3.new(38, 92, 28),
+			Pos = Vector3.new(-52, 0, -132),
+			Size = Vector3.new(42, 98, 28),
 			Col = Color3.fromRGB(48, 56, 78),
 			Acc = Color3.fromRGB(92, 206, 255),
 		},
 		{
-			Pos = Vector3.new(12, 0, -88),
-			Size = Vector3.new(44, 112, 30),
+			Pos = Vector3.new(8, 0, -138),
+			Size = Vector3.new(46, 116, 30),
 			Col = Color3.fromRGB(66, 60, 88),
 			Acc = Color3.fromRGB(255, 134, 198),
 		},
 		{
-			Pos = Vector3.new(62, 0, -80),
-			Size = Vector3.new(36, 82, 26),
+			Pos = Vector3.new(66, 0, -130),
+			Size = Vector3.new(38, 86, 26),
 			Col = Color3.fromRGB(52, 62, 84),
 			Acc = Color3.fromRGB(255, 196, 92),
 		},
 		{
-			Pos = Vector3.new(108, 0, -72),
-			Size = Vector3.new(38, 70, 28),
+			Pos = Vector3.new(120, 0, -124),
+			Size = Vector3.new(38, 72, 28),
 			Col = Color3.fromRGB(60, 58, 82),
 			Acc = Color3.fromRGB(112, 232, 192),
 		},
+
 		{
-			Pos = Vector3.new(-86, 0, -10),
-			Size = Vector3.new(28, 56, 36),
-			Col = Color3.fromRGB(62, 66, 88),
-			Acc = Color3.fromRGB(132, 178, 255),
+			Pos = Vector3.new(-108, 0, 128),
+			Size = Vector3.new(40, 78, 28),
+			Col = Color3.fromRGB(56, 60, 84),
+			Acc = Color3.fromRGB(92, 206, 255),
 		},
 		{
-			Pos = Vector3.new(112, 0, 12),
-			Size = Vector3.new(30, 54, 38),
-			Col = Color3.fromRGB(58, 64, 86),
+			Pos = Vector3.new(-44, 0, 134),
+			Size = Vector3.new(44, 102, 30),
+			Col = Color3.fromRGB(64, 58, 86),
 			Acc = Color3.fromRGB(255, 168, 112),
+		},
+		{
+			Pos = Vector3.new(16, 0, 136),
+			Size = Vector3.new(42, 92, 28),
+			Col = Color3.fromRGB(52, 62, 86),
+			Acc = Color3.fromRGB(162, 112, 255),
+		},
+		{
+			Pos = Vector3.new(76, 0, 130),
+			Size = Vector3.new(42, 82, 28),
+			Col = Color3.fromRGB(62, 64, 88),
+			Acc = Color3.fromRGB(255, 134, 198),
+		},
+		{
+			Pos = Vector3.new(128, 0, 126),
+			Size = Vector3.new(36, 70, 26),
+			Col = Color3.fromRGB(54, 62, 82),
+			Acc = Color3.fromRGB(112, 232, 192),
 		},
 	}
 	for _, b in buildings do

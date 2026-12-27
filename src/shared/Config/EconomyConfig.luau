@@ -41,8 +41,8 @@ local EconomyConfig = {
 	DataStoreName = "CelebaTycoon_PlayerData_v1",
 	StudioUseMockIfNoApi = true,
 
-	-- P0: по умолчанию 1 тестовый плот (в P2 ставим 6)
-	PlotCount = 1,
+	-- P2: 6 плотов на одной улице («Селеба Сити»)
+	PlotCount = 6,
 	MaxPlots = 6,
 	CollectDistanceStuds = 20,
 	TrashDistanceStuds = 20,

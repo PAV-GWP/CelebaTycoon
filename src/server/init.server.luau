@@ -15,6 +15,7 @@ local ConcertService = require(script.Services.ConcertService)
 local DataService = require(script.Services.DataService)
 local EconomyService = require(script.Services.EconomyService)
 local LevelService = require(script.Services.LevelService)
+local MonetizationService = require(script.Services.MonetizationService)
 local PlotService = require(script.Services.PlotService)
 local WorldService = require(script.Services.WorldService)
 
@@ -57,6 +58,7 @@ ConcertService.BindRemote(concertEventRemote)
 
 WorldService.Init()
 PlotService.Init()
+MonetizationService.Init()
 DataService.StartAutoSave()
 DataService.BindShutdown()
 EconomyService.StartPassiveLoop()
@@ -177,6 +179,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	PlotService.AssignPlot(player)
+	MonetizationService.CheckPlayerPasses(player)
 	CelebService.ResolveOfflineStudio(player)
 	EconomyService.ApplyOfflineIncomeOnJoin(player)
 	LevelService.SyncLeaderstats(player, session.Profile)
