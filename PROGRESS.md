@@ -44,7 +44,7 @@
 ### Следующий этап: **P2 — Контент, 6 плотов и релизная полировка**
 - [ ] Поднять `PlotCount` до `6` и собрать полноценную улицу («Селеба Сити») с авторскими `PlotTemplate`.
 - [ ] Переработать и переименовать тестовых NPC (**убрать `MADK1D - NPC`!**) на оригинальные образы.
-- [ ] Загрузить оригинальные биты из FL Studio + ambient + SFX под Universe ID и вписать в `CelebConfig.AudioAssetId`.
+- [x] Загружены и прописаны все 5 концертных битов (`AudioAssetId`) в `src/shared/Config/CelebConfig.luau`: `12:12` (`94247625090140`), `Gloom Lord` (`98075734483315`), `CrazyK1d` (`85706517148702`), `IgorKryp` (`83877024745568`), `Bratan` (`108612269647419`).
 - [ ] Особые концерты после 10 ур. (репутация лейбла) + `OrderedDataStore` лидерборд (раз в 60–120 сек).
 - [ ] Безопасная монетизация (`MarketplaceService:GetProductInfo`, `ProcessReceipt` с журналом чеков и `PromptGamePassPurchaseFinished`).
 - [ ] Опубликовать тестовый плейс → включить API Services → проверить сохранения и `Server & Clients`.
