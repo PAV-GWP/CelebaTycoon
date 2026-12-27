@@ -326,7 +326,7 @@ function UIController.Init()
 	)
 	phoneBtn.Position = UDim2.fromOffset(132, 0)
 
-	-- ===== Landscape iPad-style Tablet (1024x600, Open UI patterns) =====
+	-- ===== Landscape iPad-style Tablet (1024x600, sky-blue mockup + 3D ViewportFrame artists) =====
 	tablet = TabletUI.Create(screenGui, {
 		SignCeleb = function(celebId: string)
 			c2s.SignCeleb:FireServer(celebId)
@@ -346,8 +346,68 @@ function UIController.Init()
 		SetCustomization = function(presetId: string, themeId: string)
 			c2s.SetCustomization:FireServer(presetId, themeId)
 		end,
+		StartConcert = function()
+			c2s.StartConcert:FireServer(selectedProgram)
+		end,
+		ToggleLanguage = function()
+			if not currentState then
+				return
+			end
+			local nextLang: "RU" | "EN" = if currentState.Settings.Language == "RU"
+				then "EN"
+				else "RU"
+			c2s.UpdateSettings:FireServer(
+				currentState.Settings.MusicVolume,
+				currentState.Settings.SfxVolume,
+				nextLang
+			)
+		end,
+		StepMusicVolume = function()
+			if not currentState then
+				return
+			end
+			local nextVol = currentState.Settings.MusicVolume + 0.25
+			if nextVol > 1.01 then
+				nextVol = 0
+			end
+			c2s.UpdateSettings:FireServer(
+				math.clamp(nextVol, 0, 1),
+				currentState.Settings.SfxVolume,
+				currentState.Settings.Language
+			)
+		end,
+		StepSfxVolume = function()
+			if not currentState then
+				return
+			end
+			local nextVol = currentState.Settings.SfxVolume + 0.25
+			if nextVol > 1.01 then
+				nextVol = 0
+			end
+			c2s.UpdateSettings:FireServer(
+				currentState.Settings.MusicVolume,
+				math.clamp(nextVol, 0, 1),
+				currentState.Settings.Language
+			)
+		end,
+		ToggleMute = function()
+			muted = not muted
+			if currentState then
+				AudioController.ApplySettings(
+					currentState.Settings.MusicVolume,
+					currentState.Settings.SfxVolume,
+					muted
+				)
+			end
+		end,
+		IsMuted = function()
+			return muted
+		end,
+		IsConcertActive = function()
+			return ConcertController.IsActive()
+		end,
 		ShopNote = function()
-			showToast(Localization.Get(lang, "SHOP_NOTE"), Color3.fromHex("#5B74FF"))
+			showToast(Localization.Get(lang, "SHOP_NOTE"), Color3.fromHex("#2568E8"))
 		end,
 	})
 
