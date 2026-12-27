@@ -1,0 +1,2 @@
+std = "roblox"
+exclude = ["globalTypes.d.luau", "Packages/**", "ServerPackages/**", "DevPackages/**"]
