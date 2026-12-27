@@ -36,15 +36,22 @@
 - [x] `src/client/Controllers/ConcertController.luau` — улучшенные анимированные зрители на концерте (руки вверх, волна под бит, без `Humanoid`) + 4 фоновых посетителя по краям площади + живое покачивание активного артиста на сцене.
 - [x] **Проверено:** `stylua --check`, `selene .` (0/0), `luau-lsp analyze` (0 errors), `rojo build` (OK), живой Play Solo + 2 скриншота (устранён пересвет `BloomEffect` на окнах и ярких футболках, 0 ошибок в консоли).
 
+### Передача коллеге / ИИ-агенту (актуальное состояние)
+- **Опубликованный плейс:** `Place ID: 83118844376250`, `Universe ID: 10795697611` (для `Permissions → Experiences` на всех загруженных ассетах).
+- **Длительность концертов:** `ConcertDurationSec = 30`, `TutorialConcertDurationSec = 30` (синхронизировано с 30-сек треками; `ConcertCueCount = 6`, `TutorialConcertCueCount = 5`, `AudioController` сбрасывает `TimePosition = 0` на старте каждого шоу).
+- **Аудио готово в коде:** все 5 `AudioAssetId` прописаны в `CelebConfig.luau`, спокойные бесплатные SFX + тихий луп ночного города подключены в `AudioController.luau`.
+
 ### НЕ проверялось (оставить на тест перед P2)
-- Реальный `DataStoreService` и сохранение после перезахода (плейс ещё не опубликован в облако).
+- Реальный `DataStoreService` и сохранение после перезахода (включить `Experience Settings → Security → Enable Studio Access to API Services`).
 - Мультиклиент (`Server & Clients`, 2+ игрока).
-- Телефонный пресет в Device Simulator и реальные аудио из FL Studio.
+- Телефонный пресет в Device Simulator.
+- Проигрывание аудио с устройства без SSL-ошибки сети (`HttpError: SslConnectFail` на CDN Roblox).
 
 ### Следующий этап: **P2 — Контент, 6 плотов и релизная полировка**
 - [ ] Поднять `PlotCount` до `6` и собрать полноценную улицу («Селеба Сити») с авторскими `PlotTemplate`.
-- [ ] Переработать и переименовать тестовых NPC (**убрать `MADK1D - NPC`!**) на оригинальные образы.
+- [ ] Докрутить визуал артистов/зданий/авто и добавить переименуемые вывески.
 - [x] Загружены и прописаны все 5 концертных битов (`AudioAssetId`) в `src/shared/Config/CelebConfig.luau`: `12:12` (`94247625090140`), `Gloom Lord` (`98075734483315`), `CrazyK1d` (`85706517148702`), `IgorKryp` (`83877024745568`), `Bratan` (`108612269647419`).
+- [ ] Выдать всем 5 трекам доступ в **Creator Hub → Permissions → Experiences** для `Universe ID: 10795697611`.
 - [ ] Особые концерты после 10 ур. (репутация лейбла) + `OrderedDataStore` лидерборд (раз в 60–120 сек).
 - [ ] Безопасная монетизация (`MarketplaceService:GetProductInfo`, `ProcessReceipt` с журналом чеков и `PromptGamePassPurchaseFinished`).
-- [ ] Опубликовать тестовый плейс → включить API Services → проверить сохранения и `Server & Clients`.
+- [ ] Включить `API Services` в Studio → проверить сохранения, `Server & Clients` (2+ игрока) и мобильный экран.

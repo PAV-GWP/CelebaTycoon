@@ -133,11 +133,15 @@ end
 
 function AudioController.SetConcertActive(active: boolean, celebId: string?)
 	inConcert = active
-	if celebId then
+	if active and celebId then
 		local def = CelebConfig.ById[celebId]
-		if def and def.AudioAssetId ~= "" and def.AudioAssetId ~= activeAssetId then
-			activeAssetId = def.AudioAssetId
-			musicSound.SoundId = activeAssetId
+		if def and def.AudioAssetId ~= "" then
+			if def.AudioAssetId ~= activeAssetId then
+				activeAssetId = def.AudioAssetId
+				musicSound.SoundId = activeAssetId
+			end
+			-- Каждый 30-секундный концерт стартуем ровно с 0:00
+			musicSound.TimePosition = 0
 			musicSound:Play()
 		end
 	end

@@ -55,12 +55,12 @@ local EconomyConfig = {
 	TrashRewardCash = 50,
 	TrashRewardXp = 10,
 
-	-- Концерты
-	ConcertDurationSec = 22,
-	TutorialConcertDurationSec = 12,
+	-- Концерты (синхронизировано с длиной 30-сек треков)
+	ConcertDurationSec = 30,
+	TutorialConcertDurationSec = 30,
 	ConcertCooldownAfterEndSec = 20,
-	ConcertCueCount = 5,
-	TutorialConcertCueCount = 3,
+	ConcertCueCount = 6,
+	TutorialConcertCueCount = 5,
 	ConcertCueWindowSec = 2.5,
 	ConcertCuePingGraceSec = 0.4,
 	ConcertPrograms = table.freeze(CONCERT_PROGRAMS),
