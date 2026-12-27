@@ -1,10 +1,10 @@
 --!strict
 
--- Bright, friendly, Roblox-native landscape tablet UI ("CelebaOS").
--- Matches the user's sky-blue iPad-style dashboard mockup:
--- floating glossy left dock, floating red X close button, 3x2 glossy app grid,
--- white balance/goal/venue cards, dark stage hero card with LIVE 3D Roblox ViewportFrame
--- artist models, and Open UI-inspired spring press/tab feedback.
+-- Airy, minimalist iPadOS-inspired landscape tablet UI ("CelebaOS").
+-- Pure white surfaces, subtle 1px hairlines (#E2E8F0), pastel-mist wallpaper,
+-- floating left white dock with vibrant flat icons, 3x2 Apps card, 5-tile Venue card,
+-- dark #0F172A Stage Hero card, and REAL 3D Roblox ViewportFrame artist models
+-- across both Home and Artists tabs.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,7 +23,6 @@ local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("Upgrad
 local EconomyMath = require(Shared:WaitForChild("Math"):WaitForChild("EconomyMath"))
 
 local AudioController = require(script.Parent.AudioController)
-local OnboardingController = require(script.Parent.OnboardingController)
 
 export type TabId = "Home" | "Artists" | "Career" | "Venue" | "Style" | "Shop" | "Settings"
 
@@ -52,61 +51,55 @@ export type TabletHandle = {
 	UpdateState: (state: any, lang: Localization.Lang) -> (),
 }
 
-local PALETTE = {
-	Outline = Color3.fromHex("#131926"),
-	Bezel = Color3.fromHex("#1E2636"),
-	Dock = Color3.fromHex("#1E2736"),
-	SkyTop = Color3.fromHex("#64B1FF"),
-	SkyBottom = Color3.fromHex("#3B84E4"),
-	CardWhite = Color3.fromHex("#FFFFFF"),
-	CardDark = Color3.fromHex("#1A2332"),
-	CardSoft = Color3.fromHex("#EEF2F8"),
-	TextDark = Color3.fromHex("#1A2233"),
-	TextMuted = Color3.fromHex("#62708A"),
-	TextLight = Color3.fromHex("#F5F8FF"),
-	TextLightMuted = Color3.fromHex("#9FB0CC"),
+local P = {
+	Bezel = Color3.fromHex("#0F172A"),
+	BgTop = Color3.fromHex("#EEF4FF"),
+	BgBottom = Color3.fromHex("#F5F0FF"),
+	Surface = Color3.fromHex("#FFFFFF"),
+	Soft = Color3.fromHex("#F3F6FA"),
+	Hairline = Color3.fromHex("#E2E8F0"),
+	Dark = Color3.fromHex("#0F172A"),
+	DarkMuted = Color3.fromHex("#1E293B"),
 
-	Blue = Color3.fromHex("#2568E8"),
-	BlueLip = Color3.fromHex("#1643A3"),
-	Gold = Color3.fromHex("#F5A623"),
-	GoldLip = Color3.fromHex("#B8730B"),
-	Green = Color3.fromHex("#16A34A"),
-	GreenLip = Color3.fromHex("#0E6E31"),
-	GreenSoft = Color3.fromHex("#DCFCE7"),
-	Orange = Color3.fromHex("#F06E1E"),
-	OrangeLip = Color3.fromHex("#B3470B"),
-	Red = Color3.fromHex("#E02850"),
-	RedLip = Color3.fromHex("#9B1533"),
-	CloseRed = Color3.fromHex("#E6393E"),
-	CloseRedLip = Color3.fromHex("#9B1E22"),
-	Slate = Color3.fromHex("#47576E"),
-	SlateLip = Color3.fromHex("#2B3647"),
-	Cyan = Color3.fromHex("#16A6C9"),
-	Alert = Color3.fromHex("#EF3B3B"),
-	AmberSoft = Color3.fromHex("#FEF3C7"),
+	Text = Color3.fromHex("#0F172A"),
+	Muted = Color3.fromHex("#64748B"),
+	Light = Color3.fromHex("#F8FAFC"),
+	LightMuted = Color3.fromHex("#94A3B8"),
+
+	Blue = Color3.fromHex("#2563EB"),
+	BlueSoft = Color3.fromHex("#EFF6FF"),
+	BlueText = Color3.fromHex("#1D4ED8"),
+	Green = Color3.fromHex("#10B981"),
+	GreenSoft = Color3.fromHex("#ECFDF5"),
+	GreenText = Color3.fromHex("#047857"),
+	Amber = Color3.fromHex("#F59E0B"),
+	AmberSoft = Color3.fromHex("#FFFBEB"),
+	AmberText = Color3.fromHex("#B45309"),
+	Orange = Color3.fromHex("#F97316"),
+	Rose = Color3.fromHex("#E11D48"),
+	RoseSoft = Color3.fromHex("#FFF1F2"),
+	RoseText = Color3.fromHex("#BE123C"),
+	Slate = Color3.fromHex("#475569"),
+	Alert = Color3.fromHex("#EF4444"),
+	Cyan = Color3.fromHex("#0284C7"),
+	CyanSoft = Color3.fromHex("#E0F2FE"),
 }
 
-local ROLE_COLOR: { [string]: Color3 } = {
-	Streaming = PALETTE.Blue,
-	Concert = PALETTE.Red,
-	Studio = PALETTE.Cyan,
-}
-
-local ROLE_BG: { [string]: Color3 } = {
-	Streaming = Color3.fromHex("#DCE8FF"),
-	Concert = Color3.fromHex("#FFE0E8"),
-	Studio = Color3.fromHex("#D6F5FC"),
+local ROLE_PILL: { [string]: { Bg: Color3, Fg: Color3 } } = {
+	Streaming = { Bg = P.BlueSoft, Fg = P.BlueText },
+	Concert = { Bg = P.RoseSoft, Fg = P.RoseText },
+	Studio = { Bg = P.CyanSoft, Fg = P.Cyan },
 }
 
 local TabletUI = {}
 
-local function addCorner(parent: GuiObject, radius: number)
+local function rc(parent: GuiObject, radius: number)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, radius)
 	c.Parent = parent
 end
 
-local function addStroke(parent: GuiObject, color: Color3, thickness: number, transparency: number?)
+local function st(parent: GuiObject, color: Color3, thickness: number, transparency: number?)
 	local s = Instance.new("UIStroke")
 	s.Color = color
 	s.Thickness = thickness
@@ -124,144 +117,79 @@ local function attachSpring(btn: GuiButton)
 		TweenService:Create(
 			sc,
 			TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Scale = 0.93 }
+			{ Scale = 0.96 }
 		):Play()
 	end)
-	local function restore()
+	local function back()
 		TweenService:Create(
 			sc,
-			TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 			{ Scale = 1 }
 		):Play()
 	end
-	btn.MouseButton1Up:Connect(restore)
-	btn.MouseLeave:Connect(restore)
+	btn.MouseButton1Up:Connect(back)
+	btn.MouseLeave:Connect(back)
 end
 
--- Glossy 3D squircle button (matches the toy/bevel look in the user's mockup)
-local function makeGlossyIconBtn(
+local function makeSurface(
 	parent: Instance,
 	name: string,
-	iconText: string,
-	size: UDim2,
-	topColor: Color3,
-	lipColor: Color3,
-	iconColor: Color3,
-	radius: number,
-	onClick: () -> ()
-): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Size = size
-	btn.BackgroundColor3 = lipColor
-	btn.AutoButtonColor = false
-	btn.Text = ""
-	addCorner(btn, radius)
-	addStroke(btn, PALETTE.Outline, 2.2)
-	attachSpring(btn)
-
-	local face = Instance.new("Frame")
-	face.Name = "Face"
-	face.Size = UDim2.new(1, 0, 1, -5)
-	face.Position = UDim2.fromOffset(0, 0)
-	face.BackgroundColor3 = topColor
-	face.BorderSizePixel = 0
-	face.Parent = btn
-	addCorner(face, radius - 2)
-
-	-- Soft top gloss highlight
-	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -10, 0.42, 0)
-	gloss.Position = UDim2.fromOffset(5, 4)
-	gloss.BackgroundColor3 = Color3.new(1, 1, 1)
-	gloss.BackgroundTransparency = 0.78
-	gloss.BorderSizePixel = 0
-	gloss.Parent = face
-	addCorner(gloss, math.max(4, radius - 6))
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.GothamBlack
-	lbl.TextScaled = false
-	lbl.TextSize = 26
-	lbl.TextColor3 = iconColor
-	lbl.Text = iconText
-	lbl.ZIndex = 2
-	lbl.Parent = face
-
-	btn.Activated:Connect(function()
-		AudioController.PlaySfx("UiClick")
-		onClick()
-	end)
-	btn.Parent = parent
-	return btn
-end
-
-local function makePillBtn(
-	parent: Instance,
-	name: string,
-	text: string,
 	size: UDim2,
 	color: Color3,
-	textColor: Color3,
+	radius: number,
+	borderCol: Color3?
+): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = size
+	f.BackgroundColor3 = color
+	f.BorderSizePixel = 0
+	rc(f, radius)
+	st(f, borderCol or P.Hairline, 1)
+	f.Parent = parent
+	return f
+end
+
+local function makeBtn(
+	parent: Instance,
+	name: string,
+	text: string,
+	size: UDim2,
+	bg: Color3,
+	fg: Color3,
 	radius: number,
 	onClick: () -> ()
 ): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Size = size
-	btn.BackgroundColor3 = color
-	btn.TextColor3 = textColor
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 13
-	btn.TextWrapped = true
-	btn.AutoButtonColor = false
-	btn.Text = text
-	addCorner(btn, radius)
-	attachSpring(btn)
-	btn.Activated:Connect(function()
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Size = size
+	b.BackgroundColor3 = bg
+	b.TextColor3 = fg
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.TextWrapped = true
+	b.AutoButtonColor = false
+	b.Text = text
+	rc(b, radius)
+	attachSpring(b)
+	b.Activated:Connect(function()
 		AudioController.PlaySfx("UiClick")
 		onClick()
 	end)
-	btn.Parent = parent
-	return btn
+	b.Parent = parent
+	return b
 end
 
-local function makeCard(
-	parent: Instance,
-	name: string,
-	size: UDim2,
-	bgColor: Color3,
-	radius: number
-): Frame
-	local card = Instance.new("Frame")
-	card.Name = name
-	card.Size = size
-	card.BackgroundColor3 = bgColor
-	addCorner(card, radius)
-	addStroke(card, PALETTE.Outline, 2.2)
-	card.Parent = parent
-	return card
-end
-
-local function makeChip(
-	parent: Instance,
-	text: string,
-	bg: Color3,
-	fg: Color3,
-	strokeCol: Color3
-): Frame
+local function makeChip(parent: Instance, text: string, bg: Color3, fg: Color3): Frame
 	local chip = Instance.new("Frame")
 	chip.Size = UDim2.fromOffset(0, 24)
 	chip.AutomaticSize = Enum.AutomaticSize.X
 	chip.BackgroundColor3 = bg
-	addCorner(chip, 8)
-	addStroke(chip, strokeCol, 1.2, 0.2)
+	rc(chip, 12)
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 8)
-	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingLeft = UDim.new(0, 9)
+	pad.PaddingRight = UDim.new(0, 9)
 	pad.Parent = chip
 
 	local lbl = Instance.new("TextLabel")
@@ -292,23 +220,24 @@ local function findOwnedPlot(): Model?
 	return plots:FindFirstChild("Plot_1") :: Model?
 end
 
--- Real 3D Roblox artist model rendered cleanly inside a ViewportFrame
+-- Real 3D Roblox artist model rendered cleanly inside a soft ViewportFrame
 local function makeArtistViewport(
 	parent: Instance,
 	celebId: string,
 	size: UDim2,
-	bgColor: Color3
+	bgColor: Color3,
+	radius: number
 ): (ViewportFrame, Model?)
 	local vf = Instance.new("ViewportFrame")
 	vf.Name = "ArtistViewport_" .. celebId
 	vf.Size = size
 	vf.BackgroundColor3 = bgColor
-	vf.Ambient = Color3.fromRGB(210, 220, 240)
-	vf.LightColor = Color3.fromRGB(255, 250, 242)
-	vf.LightDirection = Vector3.new(-0.8, -0.7, -1.0)
+	vf.Ambient = Color3.fromRGB(220, 228, 244)
+	vf.LightColor = Color3.fromRGB(255, 252, 248)
+	vf.LightDirection = Vector3.new(-0.7, -0.7, -1.0)
 	vf.BorderSizePixel = 0
-	addCorner(vf, 14)
-	addStroke(vf, PALETTE.Outline, 2)
+	rc(vf, radius)
+	st(vf, P.Hairline, 1)
 	vf.Parent = parent
 
 	local plot = findOwnedPlot()
@@ -325,7 +254,6 @@ local function makeArtistViewport(
 				d.Anchored = true
 			end
 		end
-		-- Reset to origin facing +Z so camera always frames the front cleanly
 		clone:PivotTo(CFrame.new(0, 0, 0))
 		clone.Parent = wm
 
@@ -334,8 +262,8 @@ local function makeArtistViewport(
 		local look = if clone.PrimaryPart
 			then clone.PrimaryPart.CFrame.LookVector
 			else Vector3.new(0, 0, 1)
-		local camDist = math.max(sz.Y * 1.15, 5.4)
-		local camPos = center + look * camDist + Vector3.new(0.45, 0.35, 0)
+		local camDist = math.max(sz.Y * 1.12, 5.2)
+		local camPos = center + look * camDist + Vector3.new(0.4, 0.3, 0)
 
 		local cam = Instance.new("Camera")
 		cam.FieldOfView = 34
@@ -346,13 +274,12 @@ local function makeArtistViewport(
 		return vf, clone
 	end
 
-	-- Fallback letter mark if plot hasn't spawned yet
 	local fallback = Instance.new("TextLabel")
 	fallback.Size = UDim2.fromScale(1, 1)
 	fallback.BackgroundTransparency = 1
 	fallback.Font = Enum.Font.GothamBlack
-	fallback.TextSize = 26
-	fallback.TextColor3 = PALETTE.TextDark
+	fallback.TextSize = 22
+	fallback.TextColor3 = P.Muted
 	fallback.Text = string.upper(string.sub(celebId, 1, 2))
 	fallback.Parent = vf
 	return vf, nil
@@ -364,6 +291,16 @@ local function countClaimableLevels(state: any): number
 		if
 			state.ManagerLevel >= lvlDef.Level and not state.ClaimedLevels[tostring(lvlDef.Level)]
 		then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function countOwnedArtists(state: any): number
+	local n = 0
+	for _, celeb in CelebConfig.List do
+		if state.OwnedCelebs[celeb.Id] then
 			n += 1
 		end
 	end
@@ -396,15 +333,17 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	local currentLang: Localization.Lang = "RU"
 	local heroClone: Model? = nil
 
-	-- ===== Outer Tablet Bezel (1024x600 ratio) =====
+	-- Sleek dark iPad bezel (1024x600 aspect)
 	local root = Instance.new("Frame")
 	root.Name = "CelebaTablet"
-	root.Size = UDim2.fromScale(0.76, 0.78)
+	root.Size = UDim2.fromScale(0.78, 0.80)
 	root.AnchorPoint = Vector2.new(0.5, 0.5)
 	root.Position = UDim2.fromScale(0.5, 0.52)
-	root.BackgroundTransparency = 1
+	root.BackgroundColor3 = P.Bezel
 	root.Visible = false
 	root.Parent = screenGui
+	rc(root, 26)
+	st(root, Color3.fromHex("#334155"), 1.5, 0.35)
 
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.AspectRatio = 1024 / 600
@@ -420,186 +359,59 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	rootScale.Scale = 1
 	rootScale.Parent = root
 
-	local bezel = Instance.new("Frame")
-	bezel.Name = "Bezel"
-	bezel.Size = UDim2.fromScale(1, 1)
-	bezel.BackgroundColor3 = PALETTE.Bezel
-	bezel.Parent = root
-	addCorner(bezel, 28)
-	addStroke(bezel, PALETTE.Outline, 3.5)
-
-	-- Inner sky-blue wallpaper screen
+	-- Airy pastel-mist inner screen
 	local screen = Instance.new("Frame")
 	screen.Name = "Screen"
-	screen.Size = UDim2.new(1, -22, 1, -22)
-	screen.Position = UDim2.fromOffset(11, 11)
+	screen.Size = UDim2.new(1, -16, 1, -16)
+	screen.Position = UDim2.fromOffset(8, 8)
 	screen.BackgroundColor3 = Color3.new(1, 1, 1)
 	screen.ClipsDescendants = true
-	screen.Parent = bezel
-	addCorner(screen, 20)
+	screen.Parent = root
+	rc(screen, 18)
 
-	local skyGrad = Instance.new("UIGradient")
-	skyGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, PALETTE.SkyTop),
-		ColorSequenceKeypoint.new(1, PALETTE.SkyBottom),
+	local bgGrad = Instance.new("UIGradient")
+	bgGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, P.BgTop),
+		ColorSequenceKeypoint.new(1, P.BgBottom),
 	})
-	skyGrad.Rotation = 115
-	skyGrad.Parent = screen
+	bgGrad.Rotation = 120
+	bgGrad.Parent = screen
 
-	-- Soft decorative cloud/arc shapes behind content (like the mockup)
-	local arc1 = Instance.new("Frame")
-	arc1.Size = UDim2.fromOffset(420, 420)
-	arc1.AnchorPoint = Vector2.new(0.5, 0.5)
-	arc1.Position = UDim2.fromScale(0.84, 0.22)
-	arc1.BackgroundColor3 = Color3.fromHex("#8CC7FF")
-	arc1.BackgroundTransparency = 0.65
-	arc1.BorderSizePixel = 0
-	arc1.Parent = screen
-	addCorner(arc1, 210)
-
-	local arc2 = Instance.new("Frame")
-	arc2.Size = UDim2.fromOffset(520, 320)
-	arc2.AnchorPoint = Vector2.new(0.5, 0.5)
-	arc2.Position = UDim2.fromScale(0.18, 0.96)
-	arc2.BackgroundColor3 = Color3.fromHex("#A8D8FF")
-	arc2.BackgroundTransparency = 0.72
-	arc2.BorderSizePixel = 0
-	arc2.Parent = screen
-	addCorner(arc2, 160)
-
-	-- Floating chunky red X button overlapping top-right corner
-	local closeBtn = makeGlossyIconBtn(
-		root,
-		"CloseTablet",
-		"X",
-		UDim2.fromOffset(54, 54),
-		PALETTE.CloseRed,
-		PALETTE.CloseRedLip,
-		Color3.new(1, 1, 1),
-		14,
-		function()
-			-- Connected below
-		end
-	)
-	closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeBtn.Position = UDim2.new(1, -6, 0, 12)
-	closeBtn.ZIndex = 20
-
-	-- ===== Top Status Bar =====
-	local statusBar = Instance.new("Frame")
-	statusBar.Name = "StatusBar"
-	statusBar.Size = UDim2.new(1, -110, 0, 26)
-	statusBar.Position = UDim2.fromOffset(96, 8)
-	statusBar.BackgroundTransparency = 1
-	statusBar.ZIndex = 5
-	statusBar.Parent = screen
-
-	local clockLbl = Instance.new("TextLabel")
-	clockLbl.Size = UDim2.fromOffset(220, 24)
-	clockLbl.BackgroundTransparency = 1
-	clockLbl.Font = Enum.Font.GothamBold
-	clockLbl.TextSize = 13
-	clockLbl.TextColor3 = PALETTE.TextLight
-	clockLbl.TextXAlignment = Enum.TextXAlignment.Left
-	clockLbl.Text = "19:45  •  Селеба Сити"
-	clockLbl.Parent = statusBar
-
-	local battLbl = Instance.new("TextLabel")
-	battLbl.Size = UDim2.fromOffset(100, 24)
-	battLbl.AnchorPoint = Vector2.new(1, 0)
-	battLbl.Position = UDim2.new(1, -14, 0, 0)
-	battLbl.BackgroundTransparency = 1
-	battLbl.Font = Enum.Font.GothamBold
-	battLbl.TextSize = 13
-	battLbl.TextColor3 = PALETTE.TextLight
-	battLbl.TextXAlignment = Enum.TextXAlignment.Right
-	battLbl.Text = "100%  [■]"
-	battLbl.Parent = statusBar
-
-	-- ===== Left Floating Vertical Pill Dock =====
-	local dock = Instance.new("Frame")
-	dock.Name = "FloatingDock"
-	dock.Size = UDim2.new(0, 72, 1, -24)
+	-- ===== Floating Pure-White Left Dock =====
+	local dock = makeSurface(screen, "LeftDock", UDim2.new(0, 68, 1, -24), P.Surface, 20)
 	dock.Position = UDim2.fromOffset(12, 12)
-	dock.BackgroundColor3 = PALETTE.Dock
 	dock.ZIndex = 6
-	dock.Parent = screen
-	addCorner(dock, 22)
-	addStroke(dock, PALETTE.Outline, 2.5)
 
 	local activeIndicator = Instance.new("Frame")
-	activeIndicator.Name = "ActivePill"
-	activeIndicator.Size = UDim2.fromOffset(4, 30)
-	activeIndicator.Position = UDim2.fromOffset(3, 18)
-	activeIndicator.BackgroundColor3 = Color3.new(1, 1, 1)
+	activeIndicator.Name = "ActiveBar"
+	activeIndicator.Size = UDim2.fromOffset(3.5, 26)
+	activeIndicator.Position = UDim2.fromOffset(3, 21)
+	activeIndicator.BackgroundColor3 = P.Blue
 	activeIndicator.BorderSizePixel = 0
 	activeIndicator.ZIndex = 8
-	addCorner(activeIndicator, 2)
+	rc(activeIndicator, 2)
 	activeIndicator.Parent = dock
 
-	local dockItems: { { Id: TabId, Icon: string, Top: Color3, Lip: Color3, LabelKey: string } } = {
-		{
-			Id = "Home",
-			Icon = "🏠",
-			Top = Color3.new(1, 1, 1),
-			Lip = Color3.fromHex("#C8D4E6"),
-			LabelKey = "TAB_HOME",
-		},
-		{
-			Id = "Artists",
-			Icon = "🎤",
-			Top = PALETTE.Blue,
-			Lip = PALETTE.BlueLip,
-			LabelKey = "TAB_ARTISTS",
-		},
-		{
-			Id = "Career",
-			Icon = "🏆",
-			Top = PALETTE.Gold,
-			Lip = PALETTE.GoldLip,
-			LabelKey = "TAB_CAREER",
-		},
-		{
-			Id = "Venue",
-			Icon = "🏟",
-			Top = PALETTE.Green,
-			Lip = PALETTE.GreenLip,
-			LabelKey = "TAB_VENUE",
-		},
-		{
-			Id = "Style",
-			Icon = "🎨",
-			Top = PALETTE.Orange,
-			Lip = PALETTE.OrangeLip,
-			LabelKey = "TAB_STYLE",
-		},
-		{
-			Id = "Shop",
-			Icon = "🔒",
-			Top = PALETTE.Red,
-			Lip = PALETTE.RedLip,
-			LabelKey = "TAB_SHOP",
-		},
-		{
-			Id = "Settings",
-			Icon = "⚙",
-			Top = PALETTE.Slate,
-			Lip = PALETTE.SlateLip,
-			LabelKey = "BTN_SETTINGS",
-		},
+	local dockItems: { { Id: TabId, Icon: string, Bg: Color3, Fg: Color3 } } = {
+		{ Id = "Home", Icon = "🏠", Bg = P.Soft, Fg = P.Text },
+		{ Id = "Artists", Icon = "🎤", Bg = P.Blue, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Career", Icon = "🏆", Bg = P.Amber, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Venue", Icon = "🏟", Bg = P.Green, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Style", Icon = "🎨", Bg = P.Orange, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Shop", Icon = "🛒", Bg = P.Rose, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Settings", Icon = "⚙", Bg = P.Soft, Fg = P.Slate },
 	}
 	local dockCareerBadge: TextLabel? = nil
 	local gridCareerBadge: TextLabel? = nil
 
-	-- Language pill at bottom of dock
-	local langPill = makePillBtn(
+	local langPill = makeBtn(
 		dock,
 		"DockLang",
 		"RU",
-		UDim2.fromOffset(46, 26),
-		Color3.fromHex("#2C384D"),
-		PALETTE.TextLight,
-		13,
+		UDim2.fromOffset(42, 24),
+		P.Soft,
+		P.Slate,
+		12,
 		function()
 			callbacks.ToggleLanguage()
 		end
@@ -607,16 +419,61 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	langPill.AnchorPoint = Vector2.new(0.5, 1)
 	langPill.Position = UDim2.new(0.5, 0, 1, -10)
 	langPill.TextSize = 11
-	addStroke(langPill, PALETTE.Outline, 1.5)
 
-	-- ===== Main Content Area =====
+	-- ===== Top Bar (status + clean circular X close) =====
+	local topBar = Instance.new("Frame")
+	topBar.Name = "TopBar"
+	topBar.Size = UDim2.new(1, -104, 0, 38)
+	topBar.Position = UDim2.fromOffset(92, 10)
+	topBar.BackgroundTransparency = 1
+	topBar.Parent = screen
+
+	local clockLbl = Instance.new("TextLabel")
+	clockLbl.Size = UDim2.fromOffset(220, 28)
+	clockLbl.Position = UDim2.fromOffset(2, 5)
+	clockLbl.BackgroundTransparency = 1
+	clockLbl.Font = Enum.Font.GothamBold
+	clockLbl.TextSize = 12
+	clockLbl.TextColor3 = P.Muted
+	clockLbl.TextXAlignment = Enum.TextXAlignment.Left
+	clockLbl.Text = "19:45  •  Селеба Сити"
+	clockLbl.Parent = topBar
+
+	local battLbl = Instance.new("TextLabel")
+	battLbl.Size = UDim2.fromOffset(90, 28)
+	battLbl.AnchorPoint = Vector2.new(1, 0)
+	battLbl.Position = UDim2.new(1, -44, 0, 5)
+	battLbl.BackgroundTransparency = 1
+	battLbl.Font = Enum.Font.GothamBold
+	battLbl.TextSize = 12
+	battLbl.TextColor3 = P.Muted
+	battLbl.TextXAlignment = Enum.TextXAlignment.Right
+	battLbl.Text = "100%"
+	battLbl.Parent = topBar
+
+	local closeBtn = makeBtn(
+		topBar,
+		"CloseTablet",
+		"X",
+		UDim2.fromOffset(34, 34),
+		P.Soft,
+		P.Text,
+		17,
+		function() end
+	)
+	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+	closeBtn.Position = UDim2.new(1, -2, 0.5, 0)
+	closeBtn.Font = Enum.Font.GothamBlack
+	closeBtn.TextSize = 14
+	st(closeBtn, P.Hairline, 1)
+
+	-- ===== Content Area =====
 	local contentArea = Instance.new("Frame")
 	contentArea.Name = "ContentArea"
-	contentArea.Size = UDim2.new(1, -106, 1, -50)
-	contentArea.Position = UDim2.fromOffset(96, 38)
+	contentArea.Size = UDim2.new(1, -104, 1, -60)
+	contentArea.Position = UDim2.fromOffset(92, 48)
 	contentArea.BackgroundTransparency = 1
 	contentArea.ClipsDescendants = true
-	contentArea.ZIndex = 4
 	contentArea.Parent = screen
 
 	local function clearContent()
@@ -630,7 +487,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	local function moveDockIndicator(tabId: TabId)
 		for idx, item in dockItems do
 			if item.Id == tabId then
-				local targetY = 12 + (idx - 1) * 58 + 9
+				local targetY = 12 + (idx - 1) * 58 + 10
 				TweenService:Create(
 					activeIndicator,
 					TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
@@ -644,82 +501,59 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	local selectTab: (tab: TabId, animate: boolean?) -> ()
 
 	local function buildHome()
-		-- Left column (53%)
 		local leftCol = Instance.new("Frame")
-		leftCol.Name = "LeftCol"
 		leftCol.Size = UDim2.new(0.54, -8, 1, 0)
 		leftCol.BackgroundTransparency = 1
 		leftCol.Parent = contentArea
 
-		local leftLayout = Instance.new("UIListLayout")
-		leftLayout.Padding = UDim.new(0, 12)
-		leftLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		leftLayout.Parent = leftCol
+		local ll = Instance.new("UIListLayout")
+		ll.Padding = UDim.new(0, 12)
+		ll.SortOrder = Enum.SortOrder.LayoutOrder
+		ll.Parent = leftCol
 
-		-- 1) White Balance + Level Card
-		local balCard =
-			makeCard(leftCol, "BalanceCard", UDim2.new(1, 0, 0, 134), PALETTE.CardWhite, 20)
+		-- 1) White Manager Balance Card
+		local balCard = makeSurface(leftCol, "BalanceCard", UDim2.new(1, 0, 0, 134), P.Surface, 18)
 		balCard.LayoutOrder = 1
 
-		local dollarCircle = Instance.new("TextLabel")
-		dollarCircle.Size = UDim2.fromOffset(44, 44)
-		dollarCircle.Position = UDim2.fromOffset(16, 16)
-		dollarCircle.BackgroundColor3 = PALETTE.Green
-		dollarCircle.Font = Enum.Font.GothamBlack
-		dollarCircle.TextSize = 22
-		dollarCircle.TextColor3 = Color3.new(1, 1, 1)
-		dollarCircle.Text = "$"
-		addCorner(dollarCircle, 22)
-		addStroke(dollarCircle, PALETTE.Outline, 2)
-		dollarCircle.Parent = balCard
+		local bSub = Instance.new("TextLabel")
+		bSub.Size = UDim2.new(1, -160, 0, 16)
+		bSub.Position = UDim2.fromOffset(18, 14)
+		bSub.BackgroundTransparency = 1
+		bSub.Font = Enum.Font.GothamBold
+		bSub.TextSize = 10
+		bSub.TextColor3 = P.Muted
+		bSub.TextXAlignment = Enum.TextXAlignment.Left
+		bSub.Text = if currentLang == "RU"
+			then "БАЛАНС МЕНЕДЖЕРА"
+			else "MANAGER BALANCE"
+		bSub.Parent = balCard
 
-		local cashText = Instance.new("TextLabel")
-		cashText.Size = UDim2.new(1, -210, 0, 30)
-		cashText.Position = UDim2.fromOffset(72, 14)
-		cashText.BackgroundTransparency = 1
-		cashText.Font = Enum.Font.GothamBlack
-		cashText.TextSize = 26
-		cashText.TextColor3 = PALETTE.TextDark
-		cashText.TextXAlignment = Enum.TextXAlignment.Left
-		cashText.Text = "$" .. EconomyMath.formatNumber(currentState.Cash)
-		cashText.Parent = balCard
-
-		local balSub = Instance.new("TextLabel")
-		balSub.Size = UDim2.fromOffset(160, 18)
-		balSub.Position = UDim2.fromOffset(72, 44)
-		balSub.BackgroundTransparency = 1
-		balSub.Font = Enum.Font.GothamMedium
-		balSub.TextSize = 12
-		balSub.TextColor3 = PALETTE.TextMuted
-		balSub.TextXAlignment = Enum.TextXAlignment.Left
-		balSub.Text = if currentLang == "RU"
-			then "Текущий баланс"
-			else "Current balance"
-		balSub.Parent = balCard
+		local cashLbl = Instance.new("TextLabel")
+		cashLbl.Size = UDim2.new(1, -160, 0, 38)
+		cashLbl.Position = UDim2.fromOffset(18, 32)
+		cashLbl.BackgroundTransparency = 1
+		cashLbl.Font = Enum.Font.GothamBlack
+		cashLbl.TextSize = 30
+		cashLbl.TextColor3 = P.Text
+		cashLbl.TextXAlignment = Enum.TextXAlignment.Left
+		cashLbl.Text = "$" .. EconomyMath.formatNumber(currentState.Cash)
+		cashLbl.Parent = balCard
 
 		local ratePill = Instance.new("TextLabel")
-		ratePill.Size = UDim2.fromOffset(124, 34)
+		ratePill.Size = UDim2.fromOffset(118, 28)
 		ratePill.AnchorPoint = Vector2.new(1, 0)
-		ratePill.Position = UDim2.new(1, -16, 0, 20)
-		ratePill.BackgroundColor3 = PALETTE.GreenSoft
+		ratePill.Position = UDim2.new(1, -16, 0, 18)
+		ratePill.BackgroundColor3 = P.GreenSoft
 		ratePill.Font = Enum.Font.GothamBold
-		ratePill.TextSize = 13
-		ratePill.TextColor3 = PALETTE.Green
+		ratePill.TextSize = 12
+		ratePill.TextColor3 = P.GreenText
 		ratePill.Text = string.format(
 			"+$%s / %s",
 			EconomyMath.formatNumber(currentState.PassivePerSec),
 			if currentLang == "RU" then "сек" else "s"
 		)
-		addCorner(ratePill, 10)
-		addStroke(ratePill, PALETTE.Green, 1.2, 0.35)
+		rc(ratePill, 14)
 		ratePill.Parent = balCard
-
-		local div = Instance.new("Frame")
-		div.Size = UDim2.new(1, -32, 0, 1)
-		div.Position = UDim2.fromOffset(16, 72)
-		div.BackgroundColor3 = Color3.fromHex("#E2E8F0")
-		div.BorderSizePixel = 0
-		div.Parent = balCard
 
 		local lvlDef =
 			LevelConfig.List[math.clamp(currentState.ManagerLevel, 1, LevelConfig.MaxLevel)]
@@ -734,58 +568,57 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				1
 			)
 
-		local lvlPill = Instance.new("TextLabel")
-		lvlPill.Size = UDim2.fromOffset(52, 26)
-		lvlPill.Position = UDim2.fromOffset(16, 82)
-		lvlPill.BackgroundColor3 = PALETTE.Gold
-		lvlPill.Font = Enum.Font.GothamBlack
-		lvlPill.TextSize = 13
-		lvlPill.TextColor3 = PALETTE.TextDark
-		lvlPill.Text = "Lv." .. currentState.ManagerLevel
-		addCorner(lvlPill, 8)
-		addStroke(lvlPill, PALETTE.Outline, 1.5)
-		lvlPill.Parent = balCard
+		local lvlChip = Instance.new("TextLabel")
+		lvlChip.Size = UDim2.fromOffset(44, 22)
+		lvlChip.Position = UDim2.fromOffset(18, 82)
+		lvlChip.BackgroundColor3 = P.AmberSoft
+		lvlChip.Font = Enum.Font.GothamBlack
+		lvlChip.TextSize = 11
+		lvlChip.TextColor3 = P.AmberText
+		lvlChip.Text = "Lv." .. currentState.ManagerLevel
+		rc(lvlChip, 6)
+		lvlChip.Parent = balCard
 
-		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Size = UDim2.new(1, -180, 0, 24)
-		titleLbl.Position = UDim2.fromOffset(78, 83)
-		titleLbl.BackgroundTransparency = 1
-		titleLbl.Font = Enum.Font.GothamBold
-		titleLbl.TextSize = 15
-		titleLbl.TextColor3 = PALETTE.TextDark
-		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		titleLbl.Text = Localization.Get(currentLang, lvlDef.TitleKey)
-		titleLbl.Parent = balCard
+		local lvlName = Instance.new("TextLabel")
+		lvlName.Size = UDim2.new(1, -180, 0, 22)
+		lvlName.Position = UDim2.fromOffset(68, 82)
+		lvlName.BackgroundTransparency = 1
+		lvlName.Font = Enum.Font.GothamBold
+		lvlName.TextSize = 13
+		lvlName.TextColor3 = P.Text
+		lvlName.TextXAlignment = Enum.TextXAlignment.Left
+		lvlName.TextTruncate = Enum.TextTruncate.AtEnd
+		lvlName.Text = Localization.Get(currentLang, lvlDef.TitleKey)
+		lvlName.Parent = balCard
 
 		local xpTxt = Instance.new("TextLabel")
-		xpTxt.Size = UDim2.fromOffset(110, 22)
+		xpTxt.Size = UDim2.fromOffset(100, 22)
 		xpTxt.AnchorPoint = Vector2.new(1, 0)
-		xpTxt.Position = UDim2.new(1, -16, 0, 84)
+		xpTxt.Position = UDim2.new(1, -16, 0, 82)
 		xpTxt.BackgroundTransparency = 1
-		xpTxt.Font = Enum.Font.GothamBold
-		xpTxt.TextSize = 12
-		xpTxt.TextColor3 = Color3.fromHex("#C46D08")
+		xpTxt.Font = Enum.Font.GothamMedium
+		xpTxt.TextSize = 11
+		xpTxt.TextColor3 = P.Muted
 		xpTxt.TextXAlignment = Enum.TextXAlignment.Right
 		xpTxt.Text = string.format("%d / %d XP", currentState.XP, nextXp)
 		xpTxt.Parent = balCard
 
 		local xpBg = Instance.new("Frame")
-		xpBg.Size = UDim2.new(1, -32, 0, 10)
-		xpBg.Position = UDim2.fromOffset(16, 114)
-		xpBg.BackgroundColor3 = PALETTE.CardSoft
-		addCorner(xpBg, 5)
+		xpBg.Size = UDim2.new(1, -36, 0, 7)
+		xpBg.Position = UDim2.fromOffset(18, 112)
+		xpBg.BackgroundColor3 = P.Soft
+		rc(xpBg, 4)
 		xpBg.Parent = balCard
 
 		local xpFill = Instance.new("Frame")
 		xpFill.Size = UDim2.fromScale(xpPct, 1)
-		xpFill.BackgroundColor3 = PALETTE.Gold
-		addCorner(xpFill, 5)
+		xpFill.BackgroundColor3 = P.Amber
+		rc(xpFill, 4)
 		xpFill.Parent = xpBg
 
-		-- 2) Dark Stage & Studio Hero Card (with REAL 3D Roblox Artist ViewportFrame!)
+		-- 2) Sleek Dark Stage & Studio Hero Card (#0F172A)
 		local stageCard =
-			makeCard(leftCol, "StageHeroCard", UDim2.new(1, 0, 0, 152), PALETTE.CardDark, 20)
+			makeSurface(leftCol, "StageHeroCard", UDim2.new(1, 0, 0, 152), P.Dark, 18, P.Dark)
 		stageCard.LayoutOrder = 2
 
 		local stageCelebId = currentState.ActiveStageCeleb
@@ -793,48 +626,46 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		local stageOwned = if stageCelebId then currentState.OwnedCelebs[stageCelebId] else nil
 
 		if stageDef and stageOwned then
-			local _, clone = makeArtistViewport(
+			local vp, clone = makeArtistViewport(
 				stageCard,
 				stageDef.Id,
-				UDim2.fromOffset(74, 74),
-				Color3.fromHex("#D6ECFF")
+				UDim2.fromOffset(68, 68),
+				Color3.fromHex("#1E293B"),
+				14
 			)
-			local vp = stageCard:FindFirstChild("ArtistViewport_" .. stageDef.Id)
-			if vp and vp:IsA("GuiObject") then
-				vp.Position = UDim2.fromOffset(16, 16)
-			end
+			vp.Position = UDim2.fromOffset(16, 16)
+			st(vp, Color3.fromHex("#334155"), 1)
 			heroClone = clone
 
-			local liveLbl = Instance.new("TextLabel")
-			liveLbl.Size = UDim2.fromOffset(140, 18)
-			liveLbl.Position = UDim2.fromOffset(104, 18)
-			liveLbl.BackgroundTransparency = 1
-			liveLbl.Font = Enum.Font.GothamBlack
-			liveLbl.TextSize = 11
-			liveLbl.TextColor3 = PALETTE.Green
-			liveLbl.TextXAlignment = Enum.TextXAlignment.Left
-			liveLbl.Text = if currentLang == "RU" then "● НА СЦЕНЕ" else "● ON STAGE"
-			liveLbl.Parent = stageCard
+			local liveTag = Instance.new("TextLabel")
+			liveTag.Size = UDim2.fromOffset(130, 16)
+			liveTag.Position = UDim2.fromOffset(96, 18)
+			liveTag.BackgroundTransparency = 1
+			liveTag.Font = Enum.Font.GothamBlack
+			liveTag.TextSize = 10
+			liveTag.TextColor3 = P.Green
+			liveTag.TextXAlignment = Enum.TextXAlignment.Left
+			liveTag.Text = if currentLang == "RU" then "● НА СЦЕНЕ" else "● ON STAGE"
+			liveTag.Parent = stageCard
 
 			local heroName = Instance.new("TextLabel")
-			heroName.Size = UDim2.new(1, -240, 0, 26)
-			heroName.Position = UDim2.fromOffset(104, 36)
+			heroName.Size = UDim2.new(1, -210, 0, 26)
+			heroName.Position = UDim2.fromOffset(96, 35)
 			heroName.BackgroundTransparency = 1
 			heroName.Font = Enum.Font.GothamBlack
 			heroName.TextSize = 20
-			heroName.TextColor3 = PALETTE.TextLight
+			heroName.TextColor3 = P.Light
 			heroName.TextXAlignment = Enum.TextXAlignment.Left
-			heroName.TextTruncate = Enum.TextTruncate.AtEnd
 			heroName.Text = Localization.Get(currentLang, stageDef.NameKey)
 			heroName.Parent = stageCard
 
 			local heroStats = Instance.new("TextLabel")
-			heroStats.Size = UDim2.new(1, -240, 0, 18)
-			heroStats.Position = UDim2.fromOffset(104, 64)
+			heroStats.Size = UDim2.new(1, -210, 0, 18)
+			heroStats.Position = UDim2.fromOffset(96, 62)
 			heroStats.BackgroundTransparency = 1
 			heroStats.Font = Enum.Font.GothamMedium
-			heroStats.TextSize = 12
-			heroStats.TextColor3 = PALETTE.TextLightMuted
+			heroStats.TextSize = 11
+			heroStats.TextColor3 = P.LightMuted
 			heroStats.TextXAlignment = Enum.TextXAlignment.Left
 			heroStats.Text = string.format(
 				"%s %d/%d  •  %s %s",
@@ -846,377 +677,355 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			heroStats.Parent = stageCard
 
-			local cdLeft = math.max(0, (currentState.ConcertCooldownEndsAt or 0) - os.time())
-			local activeNow = callbacks.IsConcertActive()
-			local showBtnText = if activeNow
-				then (if currentLang == "RU" then "Идёт шоу" else "Live now")
-				elseif currentState.OnboardingStep < 4 or cdLeft <= 0 then (if currentLang
-						== "RU"
-					then "Готов к шоу"
-					else "Start show")
-				else string.format("CD %ds", cdLeft)
-			local showBtnCol = if activeNow
-				then PALETTE.Gold
-				elseif currentState.OnboardingStep < 4 or cdLeft <= 0 then PALETTE.Green
-				else PALETTE.Slate
-
-			local showBtn = makePillBtn(
+			local swapBtn = makeBtn(
 				stageCard,
-				"HeroShowBtn",
-				showBtnText,
-				UDim2.fromOffset(118, 36),
-				showBtnCol,
-				Color3.new(1, 1, 1),
-				10,
+				"SwapArtistBtn",
+				if currentLang == "RU" then "Сменить" else "Switch",
+				UDim2.fromOffset(90, 32),
+				P.DarkMuted,
+				P.Light,
+				16,
 				function()
-					callbacks.StartConcert()
+					selectTab("Artists", true)
 				end
 			)
-			showBtn.AnchorPoint = Vector2.new(1, 0)
-			showBtn.Position = UDim2.new(1, -16, 0, 34)
-			addStroke(showBtn, PALETTE.Outline, 1.5)
+			swapBtn.AnchorPoint = Vector2.new(1, 0)
+			swapBtn.Position = UDim2.new(1, -16, 0, 28)
+			st(swapBtn, Color3.fromHex("#334155"), 1)
 		else
-			local emptyLbl = Instance.new("TextLabel")
-			emptyLbl.Size = UDim2.new(1, -32, 0, 74)
-			emptyLbl.Position = UDim2.fromOffset(16, 14)
-			emptyLbl.BackgroundTransparency = 1
-			emptyLbl.Font = Enum.Font.GothamBold
-			emptyLbl.TextSize = 15
-			emptyLbl.TextColor3 = PALETTE.TextLightMuted
-			emptyLbl.Text = if currentLang == "RU"
-				then "Сцена свободна — подпиши первого артиста!"
-				else "Stage is empty — sign your first artist!"
-			emptyLbl.Parent = stageCard
+			local empty = Instance.new("TextLabel")
+			empty.Size = UDim2.new(1, -32, 0, 70)
+			empty.Position = UDim2.fromOffset(16, 14)
+			empty.BackgroundTransparency = 1
+			empty.Font = Enum.Font.GothamBold
+			empty.TextSize = 14
+			empty.TextColor3 = P.LightMuted
+			empty.Text = if currentLang == "RU"
+				then "Сцена свободна — подпиши артиста!"
+				else "Stage is empty — sign an artist!"
+			empty.Parent = stageCard
 		end
 
-		local sDiv = Instance.new("Frame")
-		sDiv.Size = UDim2.new(1, -32, 0, 1)
-		sDiv.Position = UDim2.fromOffset(16, 102)
-		sDiv.BackgroundColor3 = Color3.fromHex("#2B384F")
-		sDiv.BorderSizePixel = 0
-		sDiv.Parent = stageCard
+		local div = Instance.new("Frame")
+		div.Size = UDim2.new(1, -32, 0, 1)
+		div.Position = UDim2.fromOffset(16, 98)
+		div.BackgroundColor3 = Color3.fromHex("#1E293B")
+		div.BorderSizePixel = 0
+		div.Parent = stageCard
 
 		local recDef, recOwned = findRecordingArtist(currentState)
-		local recLbl = Instance.new("TextLabel")
-		recLbl.Size = UDim2.new(1, -90, 0, 18)
-		recLbl.Position = UDim2.fromOffset(16, 110)
-		recLbl.BackgroundTransparency = 1
-		recLbl.Font = Enum.Font.GothamMedium
-		recLbl.TextSize = 12
-		recLbl.TextColor3 = PALETTE.TextLightMuted
-		recLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-		local recTime = Instance.new("TextLabel")
-		recTime.Size = UDim2.fromOffset(60, 18)
-		recTime.AnchorPoint = Vector2.new(1, 0)
-		recTime.Position = UDim2.new(1, -16, 0, 110)
-		recTime.BackgroundTransparency = 1
-		recTime.Font = Enum.Font.GothamBold
-		recTime.TextSize = 12
-		recTime.TextColor3 = PALETTE.SkyTop
-		recTime.TextXAlignment = Enum.TextXAlignment.Right
-
 		local recPct = 0
+		local recHdr = Instance.new("TextLabel")
+		recHdr.Size = UDim2.new(1, -110, 0, 16)
+		recHdr.Position = UDim2.fromOffset(16, 106)
+		recHdr.BackgroundTransparency = 1
+		recHdr.Font = Enum.Font.GothamBold
+		recHdr.TextSize = 10
+		recHdr.TextColor3 = P.LightMuted
+		recHdr.TextXAlignment = Enum.TextXAlignment.Left
+
+		local recRight = Instance.new("TextLabel")
+		recRight.Size = UDim2.fromOffset(90, 16)
+		recRight.AnchorPoint = Vector2.new(1, 0)
+		recRight.Position = UDim2.new(1, -16, 0, 106)
+		recRight.BackgroundTransparency = 1
+		recRight.Font = Enum.Font.GothamBold
+		recRight.TextSize = 11
+		recRight.TextColor3 = Color3.fromHex("#60A5FA")
+		recRight.TextXAlignment = Enum.TextXAlignment.Right
+
+		local recTitle = Instance.new("TextLabel")
+		recTitle.Size = UDim2.new(1, -32, 0, 18)
+		recTitle.Position = UDim2.fromOffset(16, 120)
+		recTitle.BackgroundTransparency = 1
+		recTitle.Font = Enum.Font.GothamBold
+		recTitle.TextSize = 12
+		recTitle.TextColor3 = P.Light
+		recTitle.TextXAlignment = Enum.TextXAlignment.Left
+
 		if recDef and recOwned and recOwned.StudioFinishTime then
 			local rem = math.max(0, recOwned.StudioFinishTime - os.time())
-			recPct = math.clamp(1 - rem / math.max(1, recDef.StudioDurationSec), 0.06, 1)
-			recLbl.Text = string.format(
-				"%s: %s (%d/%d)",
-				if currentLang == "RU" then "Студия" else "Studio",
+			recPct = math.clamp(1 - rem / math.max(1, recDef.StudioDurationSec), 0.05, 1)
+			recHdr.Text = if currentLang == "RU"
+				then "СТУДИЯ • ЗАПИСЬ ТРЕКА"
+				else "STUDIO • RECORDING"
+			recRight.Text = string.format("%d%% • 00:%02d", math.floor(recPct * 100), rem % 60)
+			recTitle.Text = string.format(
+				"%s (%d/%d)",
 				Localization.Get(currentLang, recDef.NameKey),
 				recOwned.TracksReleased + 1,
 				CelebConfig.MaxTracksPerCeleb
 			)
-			recTime.Text = string.format("00:%02d", rem % 60)
 		else
-			recLbl.Text = if currentLang == "RU"
-				then "Студия свободна — отправь артиста писать трек"
-				else "Studio idle — send an artist to record"
-			recTime.Text = "--:--"
+			recHdr.Text = if currentLang == "RU" then "СТУДИЯ" else "STUDIO"
+			recRight.Text = "--:--"
+			recTitle.Text = if currentLang == "RU"
+				then "Свободна — отправь артиста писать трек"
+				else "Idle — send an artist to record"
 		end
-		recLbl.Parent = stageCard
-		recTime.Parent = stageCard
+		recHdr.Parent = stageCard
+		recRight.Parent = stageCard
+		recTitle.Parent = stageCard
 
 		local sBg = Instance.new("Frame")
-		sBg.Size = UDim2.new(1, -32, 0, 9)
-		sBg.Position = UDim2.fromOffset(16, 133)
-		sBg.BackgroundColor3 = Color3.fromHex("#0F1520")
-		addCorner(sBg, 5)
+		sBg.Size = UDim2.new(1, -32, 0, 6)
+		sBg.Position = UDim2.fromOffset(16, 140)
+		sBg.BackgroundColor3 = P.DarkMuted
+		rc(sBg, 3)
 		sBg.Parent = stageCard
-
 		local sFill = Instance.new("Frame")
 		sFill.Size = UDim2.fromScale(recPct, 1)
-		sFill.BackgroundColor3 = PALETTE.Blue
-		addCorner(sFill, 5)
+		sFill.BackgroundColor3 = P.Blue
+		rc(sFill, 3)
 		sFill.Parent = sBg
 
-		-- 3) White Current Goal Card
-		local goalCard =
-			makeCard(leftCol, "GoalCard", UDim2.new(1, 0, 0, 114), PALETTE.CardWhite, 20)
+		-- 3) White Next Goal Card
+		local goalCard = makeSurface(leftCol, "GoalCard", UDim2.new(1, 0, 0, 126), P.Surface, 18)
 		goalCard.LayoutOrder = 3
 
 		local gSmall = Instance.new("TextLabel")
-		gSmall.Size = UDim2.new(1, -32, 0, 16)
-		gSmall.Position = UDim2.fromOffset(16, 12)
+		gSmall.Size = UDim2.new(1, -150, 0, 16)
+		gSmall.Position = UDim2.fromOffset(18, 12)
 		gSmall.BackgroundTransparency = 1
 		gSmall.Font = Enum.Font.GothamBold
-		gSmall.TextSize = 11
-		gSmall.TextColor3 = PALETTE.TextMuted
+		gSmall.TextSize = 10
+		gSmall.TextColor3 = P.Muted
 		gSmall.TextXAlignment = Enum.TextXAlignment.Left
-		gSmall.Text = if currentLang == "RU" then "ТЕКУЩАЯ ЦЕЛЬ" else "CURRENT GOAL"
+		gSmall.Text = if currentLang == "RU" then "СЛЕДУЮЩАЯ ЦЕЛЬ" else "NEXT GOAL"
 		gSmall.Parent = goalCard
 
+		local gStatus = Instance.new("TextLabel")
+		gStatus.Size = UDim2.fromOffset(120, 16)
+		gStatus.AnchorPoint = Vector2.new(1, 0)
+		gStatus.Position = UDim2.new(1, -16, 0, 12)
+		gStatus.BackgroundTransparency = 1
+		gStatus.Font = Enum.Font.GothamBold
+		gStatus.TextSize = 11
+		gStatus.TextColor3 = P.GreenText
+		gStatus.TextXAlignment = Enum.TextXAlignment.Right
+		gStatus.Parent = goalCard
+
 		local gMain = Instance.new("TextLabel")
-		gMain.Size = UDim2.new(1, -32, 0, 26)
-		gMain.Position = UDim2.fromOffset(16, 30)
+		gMain.Size = UDim2.new(1, -36, 0, 24)
+		gMain.Position = UDim2.fromOffset(18, 30)
 		gMain.BackgroundTransparency = 1
 		gMain.Font = Enum.Font.GothamBlack
 		gMain.TextSize = 17
-		gMain.TextColor3 = PALETTE.TextDark
+		gMain.TextColor3 = P.Text
 		gMain.TextXAlignment = Enum.TextXAlignment.Left
 		gMain.TextTruncate = Enum.TextTruncate.AtEnd
 		gMain.Parent = goalCard
 
-		local chipsRow = Instance.new("Frame")
-		chipsRow.Size = UDim2.new(1, -32, 0, 28)
-		chipsRow.Position = UDim2.fromOffset(16, 68)
-		chipsRow.BackgroundTransparency = 1
-		chipsRow.Parent = goalCard
+		local gDesc = Instance.new("TextLabel")
+		gDesc.Size = UDim2.new(1, -36, 0, 18)
+		gDesc.Position = UDim2.fromOffset(18, 54)
+		gDesc.BackgroundTransparency = 1
+		gDesc.Font = Enum.Font.GothamMedium
+		gDesc.TextSize = 11
+		gDesc.TextColor3 = P.Muted
+		gDesc.TextXAlignment = Enum.TextXAlignment.Left
+		gDesc.Parent = goalCard
 
+		local chips = Instance.new("Frame")
+		chips.Size = UDim2.new(1, -138, 0, 28)
+		chips.Position = UDim2.fromOffset(18, 84)
+		chips.BackgroundTransparency = 1
+		chips.Parent = goalCard
 		local cLay = Instance.new("UIListLayout")
 		cLay.FillDirection = Enum.FillDirection.Horizontal
 		cLay.Padding = UDim.new(0, 6)
-		cLay.Parent = chipsRow
+		cLay.Parent = chips
 
 		local nextArtist = findNextArtistToSign(currentState)
-		if currentState.OnboardingStep < 4 then
-			gMain.Text = OnboardingController.GetGoalText(currentState, currentLang)
-			makeChip(
-				chipsRow,
-				(if currentLang == "RU" then "Шаг " else "Step ")
-					.. (currentState.OnboardingStep + 1)
-					.. "/4",
-				PALETTE.AmberSoft,
-				Color3.fromHex("#B45309"),
-				PALETTE.Gold
-			)
-		elseif nextArtist then
+		if nextArtist then
 			gMain.Text = (if currentLang == "RU" then "Подпиши " else "Sign ")
 				.. Localization.Get(currentLang, nextArtist.NameKey)
-			local lvOk = currentState.ManagerLevel >= nextArtist.Requirements.ManagerLevel
-			makeChip(
-				chipsRow,
-				"Lv." .. nextArtist.Requirements.ManagerLevel .. (if lvOk then " ✓" else ""),
-				if lvOk then PALETTE.GreenSoft else Color3.fromHex("#FEE2E2"),
-				if lvOk then PALETTE.Green else PALETTE.Alert,
-				if lvOk then PALETTE.Green else PALETTE.Alert
+			gDesc.Text = string.format(
+				"%s  •  Tier %d",
+				Localization.Get(currentLang, "ROLE_" .. nextArtist.Role),
+				nextArtist.Tier
 			)
-			for _, uId in UpgradeConfig.Order do
-				local req = (nextArtist.Requirements :: any)[uId]
+			local lvOk = currentState.ManagerLevel >= nextArtist.Requirements.ManagerLevel
+			local allOk = lvOk
+			makeChip(
+				chips,
+				(if lvOk then "✓ " else "🔒 ") .. "Lv." .. nextArtist.Requirements.ManagerLevel,
+				if lvOk then P.GreenSoft else P.Soft,
+				if lvOk then P.GreenText else P.Muted
+			)
+			for _, uid in UpgradeConfig.Order do
+				local req = (nextArtist.Requirements :: any)[uid]
 				if req then
-					local ok = currentState.Upgrades[uId] >= req
-					local shortName = if uId == "Stage"
-						then (if currentLang == "RU" then "Сцена" else "Stage")
-						elseif uId == "LightsFX" then (if currentLang == "RU"
-							then "Свет"
-							else "Lights")
-						elseif uId == "MicSound" then (if currentLang == "RU"
-							then "Звук"
-							else "Sound")
-						elseif uId == "Promo" then (if currentLang == "RU"
-							then "Промо"
-							else "Promo")
-						else (if currentLang == "RU" then "Тачки" else "Cars")
-					makeChip(
-						chipsRow,
-						shortName .. " " .. req .. (if ok then " ✓" else ""),
-						if ok then PALETTE.GreenSoft else Color3.fromHex("#FEE2E2"),
-						if ok then PALETTE.Green else PALETTE.Alert,
-						if ok then PALETTE.Green else PALETTE.Alert
-					)
+					local ok = currentState.Upgrades[uid] >= req
+					if not ok then
+						allOk = false
+					end
+					if #chips:GetChildren() < 4 then
+						makeChip(
+							chips,
+							(if ok then "✓ " else "🔒 ") .. uid .. " " .. req,
+							if ok then P.GreenSoft else P.Soft,
+							if ok then P.GreenText else P.Muted
+						)
+					end
 				end
 			end
-			makeChip(
-				chipsRow,
-				"$" .. EconomyMath.formatNumber(nextArtist.ContractPrice),
-				PALETTE.AmberSoft,
-				Color3.fromHex("#B45309"),
-				PALETTE.Gold
+			gStatus.Text = if allOk and currentState.Cash >= nextArtist.ContractPrice
+				then (if currentLang == "RU" then "Готово к найму" else "Ready to sign")
+				else ""
+
+			local cta = makeBtn(
+				goalCard,
+				"GoalSignCTA",
+				"$" .. EconomyMath.formatNumber(nextArtist.ContractPrice) .. " →",
+				UDim2.fromOffset(102, 34),
+				if allOk and currentState.Cash >= nextArtist.ContractPrice then P.Dark else P.Soft,
+				if allOk and currentState.Cash >= nextArtist.ContractPrice then P.Light else P.Muted,
+				17,
+				function()
+					selectTab("Artists", true)
+				end
 			)
+			cta.AnchorPoint = Vector2.new(1, 1)
+			cta.Position = UDim2.new(1, -16, 1, -16)
 		else
 			gMain.Text = Localization.Get(currentLang, "GOAL_ALL_DONE")
-			makeChip(chipsRow, "5/5 ✓", PALETTE.GreenSoft, PALETTE.Green, PALETTE.Green)
+			gDesc.Text = "5 / 5"
+			gStatus.Text = "MAX"
 		end
 
-		-- ===== Right column (44%): 3x2 Glossy App Grid + Venue Summary =====
+		-- ===== Right Column: Pure White Apps Card + Venue Summary =====
 		local rightCol = Instance.new("Frame")
-		rightCol.Name = "RightCol"
 		rightCol.Size = UDim2.new(0.46, -4, 1, 0)
 		rightCol.AnchorPoint = Vector2.new(1, 0)
 		rightCol.Position = UDim2.fromScale(1, 0)
 		rightCol.BackgroundTransparency = 1
 		rightCol.Parent = contentArea
 
-		local gridFrame = Instance.new("Frame")
-		gridFrame.Name = "AppGrid"
-		gridFrame.Size = UDim2.new(1, 0, 0, 294)
-		gridFrame.Position = UDim2.fromOffset(0, 6)
-		gridFrame.BackgroundTransparency = 1
-		gridFrame.Parent = rightCol
+		local appsCard = makeSurface(rightCol, "AppsCard", UDim2.new(1, 0, 0, 298), P.Surface, 18)
+		local appsHdr = Instance.new("TextLabel")
+		appsHdr.Size = UDim2.new(1, -32, 0, 18)
+		appsHdr.Position = UDim2.fromOffset(18, 14)
+		appsHdr.BackgroundTransparency = 1
+		appsHdr.Font = Enum.Font.GothamBold
+		appsHdr.TextSize = 10
+		appsHdr.TextColor3 = P.Muted
+		appsHdr.TextXAlignment = Enum.TextXAlignment.Left
+		appsHdr.Text = if currentLang == "RU" then "ПРИЛОЖЕНИЯ" else "APPS"
+		appsHdr.Parent = appsCard
 
-		local gridLayout = Instance.new("UIGridLayout")
-		gridLayout.CellSize = UDim2.new(0.30, 0, 0, 128)
-		gridLayout.CellPadding = UDim2.new(0.045, 0, 0, 16)
-		gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		gridLayout.Parent = gridFrame
+		local grid = Instance.new("Frame")
+		grid.Size = UDim2.new(1, -28, 1, -44)
+		grid.Position = UDim2.fromOffset(14, 38)
+		grid.BackgroundTransparency = 1
+		grid.Parent = appsCard
 
-		local gridApps: { { Id: TabId, Icon: string, Top: Color3, Lip: Color3, Key: string } } = {
-			{
-				Id = "Artists",
-				Icon = "🎤",
-				Top = PALETTE.Blue,
-				Lip = PALETTE.BlueLip,
-				Key = "TAB_ARTISTS",
-			},
-			{
-				Id = "Career",
-				Icon = "🏆",
-				Top = PALETTE.Gold,
-				Lip = PALETTE.GoldLip,
-				Key = "TAB_CAREER",
-			},
-			{
-				Id = "Venue",
-				Icon = "🏟",
-				Top = PALETTE.Green,
-				Lip = PALETTE.GreenLip,
-				Key = "TAB_VENUE",
-			},
-			{
-				Id = "Style",
-				Icon = "🎨",
-				Top = PALETTE.Orange,
-				Lip = PALETTE.OrangeLip,
-				Key = "TAB_STYLE",
-			},
-			{
-				Id = "Shop",
-				Icon = "🔒",
-				Top = PALETTE.Red,
-				Lip = PALETTE.RedLip,
-				Key = "TAB_SHOP",
-			},
-			{
-				Id = "Settings",
-				Icon = "⚙",
-				Top = PALETTE.Slate,
-				Lip = PALETTE.SlateLip,
-				Key = "BTN_SETTINGS",
-			},
+		local gl = Instance.new("UIGridLayout")
+		gl.CellSize = UDim2.new(0.31, 0, 0, 114)
+		gl.CellPadding = UDim2.new(0.035, 0, 0, 14)
+		gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		gl.SortOrder = Enum.SortOrder.LayoutOrder
+		gl.Parent = grid
+
+		local gridApps: { { Id: TabId, Icon: string, Bg: Color3, Key: string } } = {
+			{ Id = "Artists", Icon = "🎤", Bg = P.Blue, Key = "TAB_ARTISTS" },
+			{ Id = "Career", Icon = "🏆", Bg = P.Amber, Key = "TAB_CAREER" },
+			{ Id = "Venue", Icon = "🏟", Bg = P.Green, Key = "TAB_VENUE" },
+			{ Id = "Style", Icon = "🎨", Bg = P.Orange, Key = "TAB_STYLE" },
+			{ Id = "Shop", Icon = "🛒", Bg = P.Rose, Key = "TAB_SHOP" },
+			{ Id = "Settings", Icon = "⚙", Bg = P.Slate, Key = "BTN_SETTINGS" },
 		}
-
-		for order, app in gridApps do
+		for ord, app in gridApps do
 			local slot = Instance.new("Frame")
-			slot.LayoutOrder = order
+			slot.LayoutOrder = ord
 			slot.BackgroundTransparency = 1
-			slot.Parent = gridFrame
+			slot.Parent = grid
 
-			local iconBtn = makeGlossyIconBtn(
+			local tile = makeBtn(
 				slot,
 				"App_" .. app.Id,
 				app.Icon,
-				UDim2.fromOffset(88, 88),
-				app.Top,
-				app.Lip,
+				UDim2.fromOffset(76, 76),
+				app.Bg,
 				Color3.new(1, 1, 1),
-				22,
+				20,
 				function()
 					selectTab(app.Id, true)
 				end
 			)
-			iconBtn.AnchorPoint = Vector2.new(0.5, 0)
-			iconBtn.Position = UDim2.new(0.5, 0, 0, 2)
-			local face = iconBtn:FindFirstChild("Face")
-			local iconLbl = face and face:FindFirstChildOfClass("TextLabel")
-			if iconLbl then
-				iconLbl.TextSize = 38
-			end
+			tile.TextSize = 32
+			tile.AnchorPoint = Vector2.new(0.5, 0)
+			tile.Position = UDim2.new(0.5, 0, 0, 4)
 
 			if app.Id == "Career" then
 				local cnt = countClaimableLevels(currentState)
 				local badge = Instance.new("TextLabel")
-				badge.Size = UDim2.fromOffset(26, 26)
+				badge.Size = UDim2.fromOffset(22, 22)
 				badge.AnchorPoint = Vector2.new(0.5, 0.5)
-				badge.Position = UDim2.new(1, -6, 0, 6)
-				badge.BackgroundColor3 = PALETTE.Alert
+				badge.Position = UDim2.new(1, -4, 0, 4)
+				badge.BackgroundColor3 = P.Alert
 				badge.Font = Enum.Font.GothamBlack
-				badge.TextSize = 12
+				badge.TextSize = 11
 				badge.TextColor3 = Color3.new(1, 1, 1)
 				badge.Text = tostring(cnt)
 				badge.Visible = cnt > 0
-				badge.ZIndex = 10
-				addCorner(badge, 13)
-				addStroke(badge, PALETTE.Outline, 2)
-				badge.Parent = iconBtn
+				rc(badge, 11)
+				st(badge, P.Surface, 2)
+				badge.Parent = tile
 				gridCareerBadge = badge
 			end
 
 			local cap = Instance.new("TextLabel")
-			cap.Size = UDim2.new(1, 0, 0, 24)
+			cap.Size = UDim2.new(1, 0, 0, 22)
 			cap.AnchorPoint = Vector2.new(0.5, 1)
 			cap.Position = UDim2.new(0.5, 0, 1, -4)
-			cap.BackgroundColor3 = Color3.fromHex("#224982")
-			cap.BackgroundTransparency = 0.25
+			cap.BackgroundTransparency = 1
 			cap.Font = Enum.Font.GothamBold
 			cap.TextSize = 12
-			cap.TextColor3 = PALETTE.TextLight
+			cap.TextColor3 = P.Text
 			cap.Text = Localization.Get(currentLang, app.Key)
-			addCorner(cap, 12)
 			cap.Parent = slot
 		end
 
-		-- Venue Levels Summary Card
-		local vCard =
-			makeCard(rightCol, "VenueSummary", UDim2.new(1, 0, 0, 114), PALETTE.CardWhite, 20)
+		-- Venue Upgrades Summary Card (5 tiles!)
+		local vCard = makeSurface(rightCol, "VenueCard", UDim2.new(1, 0, 0, 126), P.Surface, 18)
 		vCard.AnchorPoint = Vector2.new(0, 1)
-		vCard.Position = UDim2.new(0, 0, 1, -2)
+		vCard.Position = UDim2.fromScale(0, 1)
 
 		local vHdr = Instance.new("TextLabel")
-		vHdr.Size = UDim2.new(1, -110, 0, 20)
-		vHdr.Position = UDim2.fromOffset(16, 12)
+		vHdr.Size = UDim2.new(1, -120, 0, 18)
+		vHdr.Position = UDim2.fromOffset(18, 14)
 		vHdr.BackgroundTransparency = 1
 		vHdr.Font = Enum.Font.GothamBold
-		vHdr.TextSize = 11
-		vHdr.TextColor3 = PALETTE.TextMuted
+		vHdr.TextSize = 10
+		vHdr.TextColor3 = P.Muted
 		vHdr.TextXAlignment = Enum.TextXAlignment.Left
 		vHdr.Text = if currentLang == "RU"
-			then "ПЛОЩАДКА • УРОВНИ"
-			else "VENUE • LEVELS"
+			then "АПГРЕЙДЫ ПЛОЩАДКИ"
+			else "VENUE UPGRADES"
 		vHdr.Parent = vCard
 
-		local openVenueBtn = makePillBtn(
+		local vLink = makeBtn(
 			vCard,
-			"OpenVenueLink",
-			if currentLang == "RU" then "Открыть →" else "Open →",
-			UDim2.fromOffset(88, 22),
-			Color3.new(1, 1, 1),
-			PALETTE.Blue,
+			"OpenVenueBtn",
+			if currentLang == "RU" then "Улучшить →" else "Upgrade →",
+			UDim2.fromOffset(92, 20),
+			P.Surface,
+			P.Blue,
 			6,
 			function()
 				selectTab("Venue", true)
 			end
 		)
-		openVenueBtn.AnchorPoint = Vector2.new(1, 0)
-		openVenueBtn.Position = UDim2.new(1, -12, 0, 11)
-		openVenueBtn.BackgroundTransparency = 1
+		vLink.AnchorPoint = Vector2.new(1, 0)
+		vLink.Position = UDim2.new(1, -14, 0, 13)
+		vLink.BackgroundTransparency = 1
 
 		local tiles = Instance.new("Frame")
-		tiles.Size = UDim2.new(1, -28, 0, 62)
-		tiles.Position = UDim2.fromOffset(14, 38)
+		tiles.Size = UDim2.new(1, -28, 0, 68)
+		tiles.Position = UDim2.fromOffset(14, 42)
 		tiles.BackgroundTransparency = 1
 		tiles.Parent = vCard
-
 		local tLay = Instance.new("UIListLayout")
 		tLay.FillDirection = Enum.FillDirection.Horizontal
 		tLay.Padding = UDim.new(0, 6)
@@ -1224,93 +1033,117 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		tLay.SortOrder = Enum.SortOrder.LayoutOrder
 		tLay.Parent = tiles
 
-		local summaryItems = {
+		local items = {
 			{ Id = "Stage", Ru = "Сцена", En = "Stage" },
 			{ Id = "MicSound", Ru = "Звук", En = "Sound" },
 			{ Id = "LightsFX", Ru = "Свет", En = "Lights" },
+			{ Id = "Promo", Ru = "Промо", En = "Promo" },
 			{ Id = "Cars", Ru = "Тачки", En = "Cars" },
 		}
-		for i, si in summaryItems do
-			local tile = Instance.new("Frame")
+		for i, si in items do
+			local tile = makeSurface(tiles, "V_" .. si.Id, UDim2.new(0.19, -1, 1, 0), P.Soft, 12)
 			tile.LayoutOrder = i
-			tile.Size = UDim2.new(0.24, -2, 1, 0)
-			tile.BackgroundColor3 = PALETTE.CardSoft
-			addCorner(tile, 12)
-			addStroke(tile, Color3.fromHex("#CBD5E1"), 1.2)
-			tile.Parent = tiles
+			local tn = Instance.new("TextLabel")
+			tn.Size = UDim2.new(1, -4, 0, 18)
+			tn.Position = UDim2.fromOffset(2, 12)
+			tn.BackgroundTransparency = 1
+			tn.Font = Enum.Font.GothamMedium
+			tn.TextSize = 10
+			tn.TextColor3 = P.Muted
+			tn.Text = if currentLang == "RU" then si.Ru else si.En
+			tn.Parent = tile
 
-			local tName = Instance.new("TextLabel")
-			tName.Size = UDim2.new(1, -4, 0, 20)
-			tName.Position = UDim2.fromOffset(2, 10)
-			tName.BackgroundTransparency = 1
-			tName.Font = Enum.Font.GothamMedium
-			tName.TextSize = 11
-			tName.TextColor3 = PALETTE.TextMuted
-			tName.Text = if currentLang == "RU" then si.Ru else si.En
-			tName.Parent = tile
-
-			local lvl = currentState.Upgrades[si.Id] or 0
-			local tVal = Instance.new("TextLabel")
-			tVal.Size = UDim2.new(1, -4, 0, 24)
-			tVal.Position = UDim2.fromOffset(2, 30)
-			tVal.BackgroundTransparency = 1
-			tVal.Font = Enum.Font.GothamBlack
-			tVal.TextSize = 16
-			tVal.TextColor3 = if lvl > 0 then PALETTE.TextDark else PALETTE.TextMuted
-			tVal.Text = "Lv." .. lvl
-			tVal.Parent = tile
+			local lv = currentState.Upgrades[si.Id] or 0
+			local tv = Instance.new("TextLabel")
+			tv.Size = UDim2.new(1, -4, 0, 26)
+			tv.Position = UDim2.fromOffset(2, 32)
+			tv.BackgroundTransparency = 1
+			tv.Font = Enum.Font.GothamBlack
+			tv.TextSize = 14
+			tv.TextColor3 = if lv > 0 then P.Text else P.Muted
+			tv.Text = "Lv." .. lv
+			tv.Parent = tile
 		end
 	end
 
-	local function makeSubPage(titleText: string): ScrollingFrame
-		local hdr =
-			makeCard(contentArea, "SubHeader", UDim2.new(1, 0, 0, 48), PALETTE.CardWhite, 16)
-		local backBtn = makePillBtn(
-			hdr,
-			"BackHome",
-			"← " .. (if currentLang == "RU" then "Главная" else "Home"),
-			UDim2.fromOffset(102, 32),
-			PALETTE.CardSoft,
-			PALETTE.TextDark,
-			10,
-			function()
-				selectTab("Home", true)
-			end
-		)
-		backBtn.Position = UDim2.fromOffset(10, 8)
-		addStroke(backBtn, Color3.fromHex("#CBD5E1"), 1.2)
+	local function makeSubPage(titleText: string, pillRight: string?): ScrollingFrame
+		local hdr = makeSurface(contentArea, "SubHeader", UDim2.new(1, 0, 0, 50), P.Surface, 16)
+
+		local titleRow = Instance.new("Frame")
+		titleRow.Size = UDim2.fromScale(0.55, 1)
+		titleRow.Position = UDim2.fromOffset(18, 0)
+		titleRow.BackgroundTransparency = 1
+		titleRow.Parent = hdr
+
+		local trLay = Instance.new("UIListLayout")
+		trLay.FillDirection = Enum.FillDirection.Horizontal
+		trLay.VerticalAlignment = Enum.VerticalAlignment.Center
+		trLay.Padding = UDim.new(0, 10)
+		trLay.SortOrder = Enum.SortOrder.LayoutOrder
+		trLay.Parent = titleRow
 
 		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, -240, 1, 0)
-		title.Position = UDim2.fromOffset(126, 0)
+		title.LayoutOrder = 1
+		title.Size = UDim2.fromOffset(0, 32)
+		title.AutomaticSize = Enum.AutomaticSize.X
 		title.BackgroundTransparency = 1
 		title.Font = Enum.Font.GothamBlack
-		title.TextSize = 18
-		title.TextColor3 = PALETTE.TextDark
+		title.TextSize = 20
+		title.TextColor3 = P.Text
 		title.TextXAlignment = Enum.TextXAlignment.Left
 		title.Text = titleText
-		title.Parent = hdr
+		title.Parent = titleRow
 
-		local cashMini = Instance.new("TextLabel")
-		cashMini.Size = UDim2.fromOffset(120, 30)
-		cashMini.AnchorPoint = Vector2.new(1, 0.5)
-		cashMini.Position = UDim2.new(1, -12, 0.5, 0)
-		cashMini.BackgroundColor3 = PALETTE.GreenSoft
-		cashMini.Font = Enum.Font.GothamBlack
-		cashMini.TextSize = 13
-		cashMini.TextColor3 = PALETTE.Green
-		cashMini.Text = "$" .. EconomyMath.formatNumber(currentState.Cash)
-		addCorner(cashMini, 10)
-		cashMini.Parent = hdr
+		if pillRight then
+			local rp = Instance.new("TextLabel")
+			rp.LayoutOrder = 2
+			rp.Size = UDim2.fromOffset(0, 24)
+			rp.AutomaticSize = Enum.AutomaticSize.X
+			rp.BackgroundColor3 = P.Soft
+			rp.Font = Enum.Font.GothamBold
+			rp.TextSize = 12
+			rp.TextColor3 = P.Muted
+			rp.Text = "  " .. pillRight .. "  "
+			rc(rp, 12)
+			rp.Parent = titleRow
+		end
+
+		local lvlPill = Instance.new("TextLabel")
+		lvlPill.Size = UDim2.fromOffset(60, 30)
+		lvlPill.AnchorPoint = Vector2.new(1, 0.5)
+		lvlPill.Position = UDim2.new(1, -12, 0.5, 0)
+		lvlPill.BackgroundColor3 = P.AmberSoft
+		lvlPill.Font = Enum.Font.GothamBlack
+		lvlPill.TextSize = 12
+		lvlPill.TextColor3 = P.AmberText
+		lvlPill.Text = "Lv." .. currentState.ManagerLevel
+		rc(lvlPill, 15)
+		lvlPill.Parent = hdr
+
+		local cashPill = Instance.new("TextLabel")
+		cashPill.Size = UDim2.fromOffset(156, 30)
+		cashPill.AnchorPoint = Vector2.new(1, 0.5)
+		cashPill.Position = UDim2.new(1, -80, 0.5, 0)
+		cashPill.BackgroundColor3 = P.GreenSoft
+		cashPill.Font = Enum.Font.GothamBold
+		cashPill.TextSize = 12
+		cashPill.TextColor3 = P.GreenText
+		cashPill.Text = string.format(
+			"$%s  +$%s/s",
+			EconomyMath.formatNumber(currentState.Cash),
+			EconomyMath.formatNumber(currentState.PassivePerSec)
+		)
+		rc(cashPill, 15)
+		cashPill.Parent = hdr
 
 		local scroll = Instance.new("ScrollingFrame")
 		scroll.Name = "TabScroll"
 		scroll.Size = UDim2.new(1, 0, 1, -60)
-		scroll.Position = UDim2.fromOffset(0, 58)
+		scroll.Position = UDim2.fromOffset(0, 60)
 		scroll.BackgroundTransparency = 1
 		scroll.BorderSizePixel = 0
-		scroll.ScrollBarThickness = 6
-		scroll.ScrollBarImageColor3 = Color3.new(1, 1, 1)
+		scroll.ScrollBarThickness = 5
+		scroll.ScrollBarImageColor3 = Color3.fromHex("#CBD5E1")
 		scroll.CanvasSize = UDim2.fromOffset(0, 0)
 		scroll.Parent = contentArea
 
@@ -1322,34 +1155,44 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 
 		local pad = Instance.new("UIPadding")
 		pad.PaddingBottom = UDim.new(0, 14)
-		pad.PaddingRight = UDim.new(0, 6)
+		pad.PaddingRight = UDim.new(0, 4)
 		pad.Parent = scroll
 
 		lay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 			scroll.CanvasSize = UDim2.fromOffset(0, lay.AbsoluteContentSize.Y + 18)
 		end)
-
 		return scroll
 	end
 
 	local function buildArtists()
-		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_ARTISTS"))
+		local scroll = makeSubPage(
+			Localization.Get(currentLang, "TAB_ARTISTS"),
+			string.format("%d / %d", countOwnedArtists(currentState), #CelebConfig.List)
+		)
 		for order, celeb in CelebConfig.List do
 			local owned = currentState.OwnedCelebs[celeb.Id]
 			local isLive = owned and owned.State == "OnStage"
-			local roleCol = ROLE_COLOR[celeb.Role] or PALETTE.Blue
-			local roleBg = ROLE_BG[celeb.Role] or PALETTE.CardSoft
+			local isRec = owned and owned.State == "Studio"
+			local rp = ROLE_PILL[celeb.Role] or ROLE_PILL.Streaming
 
-			local card = makeCard(
+			local card = makeSurface(
 				scroll,
 				"Artist_" .. celeb.Id,
-				UDim2.new(1, -4, 0, 106),
-				if owned then PALETTE.CardWhite else PALETTE.CardSoft,
+				UDim2.new(1, -4, 0, if owned then 124 else 112),
+				P.Surface,
 				18
 			)
 			card.LayoutOrder = order
-			if isLive then
-				addStroke(card, PALETTE.Green, 3)
+
+			-- Subtle left accent stripe when hired
+			if owned then
+				local stripe = Instance.new("Frame")
+				stripe.Size = UDim2.new(0, 4, 1, -24)
+				stripe.Position = UDim2.fromOffset(0, 12)
+				stripe.BackgroundColor3 = if isLive then P.Blue elseif isRec then P.Cyan else P.Green
+				stripe.BorderSizePixel = 0
+				rc(stripe, 2)
+				stripe.Parent = card
 			end
 
 			-- Real 3D Roblox model of THIS artist inside ViewportFrame!
@@ -1357,149 +1200,200 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				card,
 				celeb.Id,
 				UDim2.fromOffset(78, 78),
-				if owned then Color3.fromHex("#DBEAFE") else Color3.fromHex("#E2E8F0")
+				if isLive then P.BlueSoft elseif isRec then P.CyanSoft else P.Soft,
+				16
 			)
-			vp.Position = UDim2.fromOffset(14, 14)
+			vp.Position = UDim2.fromOffset(18, if owned then 22 else 17)
 
-			if isLive then
-				local liveTag = Instance.new("TextLabel")
-				liveTag.Size = UDim2.fromOffset(50, 18)
-				liveTag.AnchorPoint = Vector2.new(0.5, 1)
-				liveTag.Position = UDim2.new(0.5, 0, 1, -2)
-				liveTag.BackgroundColor3 = PALETTE.Green
-				liveTag.Font = Enum.Font.GothamBlack
-				liveTag.TextSize = 10
-				liveTag.TextColor3 = Color3.new(1, 1, 1)
-				liveTag.Text = "● LIVE"
-				liveTag.ZIndex = 3
-				addCorner(liveTag, 9)
-				liveTag.Parent = vp
+			local badgeText = if isLive
+				then "● LIVE"
+				elseif isRec then "REC"
+				elseif not owned then ("TIER " .. celeb.Tier)
+				else nil
+			if badgeText then
+				local tag = Instance.new("TextLabel")
+				tag.Size = UDim2.fromOffset(52, 18)
+				tag.AnchorPoint = Vector2.new(0.5, 1)
+				tag.Position = UDim2.new(0.5, 0, 1, -4)
+				tag.BackgroundColor3 = if isLive then P.Dark elseif isRec then P.Cyan else P.Surface
+				tag.Font = Enum.Font.GothamBlack
+				tag.TextSize = 9
+				tag.TextColor3 = if isLive or isRec then Color3.new(1, 1, 1) else P.Muted
+				tag.Text = badgeText
+				rc(tag, 9)
+				tag.Parent = vp
 			end
 
 			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(1, -390, 0, 24)
-			nameLbl.Position = UDim2.fromOffset(106, 12)
+			nameLbl.Size = UDim2.fromOffset(0, 24)
+			nameLbl.AutomaticSize = Enum.AutomaticSize.X
+			nameLbl.Position = UDim2.fromOffset(112, 14)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.GothamBlack
 			nameLbl.TextSize = 18
-			nameLbl.TextColor3 = PALETTE.TextDark
+			nameLbl.TextColor3 = P.Text
 			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 			nameLbl.Text = Localization.Get(currentLang, celeb.NameKey)
 			nameLbl.Parent = card
 
 			local rolePill = Instance.new("TextLabel")
-			rolePill.Size = UDim2.fromOffset(0, 22)
+			rolePill.Size = UDim2.fromOffset(0, 20)
 			rolePill.AutomaticSize = Enum.AutomaticSize.X
-			rolePill.Position = UDim2.fromOffset(106, 40)
-			rolePill.BackgroundColor3 = roleBg
+			rolePill.Position = UDim2.fromOffset(112, 41)
+			rolePill.BackgroundColor3 = rp.Bg
 			rolePill.Font = Enum.Font.GothamBold
 			rolePill.TextSize = 11
-			rolePill.TextColor3 = roleCol
-			rolePill.Text = "  " .. Localization.Get(currentLang, "ROLE_" .. celeb.Role) .. "  "
-			addCorner(rolePill, 8)
+			rolePill.TextColor3 = rp.Fg
+			rolePill.Text = string.format(
+				"  %s • T%d  ",
+				Localization.Get(currentLang, "ROLE_" .. celeb.Role),
+				celeb.Tier
+			)
+			rc(rolePill, 10)
 			rolePill.Parent = card
 
 			if owned then
-				local metaLbl = Instance.new("TextLabel")
-				metaLbl.Size = UDim2.fromOffset(220, 20)
-				metaLbl.Position = UDim2.fromOffset(106, 68)
-				metaLbl.BackgroundTransparency = 1
-				metaLbl.Font = Enum.Font.GothamMedium
-				metaLbl.TextSize = 12
-				metaLbl.TextColor3 = PALETTE.TextMuted
-				metaLbl.TextXAlignment = Enum.TextXAlignment.Left
-				metaLbl.Text = string.format(
-					"%s %d/%d  •  %s %s",
+				-- Right stats pills
+				local trPill = Instance.new("TextLabel")
+				trPill.Size = UDim2.fromOffset(82, 24)
+				trPill.AnchorPoint = Vector2.new(1, 0)
+				trPill.Position = UDim2.new(1, -108, 0, 14)
+				trPill.BackgroundColor3 = P.Soft
+				trPill.Font = Enum.Font.GothamBold
+				trPill.TextSize = 11
+				trPill.TextColor3 = P.Muted
+				trPill.Text = string.format(
+					"%s %d/%d",
 					if currentLang == "RU" then "Треки" else "Tracks",
 					owned.TracksReleased,
-					CelebConfig.MaxTracksPerCeleb,
-					EconomyMath.formatNumber(owned.Listeners),
-					if currentLang == "RU" then "фан." else "fans"
+					CelebConfig.MaxTracksPerCeleb
 				)
-				metaLbl.Parent = card
+				rc(trPill, 12)
+				trPill.Parent = card
 
-				local segWrap = Instance.new("Frame")
-				segWrap.Size = UDim2.fromOffset(260, 44)
-				segWrap.AnchorPoint = Vector2.new(1, 0.5)
-				segWrap.Position = UDim2.new(1, -14, 0.5, 0)
-				segWrap.BackgroundColor3 = PALETTE.CardSoft
-				addCorner(segWrap, 12)
-				addStroke(segWrap, Color3.fromHex("#CBD5E1"), 1.5)
-				segWrap.Parent = card
+				local fnPill = Instance.new("TextLabel")
+				fnPill.Size = UDim2.fromOffset(88, 24)
+				fnPill.AnchorPoint = Vector2.new(1, 0)
+				fnPill.Position = UDim2.new(1, -14, 0, 14)
+				fnPill.BackgroundColor3 = P.GreenSoft
+				fnPill.Font = Enum.Font.GothamBold
+				fnPill.TextSize = 11
+				fnPill.TextColor3 = P.GreenText
+				fnPill.Text = string.format(
+					"%s %s",
+					if currentLang == "RU" then "Слуш.:" else "Fans:",
+					EconomyMath.formatNumber(owned.Listeners)
+				)
+				rc(fnPill, 12)
+				fnPill.Parent = card
 
-				local segLay = Instance.new("UIListLayout")
-				segLay.FillDirection = Enum.FillDirection.Horizontal
-				segLay.SortOrder = Enum.SortOrder.LayoutOrder
-				segLay.Padding = UDim.new(0, 3)
-				segLay.Parent = segWrap
+				-- Studio recording bar if in Studio
+				if isRec and owned.StudioFinishTime then
+					local rem = math.max(0, owned.StudioFinishTime - os.time())
+					local prog = math.clamp(1 - rem / math.max(1, celeb.StudioDurationSec), 0.05, 1)
+					local recLbl = Instance.new("TextLabel")
+					recLbl.Size = UDim2.fromOffset(110, 14)
+					recLbl.AnchorPoint = Vector2.new(1, 0)
+					recLbl.Position = UDim2.new(1, -16, 0, 50)
+					recLbl.BackgroundTransparency = 1
+					recLbl.Font = Enum.Font.GothamBold
+					recLbl.TextSize = 11
+					recLbl.TextColor3 = P.Cyan
+					recLbl.TextXAlignment = Enum.TextXAlignment.Right
+					recLbl.Text =
+						string.format("%d%% • 00:%02d", math.floor(prog * 100), rem % 60)
+					recLbl.Parent = card
 
-				local segPad = Instance.new("UIPadding")
-				segPad.PaddingTop = UDim.new(0, 3)
-				segPad.PaddingBottom = UDim.new(0, 3)
-				segPad.PaddingLeft = UDim.new(0, 3)
-				segPad.PaddingRight = UDim.new(0, 3)
-				segPad.Parent = segWrap
+					local sb = Instance.new("Frame")
+					sb.Size = UDim2.new(1, -130, 0, 6)
+					sb.Position = UDim2.fromOffset(112, 68)
+					sb.BackgroundColor3 = P.Soft
+					rc(sb, 3)
+					sb.Parent = card
+					local sf = Instance.new("Frame")
+					sf.Size = UDim2.fromScale(prog, 1)
+					sf.BackgroundColor3 = P.Cyan
+					rc(sf, 3)
+					sf.Parent = sb
+				end
 
-				local stateBtns = {
-					{ Id = "OnStage", Key = "BTN_STATE_STAGE", Col = PALETTE.Green },
-					{ Id = "Ads", Key = "BTN_STATE_ADS", Col = PALETTE.Blue },
-					{ Id = "Studio", Key = "BTN_STATE_STUDIO", Col = PALETTE.Cyan },
+				-- Full-width sleek 3-segment control (OnStage / Ads / Studio)
+				local seg = Instance.new("Frame")
+				seg.Size = UDim2.new(1, -128, 0, 36)
+				seg.Position = UDim2.fromOffset(112, 78)
+				seg.BackgroundColor3 = P.Soft
+				rc(seg, 12)
+				seg.Parent = card
+				local sl = Instance.new("UIListLayout")
+				sl.FillDirection = Enum.FillDirection.Horizontal
+				sl.SortOrder = Enum.SortOrder.LayoutOrder
+				sl.Padding = UDim.new(0, 4)
+				sl.Parent = seg
+				local sp = Instance.new("UIPadding")
+				sp.PaddingTop = UDim.new(0, 3)
+				sp.PaddingBottom = UDim.new(0, 3)
+				sp.PaddingLeft = UDim.new(0, 3)
+				sp.PaddingRight = UDim.new(0, 3)
+				sp.Parent = seg
+
+				local states = {
+					{ Id = "OnStage", Key = "BTN_STATE_STAGE", Col = P.Dark },
+					{ Id = "Ads", Key = "BTN_STATE_ADS", Col = P.Green },
+					{ Id = "Studio", Key = "BTN_STATE_STUDIO", Col = P.Cyan },
 				}
-				for idx, sb in stateBtns do
-					local act = owned.State == sb.Id
-					local btn = makePillBtn(
-						segWrap,
-						celeb.Id .. "_" .. sb.Id,
-						Localization.Get(currentLang, sb.Key),
-						UDim2.new(0.333, -2, 1, 0),
-						if act then sb.Col else Color3.new(1, 1, 1),
-						if act then Color3.new(1, 1, 1) else PALETTE.TextMuted,
+				for idx, sItem in states do
+					local act = owned.State == sItem.Id
+					local btn = makeBtn(
+						seg,
+						celeb.Id .. "_" .. sItem.Id,
+						Localization.Get(currentLang, sItem.Key),
+						UDim2.new(0.333, -3, 1, 0),
+						if act then sItem.Col else Color3.new(1, 1, 1),
+						if act then Color3.new(1, 1, 1) else P.Muted,
 						9,
 						function()
-							callbacks.SetCelebState(celeb.Id, sb.Id)
+							callbacks.SetCelebState(celeb.Id, sItem.Id)
 						end
 					)
 					btn.LayoutOrder = idx
 				end
 			else
+				-- Unhired card: chips + emerald Sign button
 				local chipRow = Instance.new("Frame")
 				chipRow.Size = UDim2.new(1, -290, 0, 26)
-				chipRow.Position = UDim2.fromOffset(106, 68)
+				chipRow.Position = UDim2.fromOffset(112, 70)
 				chipRow.BackgroundTransparency = 1
 				chipRow.Parent = card
-
 				local cLay = Instance.new("UIListLayout")
 				cLay.FillDirection = Enum.FillDirection.Horizontal
-				cLay.Padding = UDim.new(0, 5)
+				cLay.Padding = UDim.new(0, 6)
 				cLay.Parent = chipRow
 
 				local allOk = currentState.ManagerLevel >= celeb.Requirements.ManagerLevel
 				makeChip(
 					chipRow,
-					"Lv." .. celeb.Requirements.ManagerLevel .. (if allOk then " ✓" else ""),
-					if allOk then PALETTE.GreenSoft else Color3.fromHex("#FEE2E2"),
-					if allOk then PALETTE.Green else PALETTE.Alert,
-					if allOk then PALETTE.Green else PALETTE.Alert
+					(if allOk then "✓ " else "🔒 ") .. "Lv." .. celeb.Requirements.ManagerLevel,
+					if allOk then P.GreenSoft else P.Soft,
+					if allOk then P.GreenText else P.Muted
 				)
-				for _, uId in UpgradeConfig.Order do
-					local req = (celeb.Requirements :: any)[uId]
+				for _, uid in UpgradeConfig.Order do
+					local req = (celeb.Requirements :: any)[uid]
 					if req then
-						local ok = currentState.Upgrades[uId] >= req
+						local ok = currentState.Upgrades[uid] >= req
 						if not ok then
 							allOk = false
 						end
 						makeChip(
 							chipRow,
-							uId .. " " .. req .. (if ok then " ✓" else ""),
-							if ok then PALETTE.GreenSoft else Color3.fromHex("#FEE2E2"),
-							if ok then PALETTE.Green else PALETTE.Alert,
-							if ok then PALETTE.Green else PALETTE.Alert
+							(if ok then "✓ " else "🔒 ") .. uid .. " " .. req,
+							if ok then P.GreenSoft else P.Soft,
+							if ok then P.GreenText else P.Muted
 						)
 					end
 				end
 
 				local canBuy = allOk and currentState.Cash >= celeb.ContractPrice
-				local signBtn = makePillBtn(
+				local signBtn = makeBtn(
 					card,
 					"Sign_" .. celeb.Id,
 					string.format(
@@ -1507,10 +1401,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 						Localization.Get(currentLang, "BTN_SIGN"),
 						EconomyMath.formatNumber(celeb.ContractPrice)
 					),
-					UDim2.fromOffset(154, 50),
-					if canBuy then PALETTE.Green else Color3.fromHex("#CBD5E1"),
-					if canBuy then Color3.new(1, 1, 1) else PALETTE.TextMuted,
-					12,
+					UDim2.fromOffset(146, 52),
+					if canBuy then P.Green else P.Soft,
+					if canBuy then Color3.new(1, 1, 1) else P.Muted,
+					14,
 					function()
 						if allOk then
 							callbacks.SignCeleb(celeb.Id)
@@ -1518,8 +1412,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					end
 				)
 				signBtn.AnchorPoint = Vector2.new(1, 0.5)
-				signBtn.Position = UDim2.new(1, -14, 0.5, 0)
-				addStroke(signBtn, PALETTE.Outline, 1.5, if canBuy then 0 else 0.5)
+				signBtn.Position = UDim2.new(1, -16, 0.5, 0)
 			end
 		end
 	end
@@ -1529,45 +1422,44 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		for order, lvlDef in LevelConfig.List do
 			local unlocked = currentState.ManagerLevel >= lvlDef.Level
 			local claimed = currentState.ClaimedLevels[tostring(lvlDef.Level)] == true
-			local card = makeCard(
+			local card = makeSurface(
 				scroll,
 				"LvlCard_" .. lvlDef.Level,
-				UDim2.new(1, -4, 0, 68),
-				if unlocked then PALETTE.CardWhite else PALETTE.CardSoft,
+				UDim2.new(1, -4, 0, 66),
+				P.Surface,
 				16
 			)
 			card.LayoutOrder = order
 
 			local pill = Instance.new("TextLabel")
-			pill.Size = UDim2.fromOffset(58, 42)
-			pill.Position = UDim2.fromOffset(12, 13)
-			pill.BackgroundColor3 = if unlocked then PALETTE.Gold else Color3.fromHex("#CBD5E1")
+			pill.Size = UDim2.fromOffset(52, 38)
+			pill.Position = UDim2.fromOffset(14, 14)
+			pill.BackgroundColor3 = if unlocked then P.AmberSoft else P.Soft
 			pill.Font = Enum.Font.GothamBlack
-			pill.TextSize = 15
-			pill.TextColor3 = if unlocked then PALETTE.TextDark else PALETTE.TextMuted
+			pill.TextSize = 14
+			pill.TextColor3 = if unlocked then P.AmberText else P.Muted
 			pill.Text = "Lv." .. lvlDef.Level
-			addCorner(pill, 10)
-			addStroke(pill, PALETTE.Outline, 1.5, if unlocked then 0 else 0.4)
+			rc(pill, 10)
 			pill.Parent = card
 
 			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(1, -240, 0, 24)
-			nameLbl.Position = UDim2.fromOffset(82, 12)
+			nameLbl.Size = UDim2.new(1, -240, 0, 22)
+			nameLbl.Position = UDim2.fromOffset(80, 12)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextSize = 16
-			nameLbl.TextColor3 = PALETTE.TextDark
+			nameLbl.TextSize = 15
+			nameLbl.TextColor3 = P.Text
 			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 			nameLbl.Text = Localization.Get(currentLang, lvlDef.TitleKey)
 			nameLbl.Parent = card
 
 			local rewLbl = Instance.new("TextLabel")
-			rewLbl.Size = UDim2.new(1, -240, 0, 20)
-			rewLbl.Position = UDim2.fromOffset(82, 36)
+			rewLbl.Size = UDim2.new(1, -240, 0, 18)
+			rewLbl.Position = UDim2.fromOffset(80, 36)
 			rewLbl.BackgroundTransparency = 1
 			rewLbl.Font = Enum.Font.GothamMedium
 			rewLbl.TextSize = 12
-			rewLbl.TextColor3 = PALETTE.Green
+			rewLbl.TextColor3 = P.GreenText
 			rewLbl.TextXAlignment = Enum.TextXAlignment.Left
 			rewLbl.Text = string.format(
 				"+$%s  •  +%d%% Global",
@@ -1576,20 +1468,17 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			rewLbl.Parent = card
 
-			local btn = makePillBtn(
+			local btn = makeBtn(
 				card,
 				"Lvl_" .. lvlDef.Level,
 				if claimed
 					then Localization.Get(currentLang, "BTN_CLAIMED")
 					elseif unlocked then Localization.Get(currentLang, "BTN_CLAIM")
 					else string.format("%d XP", lvlDef.XpRequired),
-				UDim2.fromOffset(136, 42),
-				if claimed
-					then Color3.fromHex("#E2E8F0")
-					elseif unlocked then PALETTE.Gold
-					else Color3.fromHex("#CBD5E1"),
-				if unlocked and not claimed then PALETTE.TextDark else PALETTE.TextMuted,
-				11,
+				UDim2.fromOffset(132, 40),
+				if claimed then P.Soft elseif unlocked then P.Amber else P.Soft,
+				if unlocked and not claimed then Color3.new(1, 1, 1) else P.Muted,
+				12,
 				function()
 					if unlocked and not claimed then
 						callbacks.ClaimLevelReward(lvlDef.Level)
@@ -1597,8 +1486,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				end
 			)
 			btn.AnchorPoint = Vector2.new(1, 0.5)
-			btn.Position = UDim2.new(1, -12, 0.5, 0)
-			addStroke(btn, PALETTE.Outline, 1.5, if unlocked and not claimed then 0 else 0.55)
+			btn.Position = UDim2.new(1, -14, 0.5, 0)
 		end
 	end
 
@@ -1611,44 +1499,39 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			local price = if isMax then 0 else def.Prices[cur + 1]
 			local canAfford = (not isMax) and currentState.Cash >= price
 
-			local card = makeCard(
-				scroll,
-				"UpgCard_" .. upgradeId,
-				UDim2.new(1, -4, 0, 72),
-				PALETTE.CardWhite,
-				16
-			)
+			local card =
+				makeSurface(scroll, "UpgCard_" .. upgradeId, UDim2.new(1, -4, 0, 70), P.Surface, 16)
 			card.LayoutOrder = order
 
 			local nameLbl = Instance.new("TextLabel")
 			nameLbl.Size = UDim2.new(1, -210, 0, 24)
-			nameLbl.Position = UDim2.fromOffset(16, 12)
+			nameLbl.Position = UDim2.fromOffset(18, 12)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.GothamBlack
-			nameLbl.TextSize = 16
-			nameLbl.TextColor3 = PALETTE.TextDark
+			nameLbl.TextSize = 15
+			nameLbl.TextColor3 = P.Text
 			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 			nameLbl.Text = Localization.Get(currentLang, def.NameKey)
 			nameLbl.Parent = card
 
 			local dots = Instance.new("Frame")
 			dots.Size = UDim2.fromOffset(200, 14)
-			dots.Position = UDim2.fromOffset(16, 42)
+			dots.Position = UDim2.fromOffset(18, 42)
 			dots.BackgroundTransparency = 1
 			dots.Parent = card
-			local dLay = Instance.new("UIListLayout")
-			dLay.FillDirection = Enum.FillDirection.Horizontal
-			dLay.Padding = UDim.new(0, 6)
-			dLay.Parent = dots
+			local dl = Instance.new("UIListLayout")
+			dl.FillDirection = Enum.FillDirection.Horizontal
+			dl.Padding = UDim.new(0, 6)
+			dl.Parent = dots
 			for l = 1, def.MaxLevel do
 				local dot = Instance.new("Frame")
-				dot.Size = UDim2.fromOffset(26, 9)
-				dot.BackgroundColor3 = if l <= cur then PALETTE.Green else Color3.fromHex("#E2E8F0")
-				addCorner(dot, 4)
+				dot.Size = UDim2.fromOffset(26, 7)
+				dot.BackgroundColor3 = if l <= cur then P.Green else P.Soft
+				rc(dot, 4)
 				dot.Parent = dots
 			end
 
-			local btn = makePillBtn(
+			local btn = makeBtn(
 				card,
 				"Upg_" .. upgradeId,
 				if isMax
@@ -1659,15 +1542,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 						cur + 1,
 						EconomyMath.formatNumber(price)
 					),
-				UDim2.fromOffset(166, 44),
-				if isMax
-					then PALETTE.Gold
-					elseif canAfford then PALETTE.Green
-					else Color3.fromHex("#CBD5E1"),
-				if isMax
-					then PALETTE.TextDark
-					elseif canAfford then Color3.new(1, 1, 1)
-					else PALETTE.TextMuted,
+				UDim2.fromOffset(162, 42),
+				if isMax then P.AmberSoft elseif canAfford then P.Green else P.Soft,
+				if isMax then P.AmberText elseif canAfford then Color3.new(1, 1, 1) else P.Muted,
 				12,
 				function()
 					if not isMax then
@@ -1676,31 +1553,28 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				end
 			)
 			btn.AnchorPoint = Vector2.new(1, 0.5)
-			btn.Position = UDim2.new(1, -12, 0.5, 0)
-			addStroke(btn, PALETTE.Outline, 1.5, if isMax or canAfford then 0 else 0.55)
+			btn.Position = UDim2.new(1, -14, 0.5, 0)
 		end
 
-		local prCard =
-			makeCard(scroll, "PrBoostCard", UDim2.new(1, -4, 0, 74), Color3.fromHex("#E0F2FE"), 16)
+		local prCard = makeSurface(scroll, "PrBoostCard", UDim2.new(1, -4, 0, 72), P.BlueSoft, 16)
 		prCard.LayoutOrder = 99
 		local prTitle = Instance.new("TextLabel")
-		prTitle.Size = UDim2.new(1, -210, 0, 24)
-		prTitle.Position = UDim2.fromOffset(16, 14)
+		prTitle.Size = UDim2.new(1, -210, 0, 22)
+		prTitle.Position = UDim2.fromOffset(18, 13)
 		prTitle.BackgroundTransparency = 1
 		prTitle.Font = Enum.Font.GothamBlack
-		prTitle.TextSize = 16
-		prTitle.TextColor3 = Color3.fromHex("#0369A1")
+		prTitle.TextSize = 15
+		prTitle.TextColor3 = P.BlueText
 		prTitle.TextXAlignment = Enum.TextXAlignment.Left
 		prTitle.Text = "📣 " .. Localization.Get(currentLang, "BTN_PR_BOOST")
 		prTitle.Parent = prCard
-
 		local prSub = Instance.new("TextLabel")
-		prSub.Size = UDim2.new(1, -210, 0, 20)
-		prSub.Position = UDim2.fromOffset(16, 40)
+		prSub.Size = UDim2.new(1, -210, 0, 18)
+		prSub.Position = UDim2.fromOffset(18, 38)
 		prSub.BackgroundTransparency = 1
-		prSub.Font = Enum.Font.GothamBold
+		prSub.Font = Enum.Font.GothamMedium
 		prSub.TextSize = 12
-		prSub.TextColor3 = PALETTE.TextMuted
+		prSub.TextColor3 = P.Muted
 		prSub.TextXAlignment = Enum.TextXAlignment.Left
 		prSub.Text = string.format(
 			"+%d XP  •  +%d 👥",
@@ -1708,23 +1582,21 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			EconomyConfig.PrBoostListenersReward
 		)
 		prSub.Parent = prCard
-
 		local prCost = currentState.PrBoostCost or 500
-		local prBtn = makePillBtn(
+		local prBtn = makeBtn(
 			prCard,
 			"PrBoost",
 			"$" .. EconomyMath.formatNumber(prCost),
-			UDim2.fromOffset(166, 46),
-			if currentState.Cash >= prCost then PALETTE.Blue else Color3.fromHex("#CBD5E1"),
-			if currentState.Cash >= prCost then Color3.new(1, 1, 1) else PALETTE.TextMuted,
+			UDim2.fromOffset(162, 42),
+			if currentState.Cash >= prCost then P.Blue else P.Soft,
+			if currentState.Cash >= prCost then Color3.new(1, 1, 1) else P.Muted,
 			12,
 			function()
 				callbacks.BuyPrBoost()
 			end
 		)
 		prBtn.AnchorPoint = Vector2.new(1, 0.5)
-		prBtn.Position = UDim2.new(1, -12, 0.5, 0)
-		addStroke(prBtn, PALETTE.Outline, 1.5, if currentState.Cash >= prCost then 0 else 0.55)
+		prBtn.Position = UDim2.new(1, -14, 0.5, 0)
 	end
 
 	local function buildStyle()
@@ -1734,43 +1606,40 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			if not def.RequiresVip then
 				local active = currentState.Customization.ColorPreset == presetId
 				local col = Color3.fromRGB(def.Color[1], def.Color[2], def.Color[3])
-				local row = makeCard(
+				local row = makeSurface(
 					scroll,
 					"Style_" .. presetId,
 					UDim2.new(1, -4, 0, 56),
-					PALETTE.CardWhite,
+					P.Surface,
 					14
 				)
 				row.LayoutOrder = ord
 				ord += 1
 				local swatch = Instance.new("Frame")
-				swatch.Size = UDim2.fromOffset(36, 36)
-				swatch.Position = UDim2.fromOffset(12, 10)
+				swatch.Size = UDim2.fromOffset(34, 34)
+				swatch.Position = UDim2.fromOffset(14, 11)
 				swatch.BackgroundColor3 = col
-				addCorner(swatch, 10)
-				addStroke(swatch, PALETTE.Outline, 1.5)
+				rc(swatch, 10)
 				swatch.Parent = row
-
-				local b = makePillBtn(
+				local b = makeBtn(
 					row,
 					"Color_" .. presetId,
 					(if active then "✓ " else "") .. presetId,
-					UDim2.fromOffset(156, 38),
-					if active then col else PALETTE.CardSoft,
-					if active then Color3.new(1, 1, 1) else PALETTE.TextDark,
+					UDim2.fromOffset(156, 36),
+					if active then col else P.Soft,
+					if active then Color3.new(1, 1, 1) else P.Text,
 					10,
 					function()
 						callbacks.SetCustomization(presetId, currentState.Customization.ThemeId)
 					end
 				)
 				b.AnchorPoint = Vector2.new(1, 0.5)
-				b.Position = UDim2.new(1, -12, 0.5, 0)
+				b.Position = UDim2.new(1, -14, 0.5, 0)
 			end
 		end
 		for themeId, tdef in CustomizationConfig.Themes do
-			local ok = currentState.ManagerLevel >= tdef.RequiredLevel
 			local active = currentState.Customization.ThemeId == themeId
-			local b = makePillBtn(
+			local b = makeBtn(
 				scroll,
 				"Theme_" .. themeId,
 				string.format(
@@ -1779,9 +1648,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					Localization.Get(currentLang, "THEME_" .. themeId),
 					tdef.RequiredLevel
 				),
-				UDim2.new(1, -4, 0, 50),
-				if active then PALETTE.Blue elseif ok then PALETTE.CardWhite else PALETTE.CardSoft,
-				if active then Color3.new(1, 1, 1) else PALETTE.TextDark,
+				UDim2.new(1, -4, 0, 48),
+				if active then P.Blue else P.Surface,
+				if active then Color3.new(1, 1, 1) else P.Text,
 				14,
 				function()
 					callbacks.SetCustomization(currentState.Customization.ColorPreset, themeId)
@@ -1789,13 +1658,13 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			b.LayoutOrder = ord
 			ord += 1
-			addStroke(b, PALETTE.Outline, 2)
+			st(b, P.Hairline, 1)
 		end
 	end
 
 	local function buildShop()
 		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_SHOP"))
-		local note = makeCard(scroll, "ShopNote", UDim2.new(1, -4, 0, 52), PALETTE.AmberSoft, 14)
+		local note = makeSurface(scroll, "ShopNote", UDim2.new(1, -4, 0, 48), P.AmberSoft, 14)
 		note.LayoutOrder = 1
 		local nl = Instance.new("TextLabel")
 		nl.Size = UDim2.new(1, -24, 1, -8)
@@ -1803,153 +1672,121 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		nl.BackgroundTransparency = 1
 		nl.Font = Enum.Font.GothamBold
 		nl.TextSize = 12
-		nl.TextColor3 = Color3.fromHex("#92400E")
+		nl.TextColor3 = P.AmberText
 		nl.TextWrapped = true
 		nl.Text = Localization.Get(currentLang, "SHOP_NOTE")
 		nl.Parent = note
 
 		local ord = 2
-		local secPasses = Instance.new("TextLabel")
-		secPasses.LayoutOrder = ord
-		ord += 1
-		secPasses.Size = UDim2.new(1, -8, 0, 22)
-		secPasses.BackgroundTransparency = 1
-		secPasses.Font = Enum.Font.GothamBlack
-		secPasses.TextSize = 12
-		secPasses.TextColor3 = PALETTE.TextLight
-		secPasses.TextXAlignment = Enum.TextXAlignment.Left
-		secPasses.Text = Localization.Get(currentLang, "SHOP_SECTION_PASSES")
-		secPasses.Parent = scroll
-
 		for _, key in MonetizationConfig.GamePassOrder do
 			local pass = MonetizationConfig.GamePasses[key]
 			if pass then
-				local card = makeCard(
+				local card = makeSurface(
 					scroll,
 					"ShopPass_" .. pass.Key,
-					UDim2.new(1, -4, 0, 68),
-					PALETTE.CardWhite,
+					UDim2.new(1, -4, 0, 66),
+					P.Surface,
 					16
 				)
 				card.LayoutOrder = ord
 				ord += 1
-
 				local tierCol = if pass.Tier == "Impulse"
-					then PALETTE.Green
-					elseif pass.Tier == "Anchor" then PALETTE.Red
-					else PALETTE.Blue
+					then P.Green
+					elseif pass.Tier == "Anchor" then P.Rose
+					else P.Blue
 				local stripe = Instance.new("Frame")
-				stripe.Size = UDim2.new(0, 5, 1, -16)
-				stripe.Position = UDim2.fromOffset(8, 8)
+				stripe.Size = UDim2.new(0, 4, 1, -20)
+				stripe.Position = UDim2.fromOffset(0, 10)
 				stripe.BackgroundColor3 = tierCol
 				stripe.BorderSizePixel = 0
-				addCorner(stripe, 3)
+				rc(stripe, 2)
 				stripe.Parent = card
 
 				local titleLbl = Instance.new("TextLabel")
-				titleLbl.Size = UDim2.new(1, -180, 0, 24)
-				titleLbl.Position = UDim2.fromOffset(22, 11)
+				titleLbl.Size = UDim2.new(1, -170, 0, 22)
+				titleLbl.Position = UDim2.fromOffset(18, 12)
 				titleLbl.BackgroundTransparency = 1
 				titleLbl.Font = Enum.Font.GothamBlack
 				titleLbl.TextSize = 15
-				titleLbl.TextColor3 = PALETTE.TextDark
+				titleLbl.TextColor3 = P.Text
 				titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 				titleLbl.Text = Localization.Get(currentLang, pass.TitleKey)
 				titleLbl.Parent = card
 
 				local descLbl = Instance.new("TextLabel")
-				descLbl.Size = UDim2.new(1, -180, 0, 22)
-				descLbl.Position = UDim2.fromOffset(22, 36)
+				descLbl.Size = UDim2.new(1, -170, 0, 18)
+				descLbl.Position = UDim2.fromOffset(18, 36)
 				descLbl.BackgroundTransparency = 1
 				descLbl.Font = Enum.Font.GothamMedium
 				descLbl.TextSize = 11
-				descLbl.TextColor3 = PALETTE.TextMuted
+				descLbl.TextColor3 = P.Muted
 				descLbl.TextXAlignment = Enum.TextXAlignment.Left
-				descLbl.TextTruncate = Enum.TextTruncate.AtEnd
 				descLbl.Text = Localization.Get(currentLang, pass.DescKey)
 				descLbl.Parent = card
 
-				local btn = makePillBtn(
+				local btn = makeBtn(
 					card,
 					"BuyPass_" .. pass.Key,
 					pass.FallbackRobux .. " R$",
-					UDim2.fromOffset(124, 42),
-					PALETTE.Gold,
-					PALETTE.TextDark,
-					11,
+					UDim2.fromOffset(118, 40),
+					P.Dark,
+					P.Light,
+					12,
 					function()
 						callbacks.ShopNote()
 					end
 				)
 				btn.AnchorPoint = Vector2.new(1, 0.5)
-				btn.Position = UDim2.new(1, -12, 0.5, 0)
-				addStroke(btn, PALETTE.Outline, 1.5)
+				btn.Position = UDim2.new(1, -14, 0.5, 0)
 			end
 		end
-
-		local secBoosts = Instance.new("TextLabel")
-		secBoosts.LayoutOrder = ord
-		ord += 1
-		secBoosts.Size = UDim2.new(1, -8, 0, 22)
-		secBoosts.BackgroundTransparency = 1
-		secBoosts.Font = Enum.Font.GothamBlack
-		secBoosts.TextSize = 12
-		secBoosts.TextColor3 = PALETTE.TextLight
-		secBoosts.TextXAlignment = Enum.TextXAlignment.Left
-		secBoosts.Text = Localization.Get(currentLang, "SHOP_SECTION_BOOSTS")
-		secBoosts.Parent = scroll
 
 		for _, key in MonetizationConfig.DevProductOrder do
 			local prod = MonetizationConfig.DevProducts[key]
 			if prod then
-				local card = makeCard(
+				local card = makeSurface(
 					scroll,
 					"ShopProd_" .. prod.Key,
-					UDim2.new(1, -4, 0, 64),
-					Color3.fromHex("#E0F2FE"),
+					UDim2.new(1, -4, 0, 62),
+					P.BlueSoft,
 					16
 				)
 				card.LayoutOrder = ord
 				ord += 1
-
 				local titleLbl = Instance.new("TextLabel")
-				titleLbl.Size = UDim2.new(1, -180, 0, 22)
-				titleLbl.Position = UDim2.fromOffset(16, 10)
+				titleLbl.Size = UDim2.new(1, -170, 0, 22)
+				titleLbl.Position = UDim2.fromOffset(18, 10)
 				titleLbl.BackgroundTransparency = 1
 				titleLbl.Font = Enum.Font.GothamBlack
-				titleLbl.TextSize = 15
-				titleLbl.TextColor3 = Color3.fromHex("#0369A1")
+				titleLbl.TextSize = 14
+				titleLbl.TextColor3 = P.BlueText
 				titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 				titleLbl.Text = Localization.Get(currentLang, prod.TitleKey)
 				titleLbl.Parent = card
-
 				local descLbl = Instance.new("TextLabel")
-				descLbl.Size = UDim2.new(1, -180, 0, 20)
-				descLbl.Position = UDim2.fromOffset(16, 34)
+				descLbl.Size = UDim2.new(1, -170, 0, 18)
+				descLbl.Position = UDim2.fromOffset(18, 34)
 				descLbl.BackgroundTransparency = 1
 				descLbl.Font = Enum.Font.GothamMedium
 				descLbl.TextSize = 11
-				descLbl.TextColor3 = PALETTE.TextMuted
+				descLbl.TextColor3 = P.Muted
 				descLbl.TextXAlignment = Enum.TextXAlignment.Left
-				descLbl.TextTruncate = Enum.TextTruncate.AtEnd
 				descLbl.Text = Localization.Get(currentLang, prod.DescKey)
 				descLbl.Parent = card
-
-				local btn = makePillBtn(
+				local btn = makeBtn(
 					card,
 					"BuyProd_" .. prod.Key,
 					prod.FallbackRobux .. " R$",
-					UDim2.fromOffset(124, 40),
-					PALETTE.Blue,
+					UDim2.fromOffset(118, 38),
+					P.Blue,
 					Color3.new(1, 1, 1),
-					11,
+					12,
 					function()
 						callbacks.ShopNote()
 					end
 				)
 				btn.AnchorPoint = Vector2.new(1, 0.5)
-				btn.Position = UDim2.new(1, -12, 0.5, 0)
-				addStroke(btn, PALETTE.Outline, 1.5)
+				btn.Position = UDim2.new(1, -14, 0.5, 0)
 			end
 		end
 	end
@@ -1961,7 +1798,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				Name = "SetLang",
 				Label = if currentLang == "RU" then "Язык интерфейса" else "Language",
 				Btn = currentLang,
-				Col = PALETTE.Blue,
+				Col = P.Blue,
 				Fn = callbacks.ToggleLanguage,
 			},
 			{
@@ -1970,14 +1807,14 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					then "Громкость музыки"
 					else "Music Volume",
 				Btn = math.floor(currentState.Settings.MusicVolume * 100 + 0.5) .. "%",
-				Col = PALETTE.Green,
+				Col = P.Green,
 				Fn = callbacks.StepMusicVolume,
 			},
 			{
 				Name = "SetSfx",
 				Label = if currentLang == "RU" then "Громкость SFX" else "SFX Volume",
 				Btn = math.floor(currentState.Settings.SfxVolume * 100 + 0.5) .. "%",
-				Col = PALETTE.Cyan,
+				Col = P.Cyan,
 				Fn = callbacks.StepSfxVolume,
 			},
 			{
@@ -1986,37 +1823,35 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				Btn = if callbacks.IsMuted()
 					then (if currentLang == "RU" then "Выкл." else "Muted")
 					else (if currentLang == "RU" then "Вкл." else "On"),
-				Col = if callbacks.IsMuted() then PALETTE.Red else PALETTE.Slate,
+				Col = if callbacks.IsMuted() then P.Rose else P.Slate,
 				Fn = callbacks.ToggleMute,
 			},
 		}
 		for ord, r in rows do
-			local card = makeCard(scroll, r.Name, UDim2.new(1, -4, 0, 64), PALETTE.CardWhite, 16)
+			local card = makeSurface(scroll, r.Name, UDim2.new(1, -4, 0, 62), P.Surface, 16)
 			card.LayoutOrder = ord
 			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.new(1, -190, 1, 0)
+			lbl.Size = UDim2.new(1, -180, 1, 0)
 			lbl.Position = UDim2.fromOffset(18, 0)
 			lbl.BackgroundTransparency = 1
 			lbl.Font = Enum.Font.GothamBold
 			lbl.TextSize = 15
-			lbl.TextColor3 = PALETTE.TextDark
+			lbl.TextColor3 = P.Text
 			lbl.TextXAlignment = Enum.TextXAlignment.Left
 			lbl.Text = r.Label
 			lbl.Parent = card
-
-			local btn = makePillBtn(
+			local btn = makeBtn(
 				card,
 				r.Name .. "_Btn",
 				r.Btn,
-				UDim2.fromOffset(136, 42),
+				UDim2.fromOffset(128, 38),
 				r.Col,
 				Color3.new(1, 1, 1),
-				11,
+				12,
 				r.Fn
 			)
 			btn.AnchorPoint = Vector2.new(1, 0.5)
-			btn.Position = UDim2.new(1, -12, 0.5, 0)
-			addStroke(btn, PALETTE.Outline, 1.5)
+			btn.Position = UDim2.new(1, -14, 0.5, 0)
 		end
 	end
 
@@ -2056,52 +1891,47 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 
 		if animate then
-			contentArea.Position = UDim2.fromOffset(96, 48)
+			contentArea.Position = UDim2.fromOffset(92, 58)
 			TweenService:Create(
 				contentArea,
 				TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-				{ Position = UDim2.fromOffset(96, 38) }
+				{ Position = UDim2.fromOffset(92, 48) }
 			):Play()
 		end
 	end
 
-	-- Populate Left Vertical Pill Dock
+	-- Populate left white dock
 	for idx, item in dockItems do
-		local b = makeGlossyIconBtn(
+		local b = makeBtn(
 			dock,
 			"Dock_" .. item.Id,
 			item.Icon,
-			UDim2.fromOffset(48, 48),
-			item.Top,
-			item.Lip,
-			if item.Id == "Home" then PALETTE.Blue else Color3.new(1, 1, 1),
+			UDim2.fromOffset(44, 44),
+			item.Bg,
+			item.Fg,
 			14,
 			function()
 				selectTab(item.Id, true)
 			end
 		)
+		b.TextSize = 20
 		b.AnchorPoint = Vector2.new(0.5, 0)
 		b.Position = UDim2.new(0.5, 2, 0, 12 + (idx - 1) * 58)
-		local f = b:FindFirstChild("Face")
-		local l = f and f:FindFirstChildOfClass("TextLabel")
-		if l then
-			l.TextSize = 22
-		end
 
 		if item.Id == "Career" then
 			local badge = Instance.new("TextLabel")
 			badge.Size = UDim2.fromOffset(18, 18)
 			badge.AnchorPoint = Vector2.new(0.5, 0.5)
 			badge.Position = UDim2.new(1, -2, 0, 2)
-			badge.BackgroundColor3 = PALETTE.Alert
+			badge.BackgroundColor3 = P.Alert
 			badge.Font = Enum.Font.GothamBlack
 			badge.TextSize = 10
 			badge.TextColor3 = Color3.new(1, 1, 1)
 			badge.Text = "1"
 			badge.Visible = false
 			badge.ZIndex = 12
-			addCorner(badge, 9)
-			addStroke(badge, PALETTE.Outline, 1.5)
+			rc(badge, 9)
+			st(badge, P.Surface, 1.5)
 			badge.Parent = b
 			dockCareerBadge = badge
 		end
@@ -2114,10 +1944,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		isOpen = open
 		if open then
 			root.Visible = true
-			rootScale.Scale = 0.92
+			rootScale.Scale = 0.94
 			TweenService:Create(
 				rootScale,
-				TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 				{ Scale = 1 }
 			):Play()
 			selectTab(selectedTab, true)
@@ -2125,7 +1955,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			local tw = TweenService:Create(
 				rootScale,
 				TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Scale = 0.93 }
+				{ Scale = 0.95 }
 			)
 			tw:Play()
 			tw.Completed:Once(function()
@@ -2140,7 +1970,6 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		setOpen(false)
 	end)
 
-	-- Subtle live clock + gentle breathing rotation on the 3D hero artist inside Home card
 	task.spawn(function()
 		while root.Parent do
 			task.wait(0.05)
@@ -2150,7 +1979,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					.. (if currentLang == "RU" then "Селеба Сити" else "Celeba City")
 				local hc = heroClone
 				if hc and hc.Parent then
-					local yaw = math.sin(os.clock() * 1.4) * math.rad(14)
+					local yaw = math.sin(os.clock() * 1.3) * math.rad(14)
 					hc:PivotTo(CFrame.Angles(0, yaw, 0))
 				end
 			end

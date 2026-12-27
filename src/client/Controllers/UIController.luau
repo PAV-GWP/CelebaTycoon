@@ -36,22 +36,22 @@ local TabletUI = require(script.Parent.TabletUI)
 local UIController = {}
 
 local PALETTE = {
-	Outline = Color3.fromHex("#131926"),
-	Dark = Color3.fromHex("#131A26"),
-	DarkCard = Color3.fromHex("#1B2433"),
+	Outline = Color3.fromHex("#E2E8F0"),
+	Dark = Color3.fromHex("#0F172A"),
+	DarkCard = Color3.fromHex("#1E293B"),
 	White = Color3.fromHex("#FFFFFF"),
-	Soft = Color3.fromHex("#EEF2F8"),
-	TextDark = Color3.fromHex("#1A2233"),
-	TextMuted = Color3.fromHex("#62708A"),
-	TextLight = Color3.fromHex("#F5F8FF"),
-	Green = Color3.fromHex("#16A34A"),
-	GreenSoft = Color3.fromHex("#DCFCE7"),
-	Blue = Color3.fromHex("#2568E8"),
-	BlueLip = Color3.fromHex("#1643A3"),
-	Gold = Color3.fromHex("#F5A623"),
-	AmberSoft = Color3.fromHex("#FEF3C7"),
-	Alert = Color3.fromHex("#EF3B3B"),
-	Slate = Color3.fromHex("#3D4B63"),
+	Soft = Color3.fromHex("#F3F6FA"),
+	TextDark = Color3.fromHex("#0F172A"),
+	TextMuted = Color3.fromHex("#64748B"),
+	TextLight = Color3.fromHex("#F8FAFC"),
+	Green = Color3.fromHex("#10B981"),
+	GreenSoft = Color3.fromHex("#ECFDF5"),
+	Blue = Color3.fromHex("#2563EB"),
+	BlueLip = Color3.fromHex("#1D4ED8"),
+	Gold = Color3.fromHex("#F59E0B"),
+	AmberSoft = Color3.fromHex("#FFFBEB"),
+	Alert = Color3.fromHex("#EF4444"),
+	Slate = Color3.fromHex("#475569"),
 }
 
 local function corner(parent: GuiObject, radius: number)
@@ -215,7 +215,7 @@ function UIController.Init()
 	nowPill.BackgroundColor3 = PALETTE.Dark
 	nowPill.Parent = screenGui
 	corner(nowPill, 23)
-	stroke(nowPill, Color3.fromHex("#2A3447"), 1.5)
+	stroke(nowPill, Color3.fromHex("#334155"), 1, 0.3)
 
 	local eqWrap = Instance.new("Frame")
 	eqWrap.Size = UDim2.fromOffset(22, 20)
@@ -316,7 +316,7 @@ function UIController.Init()
 	goalCard.ClipsDescendants = true
 	goalCard.Parent = rightStack
 	corner(goalCard, 16)
-	stroke(goalCard, PALETTE.Outline, 2.2)
+	stroke(goalCard, PALETTE.Outline, 1)
 
 	local goalStripe = Instance.new("Frame")
 	goalStripe.Size = UDim2.new(0, 5, 1, -16)
@@ -419,27 +419,31 @@ function UIController.Init()
 
 		local card = Instance.new("Frame")
 		card.LayoutOrder = toastCounter
-		card.Size = UDim2.new(1, 0, 0, 44)
-		card.BackgroundColor3 = PALETTE.DarkCard
+		card.Size = UDim2.new(1, 0, 0, 46)
+		card.BackgroundColor3 = PALETTE.White
 		card.Parent = toastContainer
-		corner(card, 12)
-		stroke(card, PALETTE.Outline, 2)
+		corner(card, 14)
+		stroke(card, PALETTE.Outline, 1)
 
-		local bar = Instance.new("Frame")
-		bar.Size = UDim2.new(0, 4, 1, -14)
-		bar.Position = UDim2.fromOffset(7, 7)
+		local bar = Instance.new("TextLabel")
+		bar.Size = UDim2.fromOffset(22, 22)
+		bar.AnchorPoint = Vector2.new(0, 0.5)
+		bar.Position = UDim2.new(0, 10, 0.5, 0)
 		bar.BackgroundColor3 = color
-		bar.BorderSizePixel = 0
-		corner(bar, 2)
+		bar.Font = Enum.Font.GothamBlack
+		bar.TextSize = 11
+		bar.TextColor3 = Color3.new(1, 1, 1)
+		bar.Text = if color == PALETTE.Green then "✓" else "●"
+		corner(bar, 11)
 		bar.Parent = card
 
 		local txt = Instance.new("TextLabel")
-		txt.Size = UDim2.new(1, -24, 1, -8)
-		txt.Position = UDim2.fromOffset(18, 4)
+		txt.Size = UDim2.new(1, -46, 1, -8)
+		txt.Position = UDim2.fromOffset(38, 4)
 		txt.BackgroundTransparency = 1
 		txt.Font = Enum.Font.GothamBold
 		txt.TextSize = 12
-		txt.TextColor3 = PALETTE.TextLight
+		txt.TextColor3 = PALETTE.TextDark
 		txt.TextXAlignment = Enum.TextXAlignment.Left
 		txt.TextWrapped = true
 		txt.Text = text
@@ -489,7 +493,7 @@ function UIController.Init()
 	keysBox.BackgroundTransparency = 0.14
 	keysBox.Parent = leftHud
 	corner(keysBox, 14)
-	stroke(keysBox, Color3.fromHex("#2B384F"), 1.5)
+	stroke(keysBox, Color3.fromHex("#334155"), 1, 0.35)
 
 	local keysHdr = Instance.new("TextLabel")
 	keysHdr.Size = UDim2.new(1, -16, 0, 14)
@@ -542,7 +546,7 @@ function UIController.Init()
 	cashCard.BackgroundColor3 = PALETTE.White
 	cashCard.Parent = leftHud
 	corner(cashCard, 18)
-	stroke(cashCard, PALETTE.Outline, 2.2)
+	stroke(cashCard, PALETTE.Outline, 1)
 
 	local dollarIcon = Instance.new("TextLabel")
 	dollarIcon.Size = UDim2.fromOffset(34, 34)
@@ -554,7 +558,6 @@ function UIController.Init()
 	dollarIcon.TextColor3 = Color3.new(1, 1, 1)
 	dollarIcon.Text = "$"
 	corner(dollarIcon, 17)
-	stroke(dollarIcon, PALETTE.Outline, 1.5)
 	dollarIcon.Parent = cashCard
 
 	local cashLabel = Instance.new("TextLabel")
@@ -578,7 +581,6 @@ function UIController.Init()
 	ratePill.TextColor3 = PALETTE.Green
 	ratePill.Text = "+$0/s"
 	corner(ratePill, 8)
-	stroke(ratePill, PALETTE.Green, 1, 0.4)
 	ratePill.Parent = cashCard
 
 	-- White Level + XP Card
@@ -589,18 +591,17 @@ function UIController.Init()
 	lvlCard.BackgroundColor3 = PALETTE.White
 	lvlCard.Parent = leftHud
 	corner(lvlCard, 18)
-	stroke(lvlCard, PALETTE.Outline, 2.2)
+	stroke(lvlCard, PALETTE.Outline, 1)
 
 	local lvlBadge = Instance.new("TextLabel")
 	lvlBadge.Size = UDim2.fromOffset(44, 22)
 	lvlBadge.Position = UDim2.fromOffset(10, 8)
-	lvlBadge.BackgroundColor3 = PALETTE.Gold
+	lvlBadge.BackgroundColor3 = PALETTE.AmberSoft
 	lvlBadge.Font = Enum.Font.GothamBlack
 	lvlBadge.TextSize = 12
-	lvlBadge.TextColor3 = PALETTE.TextDark
+	lvlBadge.TextColor3 = Color3.fromHex("#B45309")
 	lvlBadge.Text = "Lv.1"
 	corner(lvlBadge, 7)
-	stroke(lvlBadge, PALETTE.Outline, 1.5)
 	lvlBadge.Parent = lvlCard
 
 	local levelLabel = Instance.new("TextLabel")
@@ -668,7 +669,7 @@ function UIController.Init()
 			end
 		)
 		trashBtns[tid].TextColor3 = PALETTE.TextDark
-		stroke(trashBtns[tid], PALETTE.Outline, 1.5)
+		stroke(trashBtns[tid], PALETTE.Outline, 1)
 	end
 
 	local collectBtn = makeButton(
@@ -681,7 +682,7 @@ function UIController.Init()
 			c2s.CollectRegister:FireServer()
 		end
 	)
-	stroke(collectBtn, PALETTE.Outline, 1.5)
+	stroke(collectBtn, PALETTE.Outline, 1)
 
 	-- ===== Bottom-Right: Glossy Blue CONCERT Button + Peeking CelebaOS Tablet =====
 	local concertWrap = Instance.new("Frame")
@@ -692,7 +693,7 @@ function UIController.Init()
 	concertWrap.BackgroundColor3 = PALETTE.BlueLip
 	concertWrap.Parent = screenGui
 	corner(concertWrap, 16)
-	stroke(concertWrap, PALETTE.Outline, 2.5)
+	stroke(concertWrap, PALETTE.BlueLip, 1, 0.45)
 
 	local concertBtn = Instance.new("TextButton")
 	concertBtn.Name = "ConcertBtn"
@@ -750,13 +751,13 @@ function UIController.Init()
 	peekTablet.ClipsDescendants = false
 	peekTablet.Parent = screenGui
 	corner(peekTablet, 16)
-	stroke(peekTablet, PALETTE.Outline, 2.5)
+	stroke(peekTablet, Color3.fromHex("#334155"), 1, 0.25)
 	attachSpring(peekTablet)
 
 	local peekScreen = Instance.new("Frame")
 	peekScreen.Size = UDim2.new(1, -10, 1, -10)
 	peekScreen.Position = UDim2.fromOffset(5, 5)
-	peekScreen.BackgroundColor3 = Color3.fromHex("#4F9DF3")
+	peekScreen.BackgroundColor3 = PALETTE.Soft
 	corner(peekScreen, 12)
 	peekScreen.Parent = peekTablet
 
@@ -766,7 +767,7 @@ function UIController.Init()
 	peekTop.BackgroundTransparency = 1
 	peekTop.Font = Enum.Font.GothamBold
 	peekTop.TextSize = 10
-	peekTop.TextColor3 = Color3.new(1, 1, 1)
+	peekTop.TextColor3 = PALETTE.TextMuted
 	peekTop.Text = "▲ Планшет [F]"
 	peekTop.Parent = peekScreen
 
@@ -787,7 +788,6 @@ function UIController.Init()
 		sq.Size = UDim2.fromOffset(38, 30)
 		sq.BackgroundColor3 = Color3.fromHex(colHex)
 		corner(sq, 8)
-		stroke(sq, PALETTE.Outline, 1.5)
 		sq.Parent = miniRow
 	end
 
@@ -803,7 +803,7 @@ function UIController.Init()
 	peekBadge.Visible = false
 	peekBadge.ZIndex = 5
 	corner(peekBadge, 11)
-	stroke(peekBadge, PALETTE.Outline, 1.8)
+	stroke(peekBadge, PALETTE.White, 1.5)
 	peekBadge.Parent = peekTablet
 
 	peekTablet.Activated:Connect(function()
@@ -845,7 +845,7 @@ function UIController.Init()
 		)
 		b.TextSize = 11
 		b.TextColor3 = if pid == selectedProgram then PALETTE.TextDark else PALETTE.TextLight
-		stroke(b, PALETTE.Outline, 1.5)
+		stroke(b, PALETTE.Outline, 1, 0.25)
 		programBtns[pid] = b
 	end
 
@@ -988,7 +988,7 @@ function UIController.Init()
 	settingsPanel.ZIndex = 15
 	settingsPanel.Parent = screenGui
 	corner(settingsPanel, 16)
-	stroke(settingsPanel, PALETTE.Outline, 2.2)
+	stroke(settingsPanel, PALETTE.Outline, 1)
 
 	local setLayout = Instance.new("UIListLayout")
 	setLayout.Padding = UDim.new(0, 7)
@@ -1089,7 +1089,7 @@ function UIController.Init()
 	offlineModal.ZIndex = 20
 	offlineModal.Parent = screenGui
 	corner(offlineModal, 18)
-	stroke(offlineModal, PALETTE.Outline, 2.5)
+	stroke(offlineModal, PALETTE.Outline, 1)
 
 	local offlineTitle = Instance.new("TextLabel")
 	offlineTitle.Size = UDim2.new(1, -24, 0, 58)
@@ -1112,7 +1112,6 @@ function UIController.Init()
 		end
 	)
 	offlineClaimBtn.Position = UDim2.fromOffset(12, 82)
-	stroke(offlineClaimBtn, PALETTE.Outline, 1.8)
 
 	local function renderState(state: any)
 		currentState = state

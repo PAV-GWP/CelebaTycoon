@@ -328,11 +328,11 @@ function ConcertController.Init(
 	cueHeaderPill.Size = UDim2.fromOffset(172, 22)
 	cueHeaderPill.AnchorPoint = Vector2.new(0.5, 0)
 	cueHeaderPill.Position = UDim2.fromScale(0.5, 0)
-	cueHeaderPill.BackgroundColor3 = Color3.fromHex("#253041")
-	cueHeaderPill.TextColor3 = Color3.fromHex("#F5F8FF")
+	cueHeaderPill.BackgroundColor3 = Color3.fromHex("#0F172A")
+	cueHeaderPill.TextColor3 = Color3.fromHex("#F8FAFC")
 	cueHeaderPill.Font = Enum.Font.GothamBold
 	cueHeaderPill.TextSize = 11
-	cueHeaderPill.Text = "ШОУ FX • +25% БОНУС"
+	cueHeaderPill.Text = "ШОУ FX • +25%"
 	local hdrCorner = Instance.new("UICorner")
 	hdrCorner.CornerRadius = UDim.new(1, 0)
 	hdrCorner.Parent = cueHeaderPill
@@ -349,7 +349,7 @@ function ConcertController.Init(
 	ringCorner.CornerRadius = UDim.new(1, 0)
 	ringCorner.Parent = cueRing
 	local ringStroke = Instance.new("UIStroke")
-	ringStroke.Thickness = 5
+	ringStroke.Thickness = 3.5
 	ringStroke.Color = Color3.fromHex("#FACC15")
 	ringStroke.Parent = cueRing
 	cueRing.Parent = cueContainer
@@ -359,21 +359,22 @@ function ConcertController.Init(
 	cueBtn.Size = UDim2.fromOffset(216, 72)
 	cueBtn.AnchorPoint = Vector2.new(0.5, 1)
 	cueBtn.Position = UDim2.new(0.5, 0, 1, -2)
-	cueBtn.BackgroundColor3 = Color3.fromHex("#C2410C")
+	cueBtn.BackgroundColor3 = Color3.fromHex("#EA580C")
 	cueBtn.AutoButtonColor = false
 	cueBtn.Text = ""
 	local cueCorner = Instance.new("UICorner")
 	cueCorner.CornerRadius = UDim.new(0, 18)
 	cueCorner.Parent = cueBtn
 	local cueStroke = Instance.new("UIStroke")
-	cueStroke.Thickness = 2.5
-	cueStroke.Color = Color3.fromHex("#131926")
+	cueStroke.Thickness = 1
+	cueStroke.Color = Color3.fromHex("#C2410C")
+	cueStroke.Transparency = 0.5
 	cueStroke.Parent = cueBtn
 	cueBtn.Parent = cueContainer
 
 	local cueFace = Instance.new("Frame")
-	cueFace.Size = UDim2.new(1, 0, 1, -6)
-	cueFace.BackgroundColor3 = Color3.fromHex("#FF7A1A")
+	cueFace.Size = UDim2.new(1, 0, 1, -4)
+	cueFace.BackgroundColor3 = Color3.fromHex("#F97316")
 	cueFace.BorderSizePixel = 0
 	local faceCorner = Instance.new("UICorner")
 	faceCorner.CornerRadius = UDim.new(0, 16)
@@ -516,9 +517,7 @@ function ConcertController.Init(
 			cueFace.BackgroundColor3 = faceCol
 			cueBtn.BackgroundColor3 = lipCol
 			ringStroke.Color = faceCol
-			cueHeaderPill.Text = if lang == "RU"
-				then "ШОУ FX • +25% БОНУС"
-				else "SHOW FX • +25% BONUS"
+			cueHeaderPill.Text = if lang == "RU" then "ШОУ FX • +25%" else "SHOW FX • +25%"
 			keyHint.Text = if lang == "RU" then "[ПРОБЕЛ]" else "[SPACE]"
 
 			local win = payload.WindowSec or 2.5
