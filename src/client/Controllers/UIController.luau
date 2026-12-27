@@ -5,22 +5,16 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebConfig"))
-local CustomizationConfig =
-	require(Shared:WaitForChild("Config"):WaitForChild("CustomizationConfig"))
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
 local Localization = require(Shared:WaitForChild("Config"):WaitForChild("Localization"))
-local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
-local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local EconomyMath = require(Shared:WaitForChild("Math"):WaitForChild("EconomyMath"))
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes"))
 
 local AudioController = require(script.Parent.AudioController)
 local ConcertController = require(script.Parent.ConcertController)
 local OnboardingController = require(script.Parent.OnboardingController)
-
-type TabId = "Artists" | "Career" | "Venue" | "Style" | "Shop"
+local TabletUI = require(script.Parent.TabletUI)
 
 local UIController = {}
 
@@ -82,7 +76,6 @@ function UIController.Init()
 		Localization.DetectFromLocale(LocalizationService.RobloxLocaleId)
 	local lastVersion = 0
 	local currentState: any = nil
-	local selectedTab: TabId = "Artists"
 	local selectedProgram: EconomyConfig.ConcertProgramId = "Cash"
 	local muted = false
 	local toastNonce = 0
@@ -265,8 +258,8 @@ function UIController.Init()
 		end
 	)
 
-	-- ===== Bottom-right: Program bar + Concert + Phone =====
-	local phoneFrame: Frame
+	-- ===== Bottom-right: Program bar + Concert + Tablet =====
+	local tablet: TabletUI.TabletHandle
 	local programBar = Instance.new("Frame")
 	programBar.Name = "ProgramBar"
 	programBar.Size = UDim2.fromOffset(244, 34)
@@ -321,123 +314,61 @@ function UIController.Init()
 	)
 	concertBtn.Position = UDim2.fromOffset(0, 0)
 
-	local rebuildContent: () -> ()
 	local phoneBtn = makeButton(
 		bottomRight,
 		"PhoneBtn",
 		"📱 " .. Localization.Get(lang, "BTN_PHONE"),
 		UDim2.fromOffset(112, 54),
-		Color3.fromRGB(84, 112, 240),
+		Color3.fromHex("#5B74FF"),
 		function()
-			phoneFrame.Visible = not phoneFrame.Visible
-			if phoneFrame.Visible then
-				rebuildContent()
-			end
+			tablet.Toggle()
 		end
 	)
 	phoneBtn.Position = UDim2.fromOffset(132, 0)
 
-	-- ===== Smartphone Modal (5 tabs) =====
-	phoneFrame = Instance.new("Frame")
-	phoneFrame.Name = "Smartphone"
-	phoneFrame.Size = UDim2.fromScale(0.56, 0.72)
-	phoneFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	phoneFrame.Position = UDim2.fromScale(0.5, 0.5)
-	phoneFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
-	phoneFrame.Visible = false
-	phoneFrame.Parent = screenGui
-	corner(phoneFrame, 16)
+	-- ===== Landscape iPad-style Tablet (1024x600, Open UI patterns) =====
+	tablet = TabletUI.Create(screenGui, {
+		SignCeleb = function(celebId: string)
+			c2s.SignCeleb:FireServer(celebId)
+		end,
+		SetCelebState = function(celebId: string, state: string)
+			c2s.SetCelebState:FireServer(celebId, state)
+		end,
+		BuyUpgrade = function(upgradeId: string)
+			c2s.BuyUpgrade:FireServer(upgradeId)
+		end,
+		BuyPrBoost = function()
+			c2s.BuyPrBoost:FireServer()
+		end,
+		ClaimLevelReward = function(level: number)
+			c2s.ClaimLevelReward:FireServer(level)
+		end,
+		SetCustomization = function(presetId: string, themeId: string)
+			c2s.SetCustomization:FireServer(presetId, themeId)
+		end,
+		ShopNote = function()
+			showToast(Localization.Get(lang, "SHOP_NOTE"), Color3.fromHex("#5B74FF"))
+		end,
+	})
 
-	local phoneStroke = Instance.new("UIStroke")
-	phoneStroke.Thickness = 2
-	phoneStroke.Color = Color3.fromRGB(92, 108, 170)
-	phoneStroke.Parent = phoneFrame
-
-	local tabBar = Instance.new("Frame")
-	tabBar.Size = UDim2.new(1, -16, 0, 42)
-	tabBar.Position = UDim2.fromOffset(8, 8)
-	tabBar.BackgroundTransparency = 1
-	tabBar.Parent = phoneFrame
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 4)
-	tabLayout.Parent = tabBar
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -104)
-	scroll.Position = UDim2.fromOffset(8, 56)
-	scroll.BackgroundColor3 = Color3.fromRGB(26, 29, 44)
-	scroll.ScrollBarThickness = 5
-	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll.Parent = phoneFrame
-	corner(scroll, 10)
-
-	local contentLayout = Instance.new("UIListLayout")
-	contentLayout.Padding = UDim.new(0, 6)
-	contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	contentLayout.Parent = scroll
-
-	local contentPad = Instance.new("UIPadding")
-	contentPad.PaddingTop = UDim.new(0, 8)
-	contentPad.PaddingBottom = UDim.new(0, 8)
-	contentPad.PaddingLeft = UDim.new(0, 8)
-	contentPad.PaddingRight = UDim.new(0, 8)
-	contentPad.Parent = scroll
-
-	contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-		scroll.CanvasSize = UDim2.fromOffset(0, contentLayout.AbsoluteContentSize.Y + 16)
-	end)
-
-	local closePhoneBtn = makeButton(
-		phoneFrame,
-		"ClosePhone",
-		Localization.Get(lang, "BTN_CLOSE"),
-		UDim2.new(1, -16, 0, 36),
-		Color3.fromRGB(68, 72, 96),
-		function()
-			phoneFrame.Visible = false
-		end
-	)
-	closePhoneBtn.AnchorPoint = Vector2.new(0.5, 1)
-	closePhoneBtn.Position = UDim2.new(0.5, 0, 1, -8)
-
-	local tabDefs: { { Id: TabId, Key: string } } = {
-		{ Id = "Artists", Key = "TAB_ARTISTS" },
-		{ Id = "Career", Key = "TAB_CAREER" },
-		{ Id = "Venue", Key = "TAB_VENUE" },
-		{ Id = "Style", Key = "TAB_STYLE" },
-		{ Id = "Shop", Key = "TAB_SHOP" },
-	}
-	local tabBtns: { [string]: TextButton } = {}
-
-	for _, td in tabDefs do
-		tabBtns[td.Id] = makeButton(
-			tabBar,
-			"Tab_" .. td.Id,
-			Localization.Get(lang, td.Key),
-			UDim2.new(0.195, -2, 1, 0),
-			Color3.fromRGB(40, 44, 64),
-			function()
-				selectedTab = td.Id
-				rebuildContent()
-			end
-		)
-	end
-
-	-- ===== Settings Panel =====
+	-- ===== Settings Panel (matches Tablet palette) =====
 	settingsPanel = Instance.new("Frame")
 	settingsPanel.Name = "SettingsPanel"
-	settingsPanel.Size = UDim2.fromOffset(230, 178)
+	settingsPanel.Size = UDim2.fromOffset(244, 214)
 	settingsPanel.AnchorPoint = Vector2.new(1, 0)
 	settingsPanel.Position = UDim2.new(1, -10, 0, 62)
-	settingsPanel.BackgroundColor3 = Color3.fromRGB(22, 24, 38)
+	settingsPanel.BackgroundColor3 = Color3.fromHex("#161829")
 	settingsPanel.Visible = false
 	settingsPanel.Parent = screenGui
-	corner(settingsPanel, 12)
+	corner(settingsPanel, 14)
+
+	local settingsStroke = Instance.new("UIStroke")
+	settingsStroke.Thickness = 1.5
+	settingsStroke.Color = Color3.fromHex("#2B304D")
+	settingsStroke.Parent = settingsPanel
 
 	local setLayout = Instance.new("UIListLayout")
-	setLayout.Padding = UDim.new(0, 6)
+	setLayout.Padding = UDim.new(0, 7)
 	setLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	setLayout.Parent = settingsPanel
 
@@ -452,7 +383,7 @@ function UIController.Init()
 		"LangBtn",
 		"RU / EN",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromRGB(74, 112, 230),
+		Color3.fromHex("#5B74FF"),
 		function()
 			if not currentState then
 				return
@@ -473,7 +404,7 @@ function UIController.Init()
 		"MusicVolBtn",
 		"Music: 70%",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromRGB(52, 58, 86),
+		Color3.fromHex("#22253D"),
 		function()
 			if not currentState then
 				return
@@ -495,7 +426,7 @@ function UIController.Init()
 		"SfxVolBtn",
 		"SFX: 80%",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromRGB(52, 58, 86),
+		Color3.fromHex("#22253D"),
 		function()
 			if not currentState then
 				return
@@ -516,31 +447,36 @@ function UIController.Init()
 		settingsPanel,
 		"CloseSettings",
 		Localization.Get(lang, "BTN_CLOSE"),
-		UDim2.new(1, 0, 0, 32),
-		Color3.fromRGB(72, 76, 98),
+		UDim2.new(1, 0, 0, 34),
+		Color3.fromHex("#2F3452"),
 		function()
 			settingsPanel.Visible = false
 		end
 	)
 
-	-- ===== Offline Cash Modal =====
+	-- ===== Offline Cash Modal (matches Tablet palette) =====
 	local offlineModal = Instance.new("Frame")
 	offlineModal.Name = "OfflineModal"
-	offlineModal.Size = UDim2.fromOffset(270, 120)
+	offlineModal.Size = UDim2.fromOffset(300, 138)
 	offlineModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	offlineModal.Position = UDim2.fromScale(0.5, 0.45)
-	offlineModal.BackgroundColor3 = Color3.fromRGB(24, 28, 44)
+	offlineModal.BackgroundColor3 = Color3.fromHex("#161829")
 	offlineModal.Visible = false
 	offlineModal.Parent = screenGui
-	corner(offlineModal, 14)
+	corner(offlineModal, 16)
+
+	local offlineStroke = Instance.new("UIStroke")
+	offlineStroke.Thickness = 2
+	offlineStroke.Color = Color3.fromHex("#2FD178")
+	offlineStroke.Parent = offlineModal
 
 	local offlineTitle = Instance.new("TextLabel")
-	offlineTitle.Size = UDim2.new(1, -16, 0, 48)
-	offlineTitle.Position = UDim2.fromOffset(8, 10)
+	offlineTitle.Size = UDim2.new(1, -20, 0, 56)
+	offlineTitle.Position = UDim2.fromOffset(10, 12)
 	offlineTitle.BackgroundTransparency = 1
-	offlineTitle.TextColor3 = Color3.fromRGB(122, 255, 162)
+	offlineTitle.TextColor3 = Color3.fromHex("#2FD178")
 	offlineTitle.Font = Enum.Font.GothamBlack
-	offlineTitle.TextSize = 18
+	offlineTitle.TextSize = 20
 	offlineTitle.TextWrapped = true
 	offlineTitle.Parent = offlineModal
 
@@ -548,252 +484,14 @@ function UIController.Init()
 		offlineModal,
 		"OfflineClaim",
 		"Claim",
-		UDim2.new(1, -24, 0, 44),
-		Color3.fromRGB(52, 194, 112),
+		UDim2.new(1, -24, 0, 48),
+		Color3.fromHex("#2FD178"),
 		function()
 			c2s.ClaimOfflineCash:FireServer()
 		end
 	)
-	offlineClaimBtn.Position = UDim2.fromOffset(12, 66)
-
-	local function clearScroll()
-		for _, child in scroll:GetChildren() do
-			if child:IsA("GuiObject") then
-				child:Destroy()
-			end
-		end
-	end
-
-	rebuildContent = function()
-		if not currentState then
-			return
-		end
-		clearScroll()
-
-		for _, td in tabDefs do
-			local b = tabBtns[td.Id]
-			b.Text = Localization.Get(lang, td.Key)
-			b.BackgroundColor3 = if td.Id == selectedTab
-				then Color3.fromRGB(84, 112, 240)
-				else Color3.fromRGB(40, 44, 64)
-		end
-
-		if selectedTab == "Artists" then
-			for _, celeb in CelebConfig.List do
-				local card = Instance.new("Frame")
-				card.Size = UDim2.new(1, -4, 0, 74)
-				card.BackgroundColor3 = Color3.fromRGB(36, 40, 60)
-				corner(card, 10)
-				card.Parent = scroll
-
-				local owned = currentState.OwnedCelebs[celeb.Id]
-				local title = Instance.new("TextLabel")
-				title.Size = UDim2.new(1, -16, 0, 26)
-				title.Position = UDim2.fromOffset(8, 4)
-				title.BackgroundTransparency = 1
-				title.TextColor3 = Color3.new(1, 1, 1)
-				title.Font = Enum.Font.GothamBold
-				title.TextSize = 14
-				title.TextXAlignment = Enum.TextXAlignment.Left
-				local roleText = Localization.Get(lang, "ROLE_" .. celeb.Role)
-				title.Text =
-					string.format("%s  •  %s", Localization.Get(lang, celeb.NameKey), roleText)
-				title.Parent = card
-
-				if owned then
-					local info = Instance.new("TextLabel")
-					info.Size = UDim2.new(0.45, 0, 0, 32)
-					info.Position = UDim2.fromOffset(8, 34)
-					info.BackgroundTransparency = 1
-					info.TextColor3 = Color3.fromRGB(178, 224, 255)
-					info.Font = Enum.Font.Gotham
-					info.TextSize = 12
-					info.TextXAlignment = Enum.TextXAlignment.Left
-					info.Text = string.format(
-						"[%s] %d/5  👥%d",
-						owned.State,
-						owned.TracksReleased,
-						owned.Listeners
-					)
-					info.Parent = card
-
-					for idx, st in { "OnStage", "Ads", "Studio" } do
-						local key = if st == "OnStage"
-							then "BTN_STATE_STAGE"
-							elseif st == "Ads" then "BTN_STATE_ADS"
-							else "BTN_STATE_STUDIO"
-						local sb = makeButton(
-							card,
-							celeb.Id .. "_" .. st,
-							Localization.Get(lang, key),
-							UDim2.new(0.17, -2, 0, 32),
-							if owned.State == st
-								then Color3.fromRGB(58, 194, 114)
-								else Color3.fromRGB(62, 68, 96),
-							function()
-								c2s.SetCelebState:FireServer(celeb.Id, st)
-							end
-						)
-						sb.Position = UDim2.new(0.46 + (idx - 1) * 0.175, 0, 0, 34)
-					end
-				else
-					local reqs = string.format(
-						"Lv%d • Stage %d • $%s",
-						celeb.Requirements.ManagerLevel,
-						celeb.Requirements.Stage or 1,
-						EconomyMath.formatNumber(celeb.ContractPrice)
-					)
-					local sb = makeButton(
-						card,
-						"Sign_" .. celeb.Id,
-						Localization.Get(lang, "BTN_SIGN") .. " (" .. reqs .. ")",
-						UDim2.new(1, -16, 0, 34),
-						Color3.fromRGB(132, 74, 214),
-						function()
-							c2s.SignCeleb:FireServer(celeb.Id)
-						end
-					)
-					sb.Position = UDim2.fromOffset(8, 34)
-				end
-			end
-		elseif selectedTab == "Venue" then
-			for _, upgradeId in UpgradeConfig.Order do
-				local def = UpgradeConfig.ById[upgradeId]
-				local cur = currentState.Upgrades[upgradeId]
-				local labelText = if cur >= def.MaxLevel
-					then string.format(
-						"%s  MAX (%d)",
-						Localization.Get(lang, def.NameKey),
-						def.MaxLevel
-					)
-					else string.format(
-						"%s  %d→%d  ($%s)",
-						Localization.Get(lang, def.NameKey),
-						cur,
-						cur + 1,
-						EconomyMath.formatNumber(def.Prices[cur + 1])
-					)
-				makeButton(
-					scroll,
-					"Upg_" .. upgradeId,
-					labelText,
-					UDim2.new(1, -4, 0, 44),
-					Color3.fromRGB(68, 108, 226),
-					function()
-						c2s.BuyUpgrade:FireServer(upgradeId)
-					end
-				)
-			end
-			makeButton(
-				scroll,
-				"PrBoost",
-				string.format(
-					"%s ($%s) → +%d XP",
-					Localization.Get(lang, "BTN_PR_BOOST"),
-					EconomyMath.formatNumber(currentState.PrBoostCost or 500),
-					EconomyConfig.PrBoostXpReward
-				),
-				UDim2.new(1, -4, 0, 44),
-				Color3.fromRGB(52, 162, 198),
-				function()
-					c2s.BuyPrBoost:FireServer()
-				end
-			)
-		elseif selectedTab == "Career" then
-			for _, lvlDef in LevelConfig.List do
-				local unlocked = currentState.ManagerLevel >= lvlDef.Level
-				local claimed = currentState.ClaimedLevels[tostring(lvlDef.Level)] == true
-				local status = if claimed
-					then Localization.Get(lang, "BTN_CLAIMED")
-					elseif unlocked then Localization.Get(lang, "BTN_CLAIM")
-					else string.format("%d XP", lvlDef.XpRequired)
-				local color = if claimed
-					then Color3.fromRGB(54, 62, 84)
-					elseif unlocked then Color3.fromRGB(230, 152, 42)
-					else Color3.fromRGB(36, 40, 56)
-				makeButton(
-					scroll,
-					"Lvl_" .. lvlDef.Level,
-					string.format(
-						"Lv.%d %s  +$%s  [%s]",
-						lvlDef.Level,
-						Localization.Get(lang, lvlDef.TitleKey),
-						EconomyMath.formatNumber(lvlDef.CashReward),
-						status
-					),
-					UDim2.new(1, -4, 0, 42),
-					color,
-					function()
-						if unlocked and not claimed then
-							c2s.ClaimLevelReward:FireServer(lvlDef.Level)
-						end
-					end
-				)
-			end
-		elseif selectedTab == "Style" then
-			for presetId, def in CustomizationConfig.ColorPresets do
-				if not def.RequiresVip then
-					makeButton(
-						scroll,
-						"Color_" .. presetId,
-						presetId,
-						UDim2.new(1, -4, 0, 38),
-						Color3.fromRGB(def.Color[1], def.Color[2], def.Color[3]),
-						function()
-							c2s.SetCustomization:FireServer(
-								presetId,
-								currentState.Customization.ThemeId
-							)
-						end
-					)
-				end
-			end
-			for themeId, tdef in CustomizationConfig.Themes do
-				makeButton(
-					scroll,
-					"Theme_" .. themeId,
-					string.format(
-						"%s (Lv.%d)",
-						Localization.Get(lang, "THEME_" .. themeId),
-						tdef.RequiredLevel
-					),
-					UDim2.new(1, -4, 0, 38),
-					Color3.fromRGB(70, 74, 108),
-					function()
-						c2s.SetCustomization:FireServer(
-							currentState.Customization.ColorPreset,
-							themeId
-						)
-					end
-				)
-			end
-		elseif selectedTab == "Shop" then
-			local note = Instance.new("TextLabel")
-			note.Size = UDim2.new(1, -8, 0, 60)
-			note.BackgroundTransparency = 1
-			note.TextColor3 = Color3.fromRGB(220, 224, 240)
-			note.Font = Enum.Font.Gotham
-			note.TextSize = 13
-			note.TextWrapped = true
-			note.Text = Localization.Get(lang, "SHOP_NOTE")
-			note.Parent = scroll
-
-			for name, pass in
-				MonetizationConfig.GamePasses :: { [string]: { read Id: number, read FallbackRobux: number } }
-			do
-				makeButton(
-					scroll,
-					"Shop_" .. name,
-					string.format("%s  (%d R$ stub)", name, pass.FallbackRobux),
-					UDim2.new(1, -4, 0, 42),
-					Color3.fromRGB(64, 68, 92),
-					function()
-						showToast(Localization.Get(lang, "SHOP_NOTE"), Color3.fromRGB(92, 98, 130))
-					end
-				)
-			end
-		end
-	end
+	offlineClaimBtn.TextColor3 = Color3.fromHex("#0E101A")
+	offlineClaimBtn.Position = UDim2.fromOffset(12, 76)
 
 	local function renderState(state: any)
 		currentState = state
@@ -824,7 +522,6 @@ function UIController.Init()
 		goalLabel.Text = OnboardingController.GetGoalText(state, lang)
 		settingsBtn.Text = Localization.Get(lang, "BTN_SETTINGS")
 		phoneBtn.Text = "📱 " .. Localization.Get(lang, "BTN_PHONE")
-		closePhoneBtn.Text = Localization.Get(lang, "BTN_CLOSE")
 		langToggleBtn.Text = "Lang: " .. lang
 		musicStepBtn.Text =
 			string.format("Music: %d%%", math.floor(state.Settings.MusicVolume * 100 + 0.5))
@@ -853,9 +550,7 @@ function UIController.Init()
 		end
 
 		OnboardingController.UpdateWorldHighlight(state)
-		if phoneFrame.Visible then
-			rebuildContent()
-		end
+		tablet.UpdateState(state, lang)
 	end
 
 	-- Тик таймера кнопки Концерт
