@@ -186,21 +186,21 @@ local function startAmbientVisitors()
 	if not myPlot or not myPlot.PrimaryPart then
 		return
 	end
-	local origin = myPlot.PrimaryPart.Position
+	local origin = myPlot.PrimaryPart.CFrame
 	local rng = Random.new(42)
 
-	-- 4 спокойных посетителя по бокам площади (не перекрывают вид на сцену)
+	-- 4 спокойных посетителя в локальных координатах FanZone (FloorBase центр на Y=-1 -> +1 чтобы стоять на Y=0!)
 	local spots = {
-		{ Pos = Vector3.new(-19, 1, 8), Look = Vector3.new(0, 1, -14) },
-		{ Pos = Vector3.new(17, 1, 10), Look = Vector3.new(0, 1, -14) },
-		{ Pos = Vector3.new(-14, 1, 22), Look = Vector3.new(0, 1, -14) },
-		{ Pos = Vector3.new(14, 1, 21), Look = Vector3.new(-2, 1, -14) },
+		{ Pos = Vector3.new(-14, 1, 4), Look = Vector3.new(0, 1, -16) },
+		{ Pos = Vector3.new(14, 1, 5), Look = Vector3.new(0, 1, -16) },
+		{ Pos = Vector3.new(-12, 1, 14), Look = Vector3.new(0, 1, -16) },
+		{ Pos = Vector3.new(12, 1, 13), Look = Vector3.new(0, 1, -16) },
 	}
 	for i, s in spots do
 		local entry = buildVisitorModel(
 			"AmbientVisitor_" .. i,
-			origin + s.Pos,
-			origin + s.Look,
+			(origin * CFrame.new(s.Pos)).Position,
+			(origin * CFrame.new(s.Look)).Position,
 			rng,
 			false,
 			Workspace.CurrentCamera
@@ -225,18 +225,18 @@ local function spawnLocalCrowd(promoLevel: number)
 	end
 
 	local count = math.clamp(8 + promoLevel * 3, 8, 22)
-	local origin = myPlot.PrimaryPart.Position
-	local stageTarget = origin + Vector3.new(0, 1, -16)
+	local origin = myPlot.PrimaryPart.CFrame
+	local stageTarget = (origin * CFrame.new(0, 1, -16.5)).Position
 	local rng = Random.new()
 
 	for i = 1, count do
 		local row = math.floor((i - 1) / 6)
 		local col = (i - 1) % 6
-		local fx = (col - 2.5) * 4.2 + rng:NextNumber(-0.9, 0.9)
-		local fz = -5 + row * 4.2 + rng:NextNumber(-0.8, 0.8)
+		local fx = (col - 2.5) * 4.2 + rng:NextNumber(-0.8, 0.8)
+		local fz = -2 + row * 4.0 + rng:NextNumber(-0.6, 0.6)
 		local entry = buildVisitorModel(
 			"LocalFan_" .. i,
-			origin + Vector3.new(fx, 1, fz),
+			(origin * CFrame.new(fx, 1, fz)).Position,
 			stageTarget,
 			rng,
 			true,
