@@ -32,6 +32,8 @@ local isActive = false
 local activeConcertId = 0
 local currentCueId = 0
 local endsAt = 0
+local activeTriggerFn: (() -> ())? = nil
+local activeSetMobileFn: ((isMobile: boolean) -> ())? = nil
 
 local SKIN_TONES = {
 	Color3.fromRGB(245, 208, 178),
@@ -281,6 +283,20 @@ function ConcertController.GetEndsAt(): number
 	return endsAt
 end
 
+function ConcertController.TriggerCurrentCue(): boolean
+	if activeTriggerFn and isActive and activeConcertId > 0 and currentCueId > 0 then
+		activeTriggerFn()
+		return true
+	end
+	return false
+end
+
+function ConcertController.SetMobileLayout(isMobile: boolean)
+	if activeSetMobileFn then
+		activeSetMobileFn(isMobile)
+	end
+end
+
 function ConcertController.Init(
 	screenGui: ScreenGui,
 	remotesFolder: Folder,
@@ -290,42 +306,172 @@ function ConcertController.Init(
 )
 	local concertEvent = remotesFolder:WaitForChild(Remotes.S2C.ConcertEvent) :: RemoteEvent
 	local tapCueRemote = remotesFolder:WaitForChild(Remotes.C2S.TapConcertCue) :: RemoteEvent
+	local TweenService = game:GetService("TweenService")
 
 	task.delay(1.5, function()
 		startAmbientVisitors()
 	end)
 
-	-- Крупная кнопка FX-сигнала под большой палец справа/снизу
+	-- Bottom-center glossy Concert FX Cue (PC wide pill / Mobile circular badge)
+	local cueContainer = Instance.new("Frame")
+	cueContainer.Name = "ConcertCueContainer"
+	cueContainer.Size = UDim2.fromOffset(230, 108)
+	cueContainer.AnchorPoint = Vector2.new(0.5, 1)
+	cueContainer.Position = UDim2.new(0.5, 0, 1, -18)
+	cueContainer.BackgroundTransparency = 1
+	cueContainer.Visible = false
+	cueContainer.ZIndex = 12
+	cueContainer.Parent = screenGui
+
+	local cueHeaderPill = Instance.new("TextLabel")
+	cueHeaderPill.Name = "CueBonusPill"
+	cueHeaderPill.Size = UDim2.fromOffset(172, 22)
+	cueHeaderPill.AnchorPoint = Vector2.new(0.5, 0)
+	cueHeaderPill.Position = UDim2.fromScale(0.5, 0)
+	cueHeaderPill.BackgroundColor3 = Color3.fromHex("#253041")
+	cueHeaderPill.TextColor3 = Color3.fromHex("#F5F8FF")
+	cueHeaderPill.Font = Enum.Font.GothamBold
+	cueHeaderPill.TextSize = 11
+	cueHeaderPill.Text = "ШОУ FX • +25% БОНУС"
+	local hdrCorner = Instance.new("UICorner")
+	hdrCorner.CornerRadius = UDim.new(1, 0)
+	hdrCorner.Parent = cueHeaderPill
+	cueHeaderPill.Parent = cueContainer
+
+	local cueRing = Instance.new("Frame")
+	cueRing.Name = "CueRing"
+	cueRing.Size = UDim2.fromOffset(96, 96)
+	cueRing.AnchorPoint = Vector2.new(0.5, 1)
+	cueRing.Position = UDim2.fromScale(0.5, 1)
+	cueRing.BackgroundColor3 = Color3.fromHex("#1A2332")
+	cueRing.Visible = false
+	local ringCorner = Instance.new("UICorner")
+	ringCorner.CornerRadius = UDim.new(1, 0)
+	ringCorner.Parent = cueRing
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.Thickness = 5
+	ringStroke.Color = Color3.fromHex("#FACC15")
+	ringStroke.Parent = cueRing
+	cueRing.Parent = cueContainer
+
 	local cueBtn = Instance.new("TextButton")
 	cueBtn.Name = "ConcertCueButton"
-	cueBtn.Size = UDim2.fromOffset(156, 76)
-	cueBtn.AnchorPoint = Vector2.new(1, 1)
-	cueBtn.Position = UDim2.new(1, -18, 1, -162)
-	cueBtn.BackgroundColor3 = Color3.fromRGB(255, 168, 38)
-	cueBtn.TextColor3 = Color3.fromRGB(20, 20, 28)
-	cueBtn.Font = Enum.Font.GothamBlack
-	cueBtn.TextSize = 20
-	cueBtn.Visible = false
+	cueBtn.Size = UDim2.fromOffset(216, 72)
+	cueBtn.AnchorPoint = Vector2.new(0.5, 1)
+	cueBtn.Position = UDim2.new(0.5, 0, 1, -2)
+	cueBtn.BackgroundColor3 = Color3.fromHex("#C2410C")
+	cueBtn.AutoButtonColor = false
 	cueBtn.Text = ""
 	local cueCorner = Instance.new("UICorner")
-	cueCorner.CornerRadius = UDim.new(0, 16)
+	cueCorner.CornerRadius = UDim.new(0, 18)
 	cueCorner.Parent = cueBtn
 	local cueStroke = Instance.new("UIStroke")
-	cueStroke.Thickness = 3
-	cueStroke.Color = Color3.new(1, 1, 1)
+	cueStroke.Thickness = 2.5
+	cueStroke.Color = Color3.fromHex("#131926")
 	cueStroke.Parent = cueBtn
-	cueBtn.Parent = screenGui
+	cueBtn.Parent = cueContainer
 
-	cueBtn.Activated:Connect(function()
+	local cueFace = Instance.new("Frame")
+	cueFace.Size = UDim2.new(1, 0, 1, -6)
+	cueFace.BackgroundColor3 = Color3.fromHex("#FF7A1A")
+	cueFace.BorderSizePixel = 0
+	local faceCorner = Instance.new("UICorner")
+	faceCorner.CornerRadius = UDim.new(0, 16)
+	faceCorner.Parent = cueFace
+	cueFace.Parent = cueBtn
+
+	local cueLabel = Instance.new("TextLabel")
+	cueLabel.Size = UDim2.new(1, -12, 0, 32)
+	cueLabel.Position = UDim2.fromOffset(6, 8)
+	cueLabel.BackgroundTransparency = 1
+	cueLabel.TextColor3 = Color3.new(1, 1, 1)
+	cueLabel.Font = Enum.Font.GothamBlack
+	cueLabel.TextSize = 20
+	cueLabel.Text = "🔥 ОГОНЬ!"
+	cueLabel.Parent = cueFace
+
+	local timerBg = Instance.new("Frame")
+	timerBg.Size = UDim2.new(1, -34, 0, 6)
+	timerBg.AnchorPoint = Vector2.new(0.5, 1)
+	timerBg.Position = UDim2.new(0.5, 0, 1, -18)
+	timerBg.BackgroundColor3 = Color3.fromHex("#9A3412")
+	local tbc = Instance.new("UICorner")
+	tbc.CornerRadius = UDim.new(1, 0)
+	tbc.Parent = timerBg
+	timerBg.Parent = cueFace
+
+	local timerFill = Instance.new("Frame")
+	timerFill.Size = UDim2.fromScale(1, 1)
+	timerFill.BackgroundColor3 = Color3.fromHex("#FDE047")
+	local tfc = Instance.new("UICorner")
+	tfc.CornerRadius = UDim.new(1, 0)
+	tfc.Parent = timerFill
+	timerFill.Parent = timerBg
+
+	local keyHint = Instance.new("TextLabel")
+	keyHint.Size = UDim2.new(1, 0, 0, 16)
+	keyHint.AnchorPoint = Vector2.new(0.5, 1)
+	keyHint.Position = UDim2.new(0.5, 0, 1, -2)
+	keyHint.BackgroundTransparency = 1
+	keyHint.TextColor3 = Color3.fromHex("#FFF3D6")
+	keyHint.Font = Enum.Font.GothamBold
+	keyHint.TextSize = 10
+	keyHint.Text = "[ПРОБЕЛ]"
+	keyHint.Parent = cueFace
+
+	local activeTimerTween: Tween? = nil
+	local mobileMode = false
+
+	local function applyCueLayout(isMobile: boolean)
+		mobileMode = isMobile
+		if isMobile then
+			cueContainer.Size = UDim2.fromOffset(104, 104)
+			cueContainer.Position = UDim2.new(0.5, 0, 1, -18)
+			cueHeaderPill.Visible = false
+			cueRing.Visible = true
+			cueBtn.Size = UDim2.fromOffset(80, 80)
+			cueBtn.Position = UDim2.new(0.5, 0, 1, -8)
+			cueCorner.CornerRadius = UDim.new(1, 0)
+			faceCorner.CornerRadius = UDim.new(1, 0)
+			cueLabel.Size = UDim2.new(1, -6, 1, -6)
+			cueLabel.Position = UDim2.fromOffset(3, 3)
+			cueLabel.TextSize = 13
+			timerBg.Visible = false
+			keyHint.Visible = false
+		else
+			cueContainer.Size = UDim2.fromOffset(230, 108)
+			cueContainer.Position = UDim2.new(0.5, 0, 1, -18)
+			cueHeaderPill.Visible = true
+			cueRing.Visible = false
+			cueBtn.Size = UDim2.fromOffset(216, 72)
+			cueBtn.Position = UDim2.new(0.5, 0, 1, -2)
+			cueCorner.CornerRadius = UDim.new(0, 18)
+			faceCorner.CornerRadius = UDim.new(0, 16)
+			cueLabel.Size = UDim2.new(1, -12, 0, 32)
+			cueLabel.Position = UDim2.fromOffset(6, 8)
+			cueLabel.TextSize = 20
+			timerBg.Visible = true
+			keyHint.Visible = true
+		end
+	end
+	activeSetMobileFn = applyCueLayout
+
+	local function fireCue()
 		if not isActive or activeConcertId <= 0 or currentCueId <= 0 then
 			return
 		end
 		local cid = activeConcertId
 		local qid = currentCueId
 		currentCueId = 0
-		cueBtn.Visible = false
+		if activeTimerTween then
+			activeTimerTween:Cancel()
+			activeTimerTween = nil
+		end
+		cueContainer.Visible = false
 		tapCueRemote:FireServer(cid, qid)
-	end)
+	end
+	activeTriggerFn = fireCue
+	cueBtn.Activated:Connect(fireCue)
 
 	concertEvent.OnClientEvent:Connect(function(eventType: unknown, payload: any)
 		if type(eventType) ~= "string" or type(payload) ~= "table" then
@@ -337,32 +483,62 @@ function ConcertController.Init(
 			isActive = true
 			activeConcertId = payload.ConcertId or 0
 			currentCueId = 0
-			endsAt = payload.EndsAt or (os.time() + 20)
+			endsAt = payload.EndsAt or (os.time() + 30)
 			AudioController.SetConcertActive(true, payload.CelebId)
 			spawnLocalCrowd(getPromoLevel())
-			onToast(Localization.Get(lang, "BTN_CONCERT") .. "!", Color3.fromRGB(72, 198, 118))
+			onToast(Localization.Get(lang, "BTN_CONCERT") .. "!", Color3.fromHex("#16A34A"))
 		elseif eventType == "SpawnCue" then
 			if payload.ConcertId ~= activeConcertId then
 				return
 			end
 			currentCueId = payload.CueId or 0
 			local kind = payload.Kind or "LIGHTS"
-			local cueKey = "CUE_" .. kind
-			cueBtn.Text = Localization.Get(lang, cueKey)
+			local cueText = Localization.Get(lang, "CUE_" .. kind)
+			local icon = "⚡"
+			local faceCol = Color3.fromHex("#F59E0B")
+			local lipCol = Color3.fromHex("#B45309")
 			if kind == "FIRE" then
-				cueBtn.BackgroundColor3 = Color3.fromRGB(255, 102, 56)
+				icon = "🔥"
+				faceCol = Color3.fromHex("#FF7A1A")
+				lipCol = Color3.fromHex("#C2410C")
 			elseif kind == "SMOKE" then
-				cueBtn.BackgroundColor3 = Color3.fromRGB(130, 212, 255)
+				icon = "💨"
+				faceCol = Color3.fromHex("#38BDF8")
+				lipCol = Color3.fromHex("#0369A1")
 			elseif kind == "ENCORE" then
-				cueBtn.BackgroundColor3 = Color3.fromRGB(255, 112, 214)
-			else
-				cueBtn.BackgroundColor3 = Color3.fromRGB(255, 214, 64)
+				icon = "⭐"
+				faceCol = Color3.fromHex("#EC4899")
+				lipCol = Color3.fromHex("#9D174D")
 			end
-			cueBtn.Visible = true
+			cueLabel.Text = if mobileMode
+				then (icon .. "\n" .. cueText)
+				else (icon .. " " .. cueText)
+			cueFace.BackgroundColor3 = faceCol
+			cueBtn.BackgroundColor3 = lipCol
+			ringStroke.Color = faceCol
+			cueHeaderPill.Text = if lang == "RU"
+				then "ШОУ FX • +25% БОНУС"
+				else "SHOW FX • +25% BONUS"
+			keyHint.Text = if lang == "RU" then "[ПРОБЕЛ]" else "[SPACE]"
+
+			local win = payload.WindowSec or 2.5
+			if activeTimerTween then
+				activeTimerTween:Cancel()
+			end
+			timerFill.Size = UDim2.fromScale(1, 1)
+			local tw = TweenService:Create(
+				timerFill,
+				TweenInfo.new(win, Enum.EasingStyle.Linear),
+				{ Size = UDim2.fromScale(0, 1) }
+			)
+			activeTimerTween = tw
+			tw:Play()
+
+			cueContainer.Visible = true
 			local myCue = currentCueId
-			task.delay(payload.WindowSec or 2.5, function()
+			task.delay(win, function()
 				if currentCueId == myCue then
-					cueBtn.Visible = false
+					cueContainer.Visible = false
 					currentCueId = 0
 				end
 			end)
@@ -371,7 +547,7 @@ function ConcertController.Init(
 				AudioController.PlaySfx("CueHit")
 				onToast(
 					string.format("FX %d!", payload.SuccessfulTaps or 0),
-					Color3.fromRGB(255, 196, 48)
+					Color3.fromHex("#F5A623")
 				)
 			end
 		elseif eventType == "Ended" then
@@ -379,7 +555,11 @@ function ConcertController.Init(
 			activeConcertId = 0
 			currentCueId = 0
 			endsAt = 0
-			cueBtn.Visible = false
+			if activeTimerTween then
+				activeTimerTween:Cancel()
+				activeTimerTween = nil
+			end
+			cueContainer.Visible = false
 			AudioController.SetConcertActive(false, nil)
 			AudioController.PlaySfx("CrowdCheer")
 			clearCrowd()
@@ -387,13 +567,13 @@ function ConcertController.Init(
 			local xp = payload.XpGain or 0
 			onToast(
 				string.format(
-					"+$%s | +%d XP (%d/%d)",
+					"+$%s  •  +%d XP (%d/%d)",
 					payout,
 					xp,
 					payload.SuccessfulTaps or 0,
 					payload.TotalCues or 0
 				),
-				Color3.fromRGB(64, 204, 128)
+				Color3.fromHex("#16A34A")
 			)
 		end
 	end)

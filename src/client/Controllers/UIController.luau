@@ -1,13 +1,30 @@
 --!strict
 
+-- Responsive PC + Mobile HUD matching the user's CelebaTycoon dual-layout mockup
+-- and roblox-ui / game-ui-ux best practices:
+--   • CoreUISafeInsets + AbsoluteSize / PreferredInput breakpoint (no hardcoded device names)
+--   • Top-center Dynamic Island "Now Playing" pill with quick Mute + Settings
+--   • Top-right Goal card (collapsible, amber left stripe) + stacked notification toasts
+--   • PC: bottom-left keybind hints [F]/[C]/[M] + white Cash & Level cards,
+--         bottom-right glossy blue CONCERT button + peeking CelebaOS tablet
+--   • Mobile: compact top-left Cash+Level card (clears bottom-left Thumbstick!),
+--             mid-right CONCERT button (clears bottom-right Jump!),
+--             bottom-right peeking tablet tab next to Jump
+--   • Keyboard bindings: F (tablet), C (concert), M (mute), Space (FX cue)
+
+local GuiService = game:GetService("GuiService")
 local LocalizationService = game:GetService("LocalizationService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebConfig"))
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
 local Localization = require(Shared:WaitForChild("Config"):WaitForChild("Localization"))
+local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local EconomyMath = require(Shared:WaitForChild("Math"):WaitForChild("EconomyMath"))
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes"))
 
@@ -18,10 +35,64 @@ local TabletUI = require(script.Parent.TabletUI)
 
 local UIController = {}
 
+local PALETTE = {
+	Outline = Color3.fromHex("#131926"),
+	Dark = Color3.fromHex("#131A26"),
+	DarkCard = Color3.fromHex("#1B2433"),
+	White = Color3.fromHex("#FFFFFF"),
+	Soft = Color3.fromHex("#EEF2F8"),
+	TextDark = Color3.fromHex("#1A2233"),
+	TextMuted = Color3.fromHex("#62708A"),
+	TextLight = Color3.fromHex("#F5F8FF"),
+	Green = Color3.fromHex("#16A34A"),
+	GreenSoft = Color3.fromHex("#DCFCE7"),
+	Blue = Color3.fromHex("#2568E8"),
+	BlueLip = Color3.fromHex("#1643A3"),
+	Gold = Color3.fromHex("#F5A623"),
+	AmberSoft = Color3.fromHex("#FEF3C7"),
+	Alert = Color3.fromHex("#EF3B3B"),
+	Slate = Color3.fromHex("#3D4B63"),
+}
+
 local function corner(parent: GuiObject, radius: number)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, radius)
 	c.Parent = parent
+end
+
+local function stroke(parent: GuiObject, color: Color3, thickness: number, transparency: number?)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function attachSpring(btn: GuiButton)
+	local sc = Instance.new("UIScale")
+	sc.Scale = 1
+	sc.Parent = btn
+	btn.MouseButton1Down:Connect(function()
+		if GuiService.ReducedMotionEnabled then
+			return
+		end
+		TweenService:Create(
+			sc,
+			TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = 0.94 }
+		):Play()
+	end)
+	local function back()
+		TweenService:Create(
+			sc,
+			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		):Play()
+	end
+	btn.MouseButton1Up:Connect(back)
+	btn.MouseLeave:Connect(back)
 end
 
 local function makeButton(
@@ -40,14 +111,60 @@ local function makeButton(
 	btn.Font = Enum.Font.GothamBold
 	btn.TextSize = 14
 	btn.TextWrapped = true
+	btn.AutoButtonColor = false
 	btn.Text = text
 	corner(btn, 10)
+	attachSpring(btn)
 	btn.Activated:Connect(function()
 		AudioController.PlaySfx("UiClick")
 		onClick()
 	end)
 	btn.Parent = parent
 	return btn
+end
+
+local function countClaimableLevels(state: any): number
+	local n = 0
+	for _, lvlDef in LevelConfig.List do
+		if
+			state.ManagerLevel >= lvlDef.Level and not state.ClaimedLevels[tostring(lvlDef.Level)]
+		then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function countGoalConditions(state: any): (number, number, string, number?)
+	if state.OnboardingStep < 4 then
+		local done = 0
+		if state.OnboardingStep == 0 then
+			for _, tid in EconomyConfig.TrashIds do
+				if state.TrashCleared[tid] == true then
+					done += 1
+				end
+			end
+			return done, #EconomyConfig.TrashIds, OnboardingController.GetGoalText(state, "RU"), nil
+		end
+		return state.OnboardingStep, 4, OnboardingController.GetGoalText(state, "RU"), nil
+	end
+	for _, celeb in CelebConfig.List do
+		if not state.OwnedCelebs[celeb.Id] then
+			local total = 1
+			local met = if state.ManagerLevel >= celeb.Requirements.ManagerLevel then 1 else 0
+			for _, uid in UpgradeConfig.Order do
+				local req = (celeb.Requirements :: any)[uid]
+				if req then
+					total += 1
+					if state.Upgrades[uid] >= req then
+						met += 1
+					end
+				end
+			end
+			return met, total, celeb.NameKey, celeb.ContractPrice
+		end
+	end
+	return 5, 5, "GOAL_ALL_DONE", nil
 end
 
 function UIController.Init()
@@ -78,121 +195,73 @@ function UIController.Init()
 	local currentState: any = nil
 	local selectedProgram: EconomyConfig.ConcertProgramId = "Cash"
 	local muted = false
-	local toastNonce = 0
+	local goalCollapsed = false
+	local tablet: TabletUI.TabletHandle
+	local settingsPanel: Frame
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "CelebaTycoonHUD"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = false
+	screenGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- ===== Top-left: Stats & Level =====
-	local statsFrame = Instance.new("Frame")
-	statsFrame.Name = "StatsBar"
-	statsFrame.Size = UDim2.new(0.28, 0, 0, 68)
-	statsFrame.Position = UDim2.fromOffset(10, 10)
-	statsFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 34)
-	statsFrame.BackgroundTransparency = 0.14
-	statsFrame.Parent = screenGui
-	corner(statsFrame, 12)
+	-- ===== Top-Center: Dynamic Island "Now Playing" Pill =====
+	local nowPill = Instance.new("Frame")
+	nowPill.Name = "NowPlayingPill"
+	nowPill.Size = UDim2.fromOffset(252, 46)
+	nowPill.AnchorPoint = Vector2.new(0.5, 0)
+	nowPill.Position = UDim2.new(0.5, 0, 0, 8)
+	nowPill.BackgroundColor3 = PALETTE.Dark
+	nowPill.Parent = screenGui
+	corner(nowPill, 23)
+	stroke(nowPill, Color3.fromHex("#2A3447"), 1.5)
 
-	local cashLabel = Instance.new("TextLabel")
-	cashLabel.Size = UDim2.new(1, -16, 0, 26)
-	cashLabel.Position = UDim2.fromOffset(10, 6)
-	cashLabel.BackgroundTransparency = 1
-	cashLabel.TextColor3 = Color3.fromRGB(118, 255, 162)
-	cashLabel.TextXAlignment = Enum.TextXAlignment.Left
-	cashLabel.Font = Enum.Font.GothamBlack
-	cashLabel.TextSize = 18
-	cashLabel.Text = "$0  (+0/s)"
-	cashLabel.Parent = statsFrame
+	local eqWrap = Instance.new("Frame")
+	eqWrap.Size = UDim2.fromOffset(22, 20)
+	eqWrap.Position = UDim2.fromOffset(14, 13)
+	eqWrap.BackgroundTransparency = 1
+	eqWrap.Parent = nowPill
 
-	local levelLabel = Instance.new("TextLabel")
-	levelLabel.Size = UDim2.new(1, -16, 0, 18)
-	levelLabel.Position = UDim2.fromOffset(10, 32)
-	levelLabel.BackgroundTransparency = 1
-	levelLabel.TextColor3 = Color3.fromRGB(235, 238, 255)
-	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
-	levelLabel.Font = Enum.Font.GothamBold
-	levelLabel.TextSize = 12
-	levelLabel.Text = "Lv.1"
-	levelLabel.Parent = statsFrame
-
-	local xpBg = Instance.new("Frame")
-	xpBg.Size = UDim2.new(1, -20, 0, 7)
-	xpBg.Position = UDim2.fromOffset(10, 54)
-	xpBg.BackgroundColor3 = Color3.fromRGB(48, 52, 74)
-	xpBg.Parent = statsFrame
-	corner(xpBg, 4)
-
-	local xpFill = Instance.new("Frame")
-	xpFill.Size = UDim2.fromScale(0, 1)
-	xpFill.BackgroundColor3 = Color3.fromRGB(122, 102, 255)
-	xpFill.Parent = xpBg
-	corner(xpFill, 4)
-
-	-- ===== Top-center: Goal =====
-	local goalLabel = Instance.new("TextLabel")
-	goalLabel.Name = "GoalBanner"
-	goalLabel.Size = UDim2.new(0.30, 0, 0, 38)
-	goalLabel.AnchorPoint = Vector2.new(0.5, 0)
-	goalLabel.Position = UDim2.new(0.5, 0, 0, 10)
-	goalLabel.BackgroundColor3 = Color3.fromRGB(26, 28, 44)
-	goalLabel.BackgroundTransparency = 0.16
-	goalLabel.TextColor3 = Color3.fromRGB(255, 224, 96)
-	goalLabel.Font = Enum.Font.GothamBold
-	goalLabel.TextSize = 13
-	goalLabel.TextWrapped = true
-	goalLabel.Text = "..."
-	goalLabel.Parent = screenGui
-	corner(goalLabel, 10)
-
-	-- ===== Toast =====
-	local toastLabel = Instance.new("TextLabel")
-	toastLabel.Name = "Toast"
-	toastLabel.Size = UDim2.new(0.34, 0, 0, 34)
-	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
-	toastLabel.Position = UDim2.new(0.5, 0, 0, 54)
-	toastLabel.BackgroundColor3 = Color3.fromRGB(48, 125, 240)
-	toastLabel.BackgroundTransparency = 1
-	toastLabel.TextColor3 = Color3.new(1, 1, 1)
-	toastLabel.TextTransparency = 1
-	toastLabel.Font = Enum.Font.GothamBold
-	toastLabel.TextSize = 14
-	toastLabel.Text = ""
-	toastLabel.Parent = screenGui
-	corner(toastLabel, 10)
-
-	local function showToast(text: string, color: Color3)
-		toastNonce += 1
-		local myNonce = toastNonce
-		toastLabel.Text = text
-		toastLabel.BackgroundColor3 = color
-		toastLabel.BackgroundTransparency = 0.08
-		toastLabel.TextTransparency = 0
-		task.delay(2.4, function()
-			if toastNonce == myNonce then
-				toastLabel.BackgroundTransparency = 1
-				toastLabel.TextTransparency = 1
-			end
-		end)
+	local eqBars: { Frame } = {}
+	for i = 1, 3 do
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.fromOffset(4, 8 + i * 3)
+		bar.AnchorPoint = Vector2.new(0, 1)
+		bar.Position = UDim2.new(0, (i - 1) * 7, 1, 0)
+		bar.BackgroundColor3 = PALETTE.Green
+		bar.BorderSizePixel = 0
+		corner(bar, 2)
+		bar.Parent = eqWrap
+		table.insert(eqBars, bar)
 	end
 
-	-- ===== Top-right: Mute & Settings =====
-	local settingsPanel: Frame
-	local topRight = Instance.new("Frame")
-	topRight.Size = UDim2.fromOffset(146, 44)
-	topRight.AnchorPoint = Vector2.new(1, 0)
-	topRight.Position = UDim2.new(1, -10, 0, 10)
-	topRight.BackgroundTransparency = 1
-	topRight.Parent = screenGui
+	local nowLabel = Instance.new("TextLabel")
+	nowLabel.Size = UDim2.new(1, -118, 1, 0)
+	nowLabel.Position = UDim2.fromOffset(42, 0)
+	nowLabel.BackgroundTransparency = 1
+	nowLabel.Font = Enum.Font.GothamBold
+	nowLabel.TextSize = 13
+	nowLabel.TextColor3 = PALETTE.TextLight
+	nowLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nowLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	nowLabel.Text = "Тишина"
+	nowLabel.Parent = nowPill
+
+	local pillDiv = Instance.new("Frame")
+	pillDiv.Size = UDim2.fromOffset(1, 22)
+	pillDiv.AnchorPoint = Vector2.new(1, 0.5)
+	pillDiv.Position = UDim2.new(1, -72, 0.5, 0)
+	pillDiv.BackgroundColor3 = Color3.fromHex("#334155")
+	pillDiv.BorderSizePixel = 0
+	pillDiv.Parent = nowPill
 
 	local muteBtn = makeButton(
-		topRight,
+		nowPill,
 		"MuteBtn",
 		"🔊",
-		UDim2.fromOffset(48, 44),
-		Color3.fromRGB(38, 42, 62),
+		UDim2.fromOffset(30, 30),
+		Color3.fromHex("#232F42"),
 		function()
 			muted = not muted
 			if currentState then
@@ -204,26 +273,379 @@ function UIController.Init()
 			end
 		end
 	)
-	muteBtn.Position = UDim2.fromOffset(0, 0)
+	muteBtn.TextSize = 14
+	muteBtn.AnchorPoint = Vector2.new(1, 0.5)
+	muteBtn.Position = UDim2.new(1, -38, 0.5, 0)
+	corner(muteBtn, 8)
 
 	local settingsBtn = makeButton(
-		topRight,
+		nowPill,
 		"SettingsBtn",
-		Localization.Get(lang, "BTN_SETTINGS"),
-		UDim2.fromOffset(90, 44),
-		Color3.fromRGB(52, 58, 86),
+		"⚙",
+		UDim2.fromOffset(30, 30),
+		Color3.fromHex("#232F42"),
 		function()
 			settingsPanel.Visible = not settingsPanel.Visible
 		end
 	)
-	settingsBtn.Position = UDim2.fromOffset(56, 0)
+	settingsBtn.TextSize = 14
+	settingsBtn.AnchorPoint = Vector2.new(1, 0.5)
+	settingsBtn.Position = UDim2.new(1, -6, 0.5, 0)
+	corner(settingsBtn, 8)
 
-	-- ===== Bottom-left: Quick onboarding trash/collect actions (shown when needed) =====
+	-- ===== Top-Right / Mid-Right: Goal Card + Event Toasts =====
+	local rightStack = Instance.new("Frame")
+	rightStack.Name = "RightGoalStack"
+	rightStack.Size = UDim2.fromOffset(252, 230)
+	rightStack.AnchorPoint = Vector2.new(1, 0)
+	rightStack.Position = UDim2.new(1, -14, 0, 14)
+	rightStack.BackgroundTransparency = 1
+	rightStack.Parent = screenGui
+
+	local rightStackLay = Instance.new("UIListLayout")
+	rightStackLay.Padding = UDim.new(0, 8)
+	rightStackLay.SortOrder = Enum.SortOrder.LayoutOrder
+	rightStackLay.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	rightStackLay.Parent = rightStack
+
+	local goalCard = Instance.new("Frame")
+	goalCard.Name = "GoalBanner"
+	goalCard.LayoutOrder = 1
+	goalCard.Size = UDim2.new(1, 0, 0, 78)
+	goalCard.BackgroundColor3 = PALETTE.White
+	goalCard.ClipsDescendants = true
+	goalCard.Parent = rightStack
+	corner(goalCard, 16)
+	stroke(goalCard, PALETTE.Outline, 2.2)
+
+	local goalStripe = Instance.new("Frame")
+	goalStripe.Size = UDim2.new(0, 5, 1, -16)
+	goalStripe.Position = UDim2.fromOffset(7, 8)
+	goalStripe.BackgroundColor3 = PALETTE.Gold
+	goalStripe.BorderSizePixel = 0
+	corner(goalStripe, 3)
+	goalStripe.Parent = goalCard
+
+	local goalSmall = Instance.new("TextLabel")
+	goalSmall.Size = UDim2.new(1, -54, 0, 16)
+	goalSmall.Position = UDim2.fromOffset(20, 8)
+	goalSmall.BackgroundTransparency = 1
+	goalSmall.Font = Enum.Font.GothamBold
+	goalSmall.TextSize = 10
+	goalSmall.TextColor3 = PALETTE.TextMuted
+	goalSmall.TextXAlignment = Enum.TextXAlignment.Left
+	goalSmall.Text = "ТЕКУЩЕЕ ЗАДАНИЕ"
+	goalSmall.Parent = goalCard
+
+	local collapseBtn = makeButton(
+		goalCard,
+		"GoalToggle",
+		"v",
+		UDim2.fromOffset(26, 22),
+		PALETTE.Soft,
+		function()
+			goalCollapsed = not goalCollapsed
+			goalCard.Size = UDim2.new(1, 0, 0, if goalCollapsed then 32 else 78)
+		end
+	)
+	collapseBtn.TextColor3 = PALETTE.TextDark
+	collapseBtn.TextSize = 12
+	collapseBtn.AnchorPoint = Vector2.new(1, 0)
+	collapseBtn.Position = UDim2.new(1, -8, 0, 6)
+
+	local goalTitle = Instance.new("TextLabel")
+	goalTitle.Size = UDim2.new(1, -28, 0, 22)
+	goalTitle.Position = UDim2.fromOffset(20, 24)
+	goalTitle.BackgroundTransparency = 1
+	goalTitle.Font = Enum.Font.GothamBlack
+	goalTitle.TextSize = 14
+	goalTitle.TextColor3 = PALETTE.TextDark
+	goalTitle.TextXAlignment = Enum.TextXAlignment.Left
+	goalTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	goalTitle.Text = "..."
+	goalTitle.Parent = goalCard
+
+	local goalCondChip = Instance.new("TextLabel")
+	goalCondChip.Size = UDim2.fromOffset(106, 20)
+	goalCondChip.Position = UDim2.fromOffset(20, 50)
+	goalCondChip.BackgroundColor3 = PALETTE.GreenSoft
+	goalCondChip.Font = Enum.Font.GothamBold
+	goalCondChip.TextSize = 11
+	goalCondChip.TextColor3 = PALETTE.Green
+	goalCondChip.Text = "0 / 3"
+	corner(goalCondChip, 10)
+	goalCondChip.Parent = goalCard
+
+	local goalPriceChip = Instance.new("TextLabel")
+	goalPriceChip.Size = UDim2.fromOffset(74, 20)
+	goalPriceChip.Position = UDim2.fromOffset(132, 50)
+	goalPriceChip.BackgroundColor3 = PALETTE.AmberSoft
+	goalPriceChip.Font = Enum.Font.GothamBold
+	goalPriceChip.TextSize = 11
+	goalPriceChip.TextColor3 = Color3.fromHex("#B45309")
+	goalPriceChip.Text = "$1,800"
+	goalPriceChip.Visible = false
+	corner(goalPriceChip, 10)
+	goalPriceChip.Parent = goalCard
+
+	-- Stacked dark notification toast list (up to 2 crisp cards)
+	local toastContainer = Instance.new("Frame")
+	toastContainer.Name = "ToastStack"
+	toastContainer.LayoutOrder = 2
+	toastContainer.Size = UDim2.new(1, 0, 0, 120)
+	toastContainer.BackgroundTransparency = 1
+	toastContainer.Parent = rightStack
+
+	local toastLay = Instance.new("UIListLayout")
+	toastLay.Padding = UDim.new(0, 6)
+	toastLay.SortOrder = Enum.SortOrder.LayoutOrder
+	toastLay.Parent = toastContainer
+
+	local toastCounter = 0
+	local function showToast(text: string, color: Color3)
+		toastCounter += 1
+		local existing: { Frame } = {}
+		for _, ch in toastContainer:GetChildren() do
+			if ch:IsA("Frame") then
+				table.insert(existing, ch)
+			end
+		end
+		if #existing >= 2 then
+			table.sort(existing, function(a: Frame, b: Frame)
+				return a.LayoutOrder < b.LayoutOrder
+			end)
+			existing[1]:Destroy()
+		end
+
+		local card = Instance.new("Frame")
+		card.LayoutOrder = toastCounter
+		card.Size = UDim2.new(1, 0, 0, 44)
+		card.BackgroundColor3 = PALETTE.DarkCard
+		card.Parent = toastContainer
+		corner(card, 12)
+		stroke(card, PALETTE.Outline, 2)
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, 4, 1, -14)
+		bar.Position = UDim2.fromOffset(7, 7)
+		bar.BackgroundColor3 = color
+		bar.BorderSizePixel = 0
+		corner(bar, 2)
+		bar.Parent = card
+
+		local txt = Instance.new("TextLabel")
+		txt.Size = UDim2.new(1, -24, 1, -8)
+		txt.Position = UDim2.fromOffset(18, 4)
+		txt.BackgroundTransparency = 1
+		txt.Font = Enum.Font.GothamBold
+		txt.TextSize = 12
+		txt.TextColor3 = PALETTE.TextLight
+		txt.TextXAlignment = Enum.TextXAlignment.Left
+		txt.TextWrapped = true
+		txt.Text = text
+		txt.Parent = card
+
+		task.delay(3.0, function()
+			if card.Parent then
+				if GuiService.ReducedMotionEnabled then
+					card:Destroy()
+					return
+				end
+				local tw = TweenService:Create(
+					card,
+					TweenInfo.new(0.22, Enum.EasingStyle.Quad),
+					{ BackgroundTransparency = 1 }
+				)
+				TweenService:Create(txt, TweenInfo.new(0.2), { TextTransparency = 1 }):Play()
+				tw:Play()
+				tw.Completed:Once(function()
+					card:Destroy()
+				end)
+			end
+		end)
+	end
+
+	-- ===== Left HUD: Keybind hints (PC) + White Cash & Level Cards =====
+	local leftHud = Instance.new("Frame")
+	leftHud.Name = "StatsBar"
+	leftHud.Size = UDim2.fromOffset(238, 224)
+	leftHud.AnchorPoint = Vector2.new(0, 1)
+	leftHud.Position = UDim2.new(0, 14, 1, -14)
+	leftHud.BackgroundTransparency = 1
+	leftHud.Parent = screenGui
+
+	local leftLay = Instance.new("UIListLayout")
+	leftLay.Padding = UDim.new(0, 8)
+	leftLay.SortOrder = Enum.SortOrder.LayoutOrder
+	leftLay.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	leftLay.Parent = leftHud
+
+	-- PC Keybind hints box (hidden on mobile!)
+	local keysBox = Instance.new("Frame")
+	keysBox.Name = "KeybindHints"
+	keysBox.LayoutOrder = 1
+	keysBox.Size = UDim2.new(1, -24, 0, 86)
+	keysBox.BackgroundColor3 = PALETTE.DarkCard
+	keysBox.BackgroundTransparency = 0.14
+	keysBox.Parent = leftHud
+	corner(keysBox, 14)
+	stroke(keysBox, Color3.fromHex("#2B384F"), 1.5)
+
+	local keysHdr = Instance.new("TextLabel")
+	keysHdr.Size = UDim2.new(1, -16, 0, 14)
+	keysHdr.Position = UDim2.fromOffset(10, 6)
+	keysHdr.BackgroundTransparency = 1
+	keysHdr.Font = Enum.Font.GothamBold
+	keysHdr.TextSize = 9
+	keysHdr.TextColor3 = Color3.fromHex("#94A3B8")
+	keysHdr.TextXAlignment = Enum.TextXAlignment.Left
+	keysHdr.Text = "УПРАВЛЕНИЕ"
+	keysHdr.Parent = keysBox
+
+	local hintLabels: { TextLabel } = {}
+	for i, h in
+		{
+			{ Key = "F", Ru = "Открыть планшет", En = "Open tablet" },
+			{ Key = "C", Ru = "Запустить концерт", En = "Start concert" },
+			{ Key = "M", Ru = "Выключить звук", En = "Toggle mute" },
+		}
+	do
+		local cap = Instance.new("TextLabel")
+		cap.Size = UDim2.fromOffset(22, 18)
+		cap.Position = UDim2.fromOffset(10, 22 + (i - 1) * 20)
+		cap.BackgroundColor3 = PALETTE.White
+		cap.Font = Enum.Font.GothamBlack
+		cap.TextSize = 11
+		cap.TextColor3 = PALETTE.TextDark
+		cap.Text = h.Key
+		corner(cap, 5)
+		cap.Parent = keysBox
+
+		local desc = Instance.new("TextLabel")
+		desc.Size = UDim2.new(1, -44, 0, 18)
+		desc.Position = UDim2.fromOffset(38, 22 + (i - 1) * 20)
+		desc.BackgroundTransparency = 1
+		desc.Font = Enum.Font.GothamMedium
+		desc.TextSize = 11
+		desc.TextColor3 = PALETTE.TextLight
+		desc.TextXAlignment = Enum.TextXAlignment.Left
+		desc.Text = h.Ru
+		desc.Parent = keysBox
+		table.insert(hintLabels, desc)
+	end
+
+	-- White Cash Card
+	local cashCard = Instance.new("Frame")
+	cashCard.Name = "CashCard"
+	cashCard.LayoutOrder = 2
+	cashCard.Size = UDim2.new(1, 0, 0, 56)
+	cashCard.BackgroundColor3 = PALETTE.White
+	cashCard.Parent = leftHud
+	corner(cashCard, 18)
+	stroke(cashCard, PALETTE.Outline, 2.2)
+
+	local dollarIcon = Instance.new("TextLabel")
+	dollarIcon.Size = UDim2.fromOffset(34, 34)
+	dollarIcon.AnchorPoint = Vector2.new(0, 0.5)
+	dollarIcon.Position = UDim2.new(0, 10, 0.5, 0)
+	dollarIcon.BackgroundColor3 = PALETTE.Green
+	dollarIcon.Font = Enum.Font.GothamBlack
+	dollarIcon.TextSize = 18
+	dollarIcon.TextColor3 = Color3.new(1, 1, 1)
+	dollarIcon.Text = "$"
+	corner(dollarIcon, 17)
+	stroke(dollarIcon, PALETTE.Outline, 1.5)
+	dollarIcon.Parent = cashCard
+
+	local cashLabel = Instance.new("TextLabel")
+	cashLabel.Size = UDim2.new(1, -138, 1, 0)
+	cashLabel.Position = UDim2.fromOffset(52, 0)
+	cashLabel.BackgroundTransparency = 1
+	cashLabel.TextColor3 = PALETTE.TextDark
+	cashLabel.TextXAlignment = Enum.TextXAlignment.Left
+	cashLabel.Font = Enum.Font.GothamBlack
+	cashLabel.TextSize = 19
+	cashLabel.Text = "$0"
+	cashLabel.Parent = cashCard
+
+	local ratePill = Instance.new("TextLabel")
+	ratePill.Size = UDim2.fromOffset(78, 26)
+	ratePill.AnchorPoint = Vector2.new(1, 0.5)
+	ratePill.Position = UDim2.new(1, -10, 0.5, 0)
+	ratePill.BackgroundColor3 = PALETTE.GreenSoft
+	ratePill.Font = Enum.Font.GothamBold
+	ratePill.TextSize = 11
+	ratePill.TextColor3 = PALETTE.Green
+	ratePill.Text = "+$0/s"
+	corner(ratePill, 8)
+	stroke(ratePill, PALETTE.Green, 1, 0.4)
+	ratePill.Parent = cashCard
+
+	-- White Level + XP Card
+	local lvlCard = Instance.new("Frame")
+	lvlCard.Name = "LevelCard"
+	lvlCard.LayoutOrder = 3
+	lvlCard.Size = UDim2.new(1, 0, 0, 56)
+	lvlCard.BackgroundColor3 = PALETTE.White
+	lvlCard.Parent = leftHud
+	corner(lvlCard, 18)
+	stroke(lvlCard, PALETTE.Outline, 2.2)
+
+	local lvlBadge = Instance.new("TextLabel")
+	lvlBadge.Size = UDim2.fromOffset(44, 22)
+	lvlBadge.Position = UDim2.fromOffset(10, 8)
+	lvlBadge.BackgroundColor3 = PALETTE.Gold
+	lvlBadge.Font = Enum.Font.GothamBlack
+	lvlBadge.TextSize = 12
+	lvlBadge.TextColor3 = PALETTE.TextDark
+	lvlBadge.Text = "Lv.1"
+	corner(lvlBadge, 7)
+	stroke(lvlBadge, PALETTE.Outline, 1.5)
+	lvlBadge.Parent = lvlCard
+
+	local levelLabel = Instance.new("TextLabel")
+	levelLabel.Size = UDim2.new(1, -142, 0, 22)
+	levelLabel.Position = UDim2.fromOffset(60, 8)
+	levelLabel.BackgroundTransparency = 1
+	levelLabel.TextColor3 = PALETTE.TextDark
+	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
+	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	levelLabel.Font = Enum.Font.GothamBold
+	levelLabel.TextSize = 12
+	levelLabel.Text = "Организатор"
+	levelLabel.Parent = lvlCard
+
+	local xpRight = Instance.new("TextLabel")
+	xpRight.Size = UDim2.fromOffset(80, 22)
+	xpRight.AnchorPoint = Vector2.new(1, 0)
+	xpRight.Position = UDim2.new(1, -10, 0, 8)
+	xpRight.BackgroundTransparency = 1
+	xpRight.Font = Enum.Font.GothamBold
+	xpRight.TextSize = 11
+	xpRight.TextColor3 = Color3.fromHex("#C46D08")
+	xpRight.TextXAlignment = Enum.TextXAlignment.Right
+	xpRight.Text = "0/120 XP"
+	xpRight.Parent = lvlCard
+
+	local xpBg = Instance.new("Frame")
+	xpBg.Size = UDim2.new(1, -20, 0, 8)
+	xpBg.Position = UDim2.fromOffset(10, 38)
+	xpBg.BackgroundColor3 = PALETTE.Soft
+	corner(xpBg, 4)
+	xpBg.Parent = lvlCard
+
+	local xpFill = Instance.new("Frame")
+	xpFill.Size = UDim2.fromScale(0, 1)
+	xpFill.BackgroundColor3 = PALETTE.Gold
+	corner(xpFill, 4)
+	xpFill.Parent = xpBg
+
+	-- Quick Trash / Collect Strip (sits neatly above PC Cash card or top-left below mobile stats)
 	local quickStrip = Instance.new("Frame")
 	quickStrip.Name = "QuickActions"
-	quickStrip.Size = UDim2.fromOffset(220, 48)
+	quickStrip.Size = UDim2.fromOffset(238, 40)
 	quickStrip.AnchorPoint = Vector2.new(0, 1)
-	quickStrip.Position = UDim2.new(0, 12, 1, -14)
+	quickStrip.Position = UDim2.new(0, 14, 1, -244)
 	quickStrip.BackgroundTransparency = 1
 	quickStrip.Parent = screenGui
 
@@ -239,94 +661,238 @@ function UIController.Init()
 			quickStrip,
 			"TrashBtn_" .. i,
 			"🧹 " .. i,
-			UDim2.fromOffset(52, 46),
-			Color3.fromRGB(224, 166, 48),
+			UDim2.fromOffset(48, 38),
+			PALETTE.Gold,
 			function()
 				c2s.ClearTrash:FireServer(tid)
 			end
 		)
+		trashBtns[tid].TextColor3 = PALETTE.TextDark
+		stroke(trashBtns[tid], PALETTE.Outline, 1.5)
 	end
 
 	local collectBtn = makeButton(
 		quickStrip,
 		"CollectBtn",
 		"💵 $0",
-		UDim2.fromOffset(108, 46),
-		Color3.fromRGB(48, 184, 98),
+		UDim2.fromOffset(96, 38),
+		PALETTE.Green,
 		function()
 			c2s.CollectRegister:FireServer()
 		end
 	)
+	stroke(collectBtn, PALETTE.Outline, 1.5)
 
-	-- ===== Bottom-right: Program bar + Concert + Tablet =====
-	local tablet: TabletUI.TabletHandle
+	-- ===== Bottom-Right: Glossy Blue CONCERT Button + Peeking CelebaOS Tablet =====
+	local concertWrap = Instance.new("Frame")
+	concertWrap.Name = "ConcertDock"
+	concertWrap.Size = UDim2.fromOffset(212, 58)
+	concertWrap.AnchorPoint = Vector2.new(1, 1)
+	concertWrap.Position = UDim2.new(1, -14, 1, -86)
+	concertWrap.BackgroundColor3 = PALETTE.BlueLip
+	concertWrap.Parent = screenGui
+	corner(concertWrap, 16)
+	stroke(concertWrap, PALETTE.Outline, 2.5)
+
+	local concertBtn = Instance.new("TextButton")
+	concertBtn.Name = "ConcertBtn"
+	concertBtn.Size = UDim2.new(1, 0, 1, -5)
+	concertBtn.BackgroundColor3 = PALETTE.Blue
+	concertBtn.AutoButtonColor = false
+	concertBtn.Text = ""
+	corner(concertBtn, 14)
+	attachSpring(concertBtn)
+	concertBtn.Parent = concertWrap
+
+	local cMic = Instance.new("TextLabel")
+	cMic.Size = UDim2.fromOffset(36, 36)
+	cMic.AnchorPoint = Vector2.new(0, 0.5)
+	cMic.Position = UDim2.new(0, 10, 0.5, 0)
+	cMic.BackgroundTransparency = 1
+	cMic.TextSize = 24
+	cMic.Text = "🎤"
+	cMic.Parent = concertBtn
+
+	local cTitle = Instance.new("TextLabel")
+	cTitle.Size = UDim2.new(1, -54, 0, 24)
+	cTitle.Position = UDim2.fromOffset(48, 6)
+	cTitle.BackgroundTransparency = 1
+	cTitle.Font = Enum.Font.GothamBlack
+	cTitle.TextSize = 16
+	cTitle.TextColor3 = Color3.new(1, 1, 1)
+	cTitle.Text = "КОНЦЕРТ"
+	cTitle.Parent = concertBtn
+
+	local cSub = Instance.new("TextLabel")
+	cSub.Size = UDim2.new(1, -54, 0, 16)
+	cSub.Position = UDim2.fromOffset(48, 30)
+	cSub.BackgroundTransparency = 1
+	cSub.Font = Enum.Font.GothamMedium
+	cSub.TextSize = 11
+	cSub.TextColor3 = Color3.fromHex("#DBEAFE")
+	cSub.Text = "Готов [C]"
+	cSub.Parent = concertBtn
+
+	concertBtn.Activated:Connect(function()
+		AudioController.PlaySfx("UiClick")
+		c2s.StartConcert:FireServer(selectedProgram)
+	end)
+
+	-- Peeking Tablet Dock Button (bottom-right peeking edge just like the mockup!)
+	local peekTablet = Instance.new("TextButton")
+	peekTablet.Name = "PhoneBtn"
+	peekTablet.Size = UDim2.fromOffset(212, 74)
+	peekTablet.AnchorPoint = Vector2.new(1, 1)
+	peekTablet.Position = UDim2.new(1, -14, 1, -2)
+	peekTablet.BackgroundColor3 = PALETTE.DarkCard
+	peekTablet.AutoButtonColor = false
+	peekTablet.Text = ""
+	peekTablet.ClipsDescendants = false
+	peekTablet.Parent = screenGui
+	corner(peekTablet, 16)
+	stroke(peekTablet, PALETTE.Outline, 2.5)
+	attachSpring(peekTablet)
+
+	local peekScreen = Instance.new("Frame")
+	peekScreen.Size = UDim2.new(1, -10, 1, -10)
+	peekScreen.Position = UDim2.fromOffset(5, 5)
+	peekScreen.BackgroundColor3 = Color3.fromHex("#4F9DF3")
+	corner(peekScreen, 12)
+	peekScreen.Parent = peekTablet
+
+	local peekTop = Instance.new("TextLabel")
+	peekTop.Size = UDim2.new(1, -12, 0, 18)
+	peekTop.Position = UDim2.fromOffset(6, 3)
+	peekTop.BackgroundTransparency = 1
+	peekTop.Font = Enum.Font.GothamBold
+	peekTop.TextSize = 10
+	peekTop.TextColor3 = Color3.new(1, 1, 1)
+	peekTop.Text = "▲ Планшет [F]"
+	peekTop.Parent = peekScreen
+
+	local miniRow = Instance.new("Frame")
+	miniRow.Size = UDim2.new(1, -14, 0, 32)
+	miniRow.Position = UDim2.fromOffset(7, 25)
+	miniRow.BackgroundTransparency = 1
+	miniRow.Parent = peekScreen
+
+	local miniLay = Instance.new("UIListLayout")
+	miniLay.FillDirection = Enum.FillDirection.Horizontal
+	miniLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	miniLay.Padding = UDim.new(0, 6)
+	miniLay.Parent = miniRow
+
+	for _, colHex in { "#2568E8", "#F5A623", "#16A34A", "#E02850" } do
+		local sq = Instance.new("Frame")
+		sq.Size = UDim2.fromOffset(38, 30)
+		sq.BackgroundColor3 = Color3.fromHex(colHex)
+		corner(sq, 8)
+		stroke(sq, PALETTE.Outline, 1.5)
+		sq.Parent = miniRow
+	end
+
+	local peekBadge = Instance.new("TextLabel")
+	peekBadge.Size = UDim2.fromOffset(22, 22)
+	peekBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+	peekBadge.Position = UDim2.fromOffset(6, 6)
+	peekBadge.BackgroundColor3 = PALETTE.Alert
+	peekBadge.Font = Enum.Font.GothamBlack
+	peekBadge.TextSize = 11
+	peekBadge.TextColor3 = Color3.new(1, 1, 1)
+	peekBadge.Text = "1"
+	peekBadge.Visible = false
+	peekBadge.ZIndex = 5
+	corner(peekBadge, 11)
+	stroke(peekBadge, PALETTE.Outline, 1.8)
+	peekBadge.Parent = peekTablet
+
+	peekTablet.Activated:Connect(function()
+		AudioController.PlaySfx("UiClick")
+		tablet.Toggle()
+	end)
+
+	-- Program Selector (tiny compact pills tucked cleanly above Concert button)
 	local programBar = Instance.new("Frame")
 	programBar.Name = "ProgramBar"
-	programBar.Size = UDim2.fromOffset(244, 34)
+	programBar.Size = UDim2.fromOffset(212, 26)
 	programBar.AnchorPoint = Vector2.new(1, 1)
-	programBar.Position = UDim2.new(1, -12, 1, -122)
+	programBar.Position = UDim2.new(1, -14, 1, -150)
 	programBar.BackgroundTransparency = 1
 	programBar.Parent = screenGui
 
-	local progLayout = Instance.new("UIListLayout")
-	progLayout.FillDirection = Enum.FillDirection.Horizontal
-	progLayout.Padding = UDim.new(0, 4)
-	progLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	progLayout.Parent = programBar
+	local progLay = Instance.new("UIListLayout")
+	progLay.FillDirection = Enum.FillDirection.Horizontal
+	progLay.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	progLay.Padding = UDim.new(0, 4)
+	progLay.Parent = programBar
 
 	local programBtns: { [string]: TextButton } = {}
 	for _, pid in EconomyConfig.ConcertProgramOrder do
-		programBtns[pid] = makeButton(
+		local b = makeButton(
 			programBar,
 			"Prog_" .. pid,
 			Localization.Get(lang, "PROGRAM_" .. string.upper(pid)),
-			UDim2.fromOffset(78, 32),
-			if pid == selectedProgram
-				then Color3.fromRGB(240, 164, 42)
-				else Color3.fromRGB(42, 46, 68),
+			UDim2.fromOffset(68, 24),
+			if pid == selectedProgram then PALETTE.Gold else PALETTE.DarkCard,
 			function()
 				selectedProgram = pid
-				for k, b in programBtns do
-					b.BackgroundColor3 = if k == selectedProgram
-						then Color3.fromRGB(240, 164, 42)
-						else Color3.fromRGB(42, 46, 68)
+				for k, btn in programBtns do
+					local act = k == selectedProgram
+					btn.BackgroundColor3 = if act then PALETTE.Gold else PALETTE.DarkCard
+					btn.TextColor3 = if act then PALETTE.TextDark else PALETTE.TextLight
 				end
 			end
 		)
+		b.TextSize = 11
+		b.TextColor3 = if pid == selectedProgram then PALETTE.TextDark else PALETTE.TextLight
+		stroke(b, PALETTE.Outline, 1.5)
+		programBtns[pid] = b
 	end
 
-	local bottomRight = Instance.new("Frame")
-	bottomRight.Size = UDim2.fromOffset(244, 58)
-	bottomRight.AnchorPoint = Vector2.new(1, 1)
-	bottomRight.Position = UDim2.new(1, -12, 1, -56)
-	bottomRight.BackgroundTransparency = 1
-	bottomRight.Parent = screenGui
+	-- ===== Responsive PC vs Mobile Layout (breakpoint: width < 920 or Touch) =====
+	local function applyResponsiveLayout()
+		local isMobile = (UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+			or (screenGui.AbsoluteSize.X > 0 and screenGui.AbsoluteSize.X < 920)
+		ConcertController.SetMobileLayout(isMobile)
 
-	local concertBtn = makeButton(
-		bottomRight,
-		"ConcertBtn",
-		"🎤 " .. Localization.Get(lang, "BTN_CONCERT"),
-		UDim2.fromOffset(124, 54),
-		Color3.fromRGB(56, 194, 112),
-		function()
-			c2s.StartConcert:FireServer(selectedProgram)
+		if isMobile then
+			-- Mobile safe-area: Cash+Level top-left (clears bottom-left Thumbstick!)
+			keysBox.Visible = false
+			leftHud.AnchorPoint = Vector2.new(0, 0)
+			leftHud.Position = UDim2.fromOffset(12, 12)
+			leftHud.Size = UDim2.fromOffset(214, 122)
+			quickStrip.AnchorPoint = Vector2.new(0, 0)
+			quickStrip.Position = UDim2.fromOffset(12, 140)
+			-- Shift Concert & Peek Tablet cleanly clear of bottom-right Jump circle
+			rightStack.Position = UDim2.new(1, -12, 0, 12)
+			rightStack.Size = UDim2.fromOffset(220, 190)
+			programBar.Position = UDim2.new(1, -12, 1, -214)
+			concertWrap.Position = UDim2.new(1, -12, 1, -150)
+			peekTablet.AnchorPoint = Vector2.new(1, 1)
+			peekTablet.Position = UDim2.new(1, -126, 1, -6)
+			peekTablet.Size = UDim2.fromOffset(176, 62)
+			peekTop.Text = "▲ "
+				.. (if lang == "RU" then "ОТКРЫТЬ ПЛАНШЕТ" else "OPEN TABLET")
+		else
+			-- PC 16:9 exact mockup layout
+			keysBox.Visible = true
+			leftHud.AnchorPoint = Vector2.new(0, 1)
+			leftHud.Position = UDim2.new(0, 14, 1, -14)
+			leftHud.Size = UDim2.fromOffset(238, 224)
+			quickStrip.AnchorPoint = Vector2.new(0, 1)
+			quickStrip.Position = UDim2.new(0, 14, 1, -244)
+			rightStack.Position = UDim2.new(1, -14, 0, 62)
+			rightStack.Size = UDim2.fromOffset(252, 230)
+			programBar.Position = UDim2.new(1, -14, 1, -150)
+			concertWrap.Position = UDim2.new(1, -14, 1, -86)
+			peekTablet.AnchorPoint = Vector2.new(1, 1)
+			peekTablet.Position = UDim2.new(1, -14, 1, -2)
+			peekTablet.Size = UDim2.fromOffset(212, 74)
+			peekTop.Text = "▲ " .. (if lang == "RU" then "Планшет [F]" else "Tablet [F]")
 		end
-	)
-	concertBtn.Position = UDim2.fromOffset(0, 0)
+	end
 
-	local phoneBtn = makeButton(
-		bottomRight,
-		"PhoneBtn",
-		"📱 " .. Localization.Get(lang, "BTN_PHONE"),
-		UDim2.fromOffset(112, 54),
-		Color3.fromHex("#5B74FF"),
-		function()
-			tablet.Toggle()
-		end
-	)
-	phoneBtn.Position = UDim2.fromOffset(132, 0)
-
-	-- ===== Landscape iPad-style Tablet (1024x600, sky-blue mockup + 3D ViewportFrame artists) =====
+	-- ===== Landscape iPad-style Tablet (CelebaOS + 3D ViewportFrame Artists) =====
 	tablet = TabletUI.Create(screenGui, {
 		SignCeleb = function(celebId: string)
 			c2s.SignCeleb:FireServer(celebId)
@@ -407,25 +973,22 @@ function UIController.Init()
 			return ConcertController.IsActive()
 		end,
 		ShopNote = function()
-			showToast(Localization.Get(lang, "SHOP_NOTE"), Color3.fromHex("#2568E8"))
+			showToast(Localization.Get(lang, "SHOP_NOTE"), PALETTE.Blue)
 		end,
 	})
 
-	-- ===== Settings Panel (matches Tablet palette) =====
+	-- ===== Settings Panel (clean white card matching new HUD) =====
 	settingsPanel = Instance.new("Frame")
 	settingsPanel.Name = "SettingsPanel"
-	settingsPanel.Size = UDim2.fromOffset(244, 214)
-	settingsPanel.AnchorPoint = Vector2.new(1, 0)
-	settingsPanel.Position = UDim2.new(1, -10, 0, 62)
-	settingsPanel.BackgroundColor3 = Color3.fromHex("#161829")
+	settingsPanel.Size = UDim2.fromOffset(238, 210)
+	settingsPanel.AnchorPoint = Vector2.new(0.5, 0)
+	settingsPanel.Position = UDim2.new(0.5, 0, 0, 62)
+	settingsPanel.BackgroundColor3 = PALETTE.White
 	settingsPanel.Visible = false
+	settingsPanel.ZIndex = 15
 	settingsPanel.Parent = screenGui
-	corner(settingsPanel, 14)
-
-	local settingsStroke = Instance.new("UIStroke")
-	settingsStroke.Thickness = 1.5
-	settingsStroke.Color = Color3.fromHex("#2B304D")
-	settingsStroke.Parent = settingsPanel
+	corner(settingsPanel, 16)
+	stroke(settingsPanel, PALETTE.Outline, 2.2)
 
 	local setLayout = Instance.new("UIListLayout")
 	setLayout.Padding = UDim.new(0, 7)
@@ -443,7 +1006,7 @@ function UIController.Init()
 		"LangBtn",
 		"RU / EN",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromHex("#5B74FF"),
+		PALETTE.Blue,
 		function()
 			if not currentState then
 				return
@@ -458,18 +1021,17 @@ function UIController.Init()
 			)
 		end
 	)
-
 	local musicStepBtn = makeButton(
 		settingsPanel,
 		"MusicVolBtn",
 		"Music: 70%",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromHex("#22253D"),
+		PALETTE.Soft,
 		function()
 			if not currentState then
 				return
 			end
-			local nextVol = (currentState.Settings.MusicVolume + 0.25)
+			local nextVol = currentState.Settings.MusicVolume + 0.25
 			if nextVol > 1.01 then
 				nextVol = 0
 			end
@@ -480,18 +1042,19 @@ function UIController.Init()
 			)
 		end
 	)
+	musicStepBtn.TextColor3 = PALETTE.TextDark
 
 	local sfxStepBtn = makeButton(
 		settingsPanel,
 		"SfxVolBtn",
 		"SFX: 80%",
 		UDim2.new(1, 0, 0, 38),
-		Color3.fromHex("#22253D"),
+		PALETTE.Soft,
 		function()
 			if not currentState then
 				return
 			end
-			local nextVol = (currentState.Settings.SfxVolume + 0.25)
+			local nextVol = currentState.Settings.SfxVolume + 0.25
 			if nextVol > 1.01 then
 				nextVol = 0
 			end
@@ -502,41 +1065,39 @@ function UIController.Init()
 			)
 		end
 	)
+	sfxStepBtn.TextColor3 = PALETTE.TextDark
 
-	makeButton(
+	local closeSetBtn = makeButton(
 		settingsPanel,
 		"CloseSettings",
 		Localization.Get(lang, "BTN_CLOSE"),
 		UDim2.new(1, 0, 0, 34),
-		Color3.fromHex("#2F3452"),
+		PALETTE.Slate,
 		function()
 			settingsPanel.Visible = false
 		end
 	)
 
-	-- ===== Offline Cash Modal (matches Tablet palette) =====
+	-- ===== Offline Cash Modal =====
 	local offlineModal = Instance.new("Frame")
 	offlineModal.Name = "OfflineModal"
-	offlineModal.Size = UDim2.fromOffset(300, 138)
+	offlineModal.Size = UDim2.fromOffset(300, 144)
 	offlineModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	offlineModal.Position = UDim2.fromScale(0.5, 0.45)
-	offlineModal.BackgroundColor3 = Color3.fromHex("#161829")
+	offlineModal.BackgroundColor3 = PALETTE.White
 	offlineModal.Visible = false
+	offlineModal.ZIndex = 20
 	offlineModal.Parent = screenGui
-	corner(offlineModal, 16)
-
-	local offlineStroke = Instance.new("UIStroke")
-	offlineStroke.Thickness = 2
-	offlineStroke.Color = Color3.fromHex("#2FD178")
-	offlineStroke.Parent = offlineModal
+	corner(offlineModal, 18)
+	stroke(offlineModal, PALETTE.Outline, 2.5)
 
 	local offlineTitle = Instance.new("TextLabel")
-	offlineTitle.Size = UDim2.new(1, -20, 0, 56)
-	offlineTitle.Position = UDim2.fromOffset(10, 12)
+	offlineTitle.Size = UDim2.new(1, -24, 0, 58)
+	offlineTitle.Position = UDim2.fromOffset(12, 14)
 	offlineTitle.BackgroundTransparency = 1
-	offlineTitle.TextColor3 = Color3.fromHex("#2FD178")
+	offlineTitle.TextColor3 = PALETTE.Green
 	offlineTitle.Font = Enum.Font.GothamBlack
-	offlineTitle.TextSize = 20
+	offlineTitle.TextSize = 21
 	offlineTitle.TextWrapped = true
 	offlineTitle.Parent = offlineModal
 
@@ -545,48 +1106,100 @@ function UIController.Init()
 		"OfflineClaim",
 		"Claim",
 		UDim2.new(1, -24, 0, 48),
-		Color3.fromHex("#2FD178"),
+		PALETTE.Green,
 		function()
 			c2s.ClaimOfflineCash:FireServer()
 		end
 	)
-	offlineClaimBtn.TextColor3 = Color3.fromHex("#0E101A")
-	offlineClaimBtn.Position = UDim2.fromOffset(12, 76)
+	offlineClaimBtn.Position = UDim2.fromOffset(12, 82)
+	stroke(offlineClaimBtn, PALETTE.Outline, 1.8)
 
 	local function renderState(state: any)
 		currentState = state
 		lang = state.Settings.Language or lang
 
-		local lvlDef = LevelConfig.List[math.clamp(state.ManagerLevel, 1, LevelConfig.MaxLevel)]
-		cashLabel.Text = string.format(
-			"$%s  (+%s/s)",
-			EconomyMath.formatNumber(state.Cash),
-			EconomyMath.formatNumber(state.PassivePerSec)
+		cashLabel.Text = "$" .. EconomyMath.formatNumber(state.Cash)
+		ratePill.Text = string.format(
+			"+$%s/%s",
+			EconomyMath.formatNumber(state.PassivePerSec),
+			if lang == "RU" then "с" else "s"
 		)
+
+		local lvlDef = LevelConfig.List[math.clamp(state.ManagerLevel, 1, LevelConfig.MaxLevel)]
 		local nextXp = if state.ManagerLevel < LevelConfig.MaxLevel
 			then LevelConfig.List[state.ManagerLevel + 1].XpRequired
 			else math.max(1, state.XP)
-		local prevXp = lvlDef.XpRequired
 		local pct = if state.ManagerLevel >= LevelConfig.MaxLevel
 			then 1
-			else math.clamp((state.XP - prevXp) / math.max(1, nextXp - prevXp), 0, 1)
-		levelLabel.Text = string.format(
-			"Lv.%d %s  (%d/%d XP)",
-			state.ManagerLevel,
-			Localization.Get(lang, lvlDef.TitleKey),
-			state.XP,
-			nextXp
-		)
-		xpFill.Size = UDim2.fromScale(pct, 1)
+			else math.clamp(
+				(state.XP - lvlDef.XpRequired) / math.max(1, nextXp - lvlDef.XpRequired),
+				0,
+				1
+			)
+		lvlBadge.Text = "Lv." .. state.ManagerLevel
+		levelLabel.Text = Localization.Get(lang, lvlDef.TitleKey)
+		xpRight.Text = string.format("%d/%d XP", state.XP, nextXp)
+		TweenService:Create(
+			xpFill,
+			TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(pct, 1) }
+		):Play()
 
-		goalLabel.Text = OnboardingController.GetGoalText(state, lang)
-		settingsBtn.Text = Localization.Get(lang, "BTN_SETTINGS")
-		phoneBtn.Text = "📱 " .. Localization.Get(lang, "BTN_PHONE")
+		-- Now Playing pill
+		local stageDef = if state.ActiveStageCeleb
+			then CelebConfig.ById[state.ActiveStageCeleb]
+			else nil
+		if stageDef then
+			nowLabel.Text = (if lang == "RU" then "Поёт: " else "Live: ")
+				.. Localization.Get(lang, stageDef.NameKey)
+		else
+			nowLabel.Text = if lang == "RU" then "Сцена пуста" else "No artist"
+		end
+
+		-- Goal card
+		local met, total, titleKeyOrText, price = countGoalConditions(state)
+		goalSmall.Text = if lang == "RU" then "ТЕКУЩЕЕ ЗАДАНИЕ" else "CURRENT GOAL"
+		if state.OnboardingStep < 4 then
+			goalTitle.Text = OnboardingController.GetGoalText(state, lang)
+		elseif price then
+			goalTitle.Text = (if lang == "RU" then "Подпиши " else "Sign ")
+				.. Localization.Get(lang, titleKeyOrText)
+		else
+			goalTitle.Text = Localization.Get(lang, titleKeyOrText)
+		end
+		goalCondChip.Text = string.format(
+			"%s: %d / %d",
+			if lang == "RU" then "Условия" else "Reqs",
+			met,
+			total
+		)
+		if price then
+			goalPriceChip.Visible = true
+			goalPriceChip.Text = "$" .. EconomyMath.formatNumber(price)
+		else
+			goalPriceChip.Visible = false
+		end
+
+		-- Hints
+		keysHdr.Text = if lang == "RU" then "УПРАВЛЕНИЕ" else "CONTROLS"
+		hintLabels[1].Text = if lang == "RU" then "Открыть планшет" else "Open tablet"
+		hintLabels[2].Text = if lang == "RU"
+			then "Запустить концерт"
+			else "Start concert"
+		hintLabels[3].Text = if lang == "RU" then "Выключить звук" else "Toggle mute"
+
+		-- Peek tablet badge
+		local claimCnt = countClaimableLevels(state)
+		peekBadge.Visible = claimCnt > 0
+		peekBadge.Text = tostring(claimCnt)
+
+		-- Settings
 		langToggleBtn.Text = "Lang: " .. lang
 		musicStepBtn.Text =
 			string.format("Music: %d%%", math.floor(state.Settings.MusicVolume * 100 + 0.5))
 		sfxStepBtn.Text =
 			string.format("SFX: %d%%", math.floor(state.Settings.SfxVolume * 100 + 0.5))
+		closeSetBtn.Text = Localization.Get(lang, "BTN_CLOSE")
 		muteBtn.Text = if muted then "🔇" else "🔊"
 		AudioController.ApplySettings(state.Settings.MusicVolume, state.Settings.SfxVolume, muted)
 
@@ -611,29 +1224,84 @@ function UIController.Init()
 
 		OnboardingController.UpdateWorldHighlight(state)
 		tablet.UpdateState(state, lang)
+		applyResponsiveLayout()
 	end
 
-	-- Тик таймера кнопки Концерт
+	-- PC keyboard shortcuts (F / C / M / Space)
+	UserInputService.InputBegan:Connect(function(input: InputObject, gpe: boolean)
+		if gpe then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.F then
+			AudioController.PlaySfx("UiClick")
+			tablet.Toggle()
+		elseif input.KeyCode == Enum.KeyCode.C then
+			AudioController.PlaySfx("UiClick")
+			c2s.StartConcert:FireServer(selectedProgram)
+		elseif input.KeyCode == Enum.KeyCode.M then
+			muted = not muted
+			if currentState then
+				AudioController.ApplySettings(
+					currentState.Settings.MusicVolume,
+					currentState.Settings.SfxVolume,
+					muted
+				)
+			end
+			muteBtn.Text = if muted then "🔇" else "🔊"
+		elseif input.KeyCode == Enum.KeyCode.Space then
+			ConcertController.TriggerCurrentCue()
+		end
+	end)
+
+	screenGui.Parent = playerGui
+	applyResponsiveLayout()
+
+	-- Concert countdown + gentle equalizer animation inside Now Playing pill
 	task.spawn(function()
-		while true do
-			task.wait(0.25)
+		while screenGui.Parent do
+			task.wait(0.2)
+			local t = os.clock()
+			local live = ConcertController.IsActive()
+			for idx, bar in eqBars do
+				local h = if live
+					then 6 + math.abs(math.sin(t * 9 + idx * 1.4)) * 13
+					else 5 + idx * 2
+				bar.Size = UDim2.fromOffset(4, math.floor(h))
+			end
 			if currentState then
 				local now = os.time()
-				if ConcertController.IsActive() then
+				local sName = if currentState.ActiveStageCeleb
+						and CelebConfig.ById[currentState.ActiveStageCeleb]
+					then Localization.Get(
+						lang,
+						CelebConfig.ById[currentState.ActiveStageCeleb].NameKey
+					)
+					else ""
+				if live then
 					local left = math.max(0, ConcertController.GetEndsAt() - now)
-					concertBtn.Text = string.format("🎤 %ds", left)
-					concertBtn.BackgroundColor3 = Color3.fromRGB(232, 134, 42)
+					cTitle.Text = if lang == "RU"
+						then string.format("ШОУ • %ds", left)
+						else string.format("LIVE • %ds", left)
+					cSub.Text = sName
+					concertBtn.BackgroundColor3 = PALETTE.Gold
+					concertWrap.BackgroundColor3 = Color3.fromHex("#B8730B")
 				elseif currentState.ActiveStageCeleb == nil then
-					concertBtn.Text = "🎤 " .. Localization.Get(lang, "BTN_CONCERT")
-					concertBtn.BackgroundColor3 = Color3.fromRGB(70, 74, 96)
+					cTitle.Text = if lang == "RU" then "КОНЦЕРТ" else "CONCERT"
+					cSub.Text = if lang == "RU" then "Нужен артист" else "Sign an artist"
+					concertBtn.BackgroundColor3 = PALETTE.Slate
+					concertWrap.BackgroundColor3 = Color3.fromHex("#253041")
 				else
 					local cd = math.max(0, (currentState.ConcertCooldownEndsAt or 0) - now)
+					cTitle.Text = if lang == "RU" then "КОНЦЕРТ" else "CONCERT"
 					if currentState.OnboardingStep < 4 or cd <= 0 then
-						concertBtn.Text = "🎤 " .. Localization.Get(lang, "BTN_CONCERT")
-						concertBtn.BackgroundColor3 = Color3.fromRGB(56, 194, 112)
+						cSub.Text = sName
+							.. (if lang == "RU" then " • Готов [C]" else " • Ready [C]")
+						concertBtn.BackgroundColor3 = PALETTE.Blue
+						concertWrap.BackgroundColor3 = PALETTE.BlueLip
 					else
-						concertBtn.Text = string.format("CD %ds", cd)
-						concertBtn.BackgroundColor3 = Color3.fromRGB(82, 86, 112)
+						cSub.Text = string.format("%s • CD %ds", sName, cd)
+						concertBtn.BackgroundColor3 = PALETTE.Slate
+						concertWrap.BackgroundColor3 = Color3.fromHex("#253041")
 					end
 				end
 			end
@@ -655,11 +1323,15 @@ function UIController.Init()
 		if type(key) ~= "string" then
 			return
 		end
+		local accent = PALETTE.Blue
 		if key == "NOTIFY_CASH_COLLECTED" then
+			accent = PALETTE.Green
 			AudioController.PlaySfx("CashCollect")
 		elseif key == "NOTIFY_TRASH_CLEARED" then
+			accent = PALETTE.Gold
 			AudioController.PlaySfx("TrashClear")
 		elseif key == "NOTIFY_LEVEL_UP" then
+			accent = PALETTE.Gold
 			AudioController.PlaySfx("LevelUp")
 		elseif
 			key == "NOTIFY_UPGRADE_BOUGHT"
@@ -667,9 +1339,10 @@ function UIController.Init()
 			or key == "NOTIFY_TRACK_READY"
 			or key == "NOTIFY_PR_BOOST"
 		then
+			accent = if key == "NOTIFY_TRACK_READY" then PALETTE.Blue else PALETTE.Green
 			AudioController.PlaySfx("BuyUpgrade")
 		end
-		showToast(Localization.Get(lang, key), Color3.fromRGB(48, 125, 240))
+		showToast(Localization.Get(lang, key), accent)
 	end)
 
 	ConcertController.Init(screenGui, remotesFolder, function()
@@ -679,7 +1352,8 @@ function UIController.Init()
 	end, showToast)
 	AudioController.StartZoneLoop()
 
-	screenGui.Parent = playerGui
+	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyResponsiveLayout)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyResponsiveLayout)
 end
 
 return UIController
