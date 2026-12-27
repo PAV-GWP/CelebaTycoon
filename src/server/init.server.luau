@@ -16,6 +16,7 @@ local DataService = require(script.Services.DataService)
 local EconomyService = require(script.Services.EconomyService)
 local LevelService = require(script.Services.LevelService)
 local PlotService = require(script.Services.PlotService)
+local WorldService = require(script.Services.WorldService)
 
 -- Создаём Remotes по единому контракту
 local existingFolder = ReplicatedStorage:FindFirstChild(Remotes.FolderName)
@@ -54,6 +55,7 @@ EconomyService.SetConcertCooldownProvider(ConcertService.GetCooldownEndsAt)
 CelebService.SetConcertGuard(ConcertService.IsPlayerInConcert)
 ConcertService.BindRemote(concertEventRemote)
 
+WorldService.Init()
 PlotService.Init()
 DataService.StartAutoSave()
 DataService.BindShutdown()

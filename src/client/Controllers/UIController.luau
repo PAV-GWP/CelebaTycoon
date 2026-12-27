@@ -49,6 +49,7 @@ local function makeButton(
 	btn.Text = text
 	corner(btn, 10)
 	btn.Activated:Connect(function()
+		AudioController.PlaySfx("UiClick")
 		onClick()
 	end)
 	btn.Parent = parent
@@ -898,6 +899,20 @@ function UIController.Init()
 	notifyEvent.OnClientEvent:Connect(function(key: unknown)
 		if type(key) ~= "string" then
 			return
+		end
+		if key == "NOTIFY_CASH_COLLECTED" then
+			AudioController.PlaySfx("CashCollect")
+		elseif key == "NOTIFY_TRASH_CLEARED" then
+			AudioController.PlaySfx("TrashClear")
+		elseif key == "NOTIFY_LEVEL_UP" then
+			AudioController.PlaySfx("LevelUp")
+		elseif
+			key == "NOTIFY_UPGRADE_BOUGHT"
+			or key == "NOTIFY_CELEB_SIGNED"
+			or key == "NOTIFY_TRACK_READY"
+			or key == "NOTIFY_PR_BOOST"
+		then
+			AudioController.PlaySfx("BuyUpgrade")
 		end
 		showToast(Localization.Get(lang, key), Color3.fromRGB(48, 125, 240))
 	end)
