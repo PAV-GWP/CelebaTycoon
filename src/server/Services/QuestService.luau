@@ -41,14 +41,15 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		end
 	end
 
-	-- Шаг 1: расчистка стартовых ящиков (0 -> $150 и +60 XP)
+	-- Starter kit
 	if clearedCount < #EconomyConfig.TrashIds and profile.OnboardingStep < 2 then
 		return {
 			Id = "prep_venue",
-			TitleRu = "Подготовь площадку",
-			TitleEn = "Prep your venue",
-			SubRu = "Удерживай E на ящиках (+$50 каждый)",
-			SubEn = "Hold E on crates (+$50 each)",
+			TitleRu = "Собери оборудование",
+			TitleEn = "Collect stage gear",
+			SubRu = "Микрофон, планшет и кабель. Нажми E или коснись подсказки.",
+			SubEn = "Mic, tablet and cable. Press E or tap the prompt.",
+
 			Progress = clearedCount,
 			Target = #EconomyConfig.TrashIds,
 			StatusRu = string.format("+$%d за ящик", EconomyConfig.TrashRewardCash),
@@ -86,11 +87,26 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 	-- Шаг 3: первый концерт (и подсказка FX прямо во время шоу)
 	if profile.OnboardingStep < 4 then
 		local live = isInConcertFn ~= nil and isInConcertFn(player)
+		if not profile.ActiveStageCeleb then
+			return {
+				Id = "assign_stage",
+				TitleRu = "Назначь артиста на сцену",
+				TitleEn = "Assign an artist",
+				SubRu = "Артисты → На сцену",
+				SubEn = "Artists → On stage",
+				Progress = 0,
+				Target = 1,
+				StatusRu = "Артисты",
+				StatusEn = "Artists",
+				ActionTab = "Artists",
+				Ready = false,
+			}
+		end
 		if live then
 			return {
 				Id = "first_concert_fx",
-				TitleRu = "Жми [ПРОБЕЛ] для FX!",
-				TitleEn = "Press [SPACE] for FX!",
+				TitleRu = "Поймай момент FX",
+				TitleEn = "Time your FX",
 				SubRu = "Каждое попадание +25% к хайпу шоу",
 				SubEn = "Each hit boosts show hype +25%",
 				Progress = 1,
@@ -105,10 +121,10 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		end
 		return {
 			Id = "first_concert",
-			TitleRu = "Запусти первый концерт [C]",
-			TitleEn = "Start first concert [C]",
-			SubRu = "Нажми [C], пульт сцены или кнопку в планшете",
-			SubEn = "Press [C], stage desk, or tablet button",
+			TitleRu = "Начни шоу у пульта",
+			TitleEn = "Start at the stage desk",
+			SubRu = "Подойди к пульту или запусти шоу здесь",
+			SubEn = "Go to the desk or start here",
 			Progress = 0,
 			Target = 1,
 			StatusRu = "Готово!",
@@ -120,6 +136,25 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		}
 	end
 
+	if
+		player:GetAttribute("FirstShowAtBooth") == true
+		and profile.RegisterCash >= 1
+		and not (isInConcertFn and isInConcertFn(player))
+	then
+		return {
+			Id = "collect_show",
+			TitleRu = "Касса у входа",
+			TitleEn = "Entrance till",
+			SubRu = "Подойди к кассе за выручкой",
+			SubEn = "Walk to the till to collect",
+			Progress = 0,
+			Target = 1,
+			StatusRu = "К выдаче $" .. math.floor(profile.RegisterCash),
+			StatusEn = "Available $" .. math.floor(profile.RegisterCash),
+			ActionTab = "Home",
+			Ready = true,
+		}
+	end
 	-- Шаг 4: улучши Сцену до Lv.2 ИЛИ отправь артиста в Студию
 	local hasStudio = false
 	for _, owned in profile.OwnedCelebs do
@@ -133,10 +168,10 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		local stagePrice = stageDef.Prices[2] or 250
 		return {
 			Id = "upgrade_or_studio",
-			TitleRu = "Улучши Сцену или Студию",
-			TitleEn = "Upgrade Stage or Studio",
-			SubRu = "Сцена Lv.2 откроет клубный вид и лофт",
-			SubEn = "Stage Lv.2 unlocks club stage & loft",
+			TitleRu = "Расширь двор или запиши трек",
+			TitleEn = "Expand or record a track",
+			SubRu = "Сцена Lv.2 откроет больше места и студию",
+			SubEn = "Stage Lv.2 opens more space and studio",
 			Progress = 0,
 			Target = 1,
 			StatusRu = "Прогресс",

@@ -68,7 +68,7 @@ local DICT: { [string]: Entry } = {
 	BTN_STATE_STUDIO = { RU = "Студия", EN = "Studio" },
 
 	-- Цели онбординга
-	GOAL_TRASH = { RU = "Подготовь площадку", EN = "Prep your venue" },
+	GOAL_TRASH = { RU = "Собери оборудование", EN = "Collect stage gear" },
 	GOAL_MIC = {
 		RU = "Подпиши первого артиста (12:12)",
 		EN = "Sign first artist (12:12)",
@@ -157,9 +157,12 @@ local DICT: { [string]: Entry } = {
 		EN = "PR boost complete!",
 	},
 	NOTIFY_TRASH_CLEARED = {
-		RU = "Площадка чище! +$50 • +20 XP",
-		EN = "Venue cleared! +$50 • +20 XP",
+		RU = "Оборудование получено!",
+		EN = "Gear collected!",
 	},
+	Trash_1 = { RU = "Старый микрофон", EN = "Vintage microphone" },
+	Trash_2 = { RU = "Планшет доступен", EN = "Tablet unlocked" },
+	Trash_3 = { RU = "Сценический кабель", EN = "Stage cable" },
 }
 
 local Localization = {}

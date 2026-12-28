@@ -7,7 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Localization = require(Shared.Config.Localization)
-local EconomyMath = require(Shared.Math.EconomyMath)
+
 local Remotes = require(Shared.Net.Remotes)
 local CharacterFactory = require(Shared.Systems.CharacterFactory)
 
@@ -56,11 +56,22 @@ local function layoutCrowd(concertMode: boolean)
 	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel)
 end
 
+local lastLayoutLevel: number? = nil
 local function refreshArtistRigs()
 	local myPlot = findMyPlot()
 	if not myPlot then
 		return
 	end
+	local levelAttr = myPlot:GetAttribute("StageLevel")
+	local level: number? = if typeof(levelAttr) == "number" then levelAttr else nil
+	if level ~= lastLayoutLevel then
+		local changed = lastLayoutLevel ~= nil
+		lastLayoutLevel = level
+		if changed then
+			layoutCrowd(isActive)
+		end
+	end
+	local anchor = myPlot:FindFirstChild("ArtistAnchor")
 	local stageArtists = myPlot:FindFirstChild("StageArtists")
 	if not stageArtists then
 		return
@@ -78,7 +89,11 @@ local function refreshArtistRigs()
 				}
 				artistRigs[m.Name] = rig
 			else
-				if rig.Mode ~= mode then
+				if mode == "OnStage" and anchor and anchor:IsA("BasePart") then
+					rig.Mode = mode
+					rig.BaseCFrame = anchor.CFrame
+						* CFrame.new(0, (m:GetAttribute("FootOffset") :: number?) or 3, 0)
+				elseif rig.Mode ~= mode then
 					rig.Mode = mode
 					rig.BaseCFrame = m:GetPivot()
 				end
@@ -345,7 +360,8 @@ function ConcertController.Init(
 			cueLabel.Size = UDim2.new(1, -6, 1, -6)
 			cueLabel.Position = UDim2.fromOffset(3, 3)
 			cueLabel.TextSize = 13
-			timerBg.Visible = false
+			timerBg.Visible = true
+			timerBg.Position = UDim2.new(0.5, 0, 1, -11)
 			keyHint.Visible = false
 		else
 			cueContainer.Size = UDim2.fromOffset(230, 108)
@@ -360,6 +376,7 @@ function ConcertController.Init(
 			cueLabel.Position = UDim2.fromOffset(6, 8)
 			cueLabel.TextSize = 20
 			timerBg.Visible = true
+			timerBg.Position = UDim2.new(0.5, 0, 1, -18)
 			keyHint.Visible = true
 		end
 	end
@@ -388,7 +405,24 @@ function ConcertController.Init(
 		end
 		local lang = getLang()
 
-		if eventType == "Started" then
+		if eventType == "Cooldown" then
+			onToast(
+				string.format(
+					if lang == "RU"
+						then "До следующего шоу %d с"
+						else "Next show in %ds",
+					payload.Remaining
+				),
+				Color3.fromHex("F5B974")
+			)
+		elseif eventType == "NeedArtist" then
+			onToast(
+				if lang == "RU"
+					then "Артисты → назначь на сцену"
+					else "Artists → assign to stage",
+				Color3.fromHex("F5B974")
+			)
+		elseif eventType == "Started" then
 			isActive = true
 			activeConcertId = payload.ConcertId or 0
 			currentCueId = 0
@@ -445,18 +479,64 @@ function ConcertController.Init(
 
 			cueContainer.Visible = true
 			local myCue = currentCueId
+			local show = activeConcertId
 			task.delay(win, function()
-				if currentCueId == myCue then
+				if currentCueId == myCue and activeConcertId == show then
+					if myCue == 1 then
+						onToast(
+							if lang == "RU"
+								then "Мимо · шоу продолжается"
+								else "Miss · the show goes on",
+							Color3.fromHex("DCC3A7")
+						)
+					end
 					cueContainer.Visible = false
 					currentCueId = 0
 				end
 			end)
 		elseif eventType == "CueResult" then
-			if payload.Success then
+			if payload.ConcertId ~= activeConcertId then
+				return
+			end
+			if not payload.Success then
+				onToast(
+					if lang == "RU"
+						then "Мимо · шоу продолжается"
+						else "Miss · the show goes on",
+					Color3.fromHex("DCC3A7")
+				)
+			else
 				AudioController.PlaySfx("CueHit")
 				ConcertController.PulseCrowdFx()
 				local hype = payload.ShowHype or (1 + (payload.SuccessfulTaps or 0) * 0.25)
-				onToast(string.format("FX • x%.2f!", hype), Color3.fromHex("#F5A623"))
+				if payload.SuccessfulTaps == 1 then
+					local plot = findMyPlot()
+					local anchor = plot and plot:FindFirstChild("ArtistAnchor")
+					if anchor and anchor:IsA("BasePart") then
+						local glow = Instance.new("PointLight")
+						glow.Color = Color3.fromHex("FFBC6D")
+						glow.Range = 14
+						glow.Brightness = if game:GetService("GuiService").ReducedMotionEnabled
+							then 1.4
+							else 3.8
+						glow.Parent = anchor
+						TweenService:Create(
+							glow,
+							TweenInfo.new(0.85, Enum.EasingStyle.Quad),
+							{ Brightness = 0 }
+						):Play()
+						game:GetService("Debris"):AddItem(glow, 1)
+					end
+				end
+				onToast(
+					string.format(
+						if lang == "RU"
+							then "В точку! Хайп ×%.2f"
+							else "On beat! Hype ×%.2f",
+						hype
+					),
+					Color3.fromHex("FFBC6D")
+				)
 			end
 		elseif eventType == "Ended" then
 			isActive = false
@@ -471,12 +551,14 @@ function ConcertController.Init(
 			AudioController.SetConcertActive(false, nil)
 			AudioController.PlaySfx("CrowdCheer")
 			layoutCrowd(false)
-			local payout = EconomyMath.formatNumber(payload.Payout or 0)
+			local payout = tostring(payload.Payout or 0)
 			local xp = payload.XpGain or 0
 			local hype = payload.ShowHype or 1
 			onToast(
 				string.format(
-					"+$%s • x%.2f • +%d XP (%d/%d)",
+					if lang == "RU"
+						then "В кассу +$%s · ×%.2f · +%d XP · FX %d/%d"
+						else "Till +$%s · ×%.2f · +%d XP · FX %d/%d",
 					payout,
 					hype,
 					xp,

@@ -2,6 +2,8 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage.Shared
 local LevelConfig = require(Shared.Config.LevelConfig)
@@ -189,7 +191,48 @@ local function onCharacterAdded(player: Player, character: Model)
 	PlotService.TeleportToPlot(player, character)
 end
 
+local function grantStudioTestResources(player: Player)
+	if not RunService:IsStudio() then
+		return
+	end
+	local session = DataService.GetSession(player)
+	if not session then
+		return
+	end
+	local p = session.Profile
+	p.Cash += 50000000
+	p.TotalEarned += 50000000
+	p.RegisterCash += 100000
+	LevelService.AddXp(player, p, 100000)
+	PlotService.ApplyProfileVisuals(player, p)
+	EconomyService.PushState(player, true)
+	print("[StudioTest] Granted +$50M, +$100K register, Lv.10 to", player.Name)
+end
+
+if RunService:IsStudio() then
+	local cmd = Instance.new("TextChatCommand")
+	cmd.Name = "StudioRichCommand"
+	cmd.PrimaryAlias = "/rich"
+	cmd.SecondaryAlias = "/testrich"
+	cmd.Parent = TextChatService
+	cmd.Triggered:Connect(function(textSource: TextSource)
+		local player = Players:GetPlayerByUserId(textSource.UserId)
+		if player then
+			grantStudioTestResources(player)
+		end
+	end)
+end
+
 local function onPlayerAdded(player: Player)
+	if RunService:IsStudio() then
+		player.Chatted:Connect(function(msg: string)
+			local norm = string.gsub(string.lower(msg), "%s+", "")
+			if norm == "/rich" or norm == "/testrich" then
+				grantStudioTestResources(player)
+			end
+		end)
+	end
+
 	local cooldown = DataService.GetLastLogoutCooldownRemaining(player.UserId)
 	if cooldown > 0 then
 		task.wait(cooldown)

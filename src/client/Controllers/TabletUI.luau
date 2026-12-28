@@ -1,11 +1,6 @@
 --!strict
 
--- Airy, minimalist iPadOS-inspired landscape tablet UI ("CelebaOS").
--- Pure white surfaces, subtle 1px hairlines (#E2E8F0), pastel-mist wallpaper,
--- floating left white dock with vibrant flat icons, 3x2 Apps card, 5-tile Venue card,
--- dark #0F172A Stage Hero card, and REAL 3D Roblox ViewportFrame artist models
--- across both Home and Artists tabs.
-
+-- Warm tablet surfaces shared across all tabs.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -54,37 +49,37 @@ export type TabletHandle = {
 }
 
 local P = {
-	Bezel = Color3.fromHex("#0F172A"),
-	BgTop = Color3.fromHex("#EEF4FF"),
-	BgBottom = Color3.fromHex("#F5F0FF"),
-	Surface = Color3.fromHex("#FFFFFF"),
-	Soft = Color3.fromHex("#F3F6FA"),
-	Hairline = Color3.fromHex("#E2E8F0"),
-	Dark = Color3.fromHex("#0F172A"),
-	DarkMuted = Color3.fromHex("#1E293B"),
+	Bezel = Color3.fromHex("#1C1917"),
+	BgTop = Color3.fromHex("#272320"),
+	BgBottom = Color3.fromHex("#392F29"),
+	Surface = Color3.fromHex("#39332E"),
+	Soft = Color3.fromHex("#473F38"),
+	Hairline = Color3.fromHex("#60554A"),
+	Dark = Color3.fromHex("#1C1917"),
+	DarkMuted = Color3.fromHex("#292421"),
 
-	Text = Color3.fromHex("#0F172A"),
-	Muted = Color3.fromHex("#64748B"),
-	Light = Color3.fromHex("#F8FAFC"),
-	LightMuted = Color3.fromHex("#94A3B8"),
+	Text = Color3.fromHex("#F6EBDD"),
+	Muted = Color3.fromHex("#CDBFB0"),
+	Light = Color3.fromHex("#FFF1DB"),
+	LightMuted = Color3.fromHex("#C4B6A9"),
 
 	Blue = Color3.fromHex("#2563EB"),
-	BlueSoft = Color3.fromHex("#EFF6FF"),
-	BlueText = Color3.fromHex("#1D4ED8"),
+	BlueSoft = Color3.fromHex("#344354"),
+	BlueText = Color3.fromHex("#A6D1FF"),
 	Green = Color3.fromHex("#10B981"),
-	GreenSoft = Color3.fromHex("#ECFDF5"),
-	GreenText = Color3.fromHex("#047857"),
+	GreenSoft = Color3.fromHex("#29483F"),
+	GreenText = Color3.fromHex("#8DE2BE"),
 	Amber = Color3.fromHex("#F59E0B"),
-	AmberSoft = Color3.fromHex("#FFFBEB"),
-	AmberText = Color3.fromHex("#B45309"),
+	AmberSoft = Color3.fromHex("#56412C"),
+	AmberText = Color3.fromHex("#FFD18F"),
 	Orange = Color3.fromHex("#F97316"),
 	Rose = Color3.fromHex("#E11D48"),
-	RoseSoft = Color3.fromHex("#FFF1F2"),
-	RoseText = Color3.fromHex("#BE123C"),
+	RoseSoft = Color3.fromHex("#533339"),
+	RoseText = Color3.fromHex("#FFB2BD"),
 	Slate = Color3.fromHex("#475569"),
 	Alert = Color3.fromHex("#EF4444"),
-	Cyan = Color3.fromHex("#0284C7"),
-	CyanSoft = Color3.fromHex("#E0F2FE"),
+	Cyan = Color3.fromHex("#65BCE0"),
+	CyanSoft = Color3.fromHex("#294653"),
 }
 
 local ROLE_PILL: { [string]: { Bg: Color3, Fg: Color3 } } = {
@@ -345,7 +340,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	root.Visible = false
 	root.Parent = screenGui
 	rc(root, 26)
-	st(root, Color3.fromHex("#334155"), 1.5, 0.35)
+	st(root, Color3.fromHex("#645447"), 1.5, 0.35)
 
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.AspectRatio = 1024 / 600
@@ -401,7 +396,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		{ Id = "Venue", Icon = "🏟", Bg = P.Green, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Style", Icon = "🎨", Bg = P.Orange, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Shop", Icon = "🛒", Bg = P.Rose, Fg = Color3.new(1, 1, 1) },
-		{ Id = "Settings", Icon = "⚙", Bg = P.Soft, Fg = P.Slate },
+		{ Id = "Settings", Icon = "⚙", Bg = P.Soft, Fg = P.Muted },
 	}
 	local dockCareerBadge: TextLabel? = nil
 	local gridCareerBadge: TextLabel? = nil
@@ -618,7 +613,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		rc(xpFill, 4)
 		xpFill.Parent = xpBg
 
-		-- 2) Sleek Dark Stage & Studio Hero Card (#0F172A)
+		-- 2) Sleek Dark Stage & Studio Hero Card (#1C1917)
 		local stageCard =
 			makeSurface(leftCol, "StageHeroCard", UDim2.new(1, 0, 0, 152), P.Dark, 18, P.Dark)
 		stageCard.LayoutOrder = 2
@@ -632,11 +627,11 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				stageCard,
 				stageDef.Id,
 				UDim2.fromOffset(68, 68),
-				Color3.fromHex("#1E293B"),
+				Color3.fromHex("#292421"),
 				14
 			)
 			vp.Position = UDim2.fromOffset(16, 16)
-			st(vp, Color3.fromHex("#334155"), 1)
+			st(vp, Color3.fromHex("#645447"), 1)
 			heroClone = clone
 
 			local liveTag = Instance.new("TextLabel")
@@ -710,7 +705,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			swapBtn.AnchorPoint = Vector2.new(1, 0)
 			swapBtn.Position = UDim2.new(1, -16, 0, 28)
-			st(swapBtn, Color3.fromHex("#334155"), 1)
+			st(swapBtn, Color3.fromHex("#645447"), 1)
 		else
 			local empty = Instance.new("TextLabel")
 			empty.Size = UDim2.new(1, -32, 0, 70)
@@ -728,7 +723,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		local div = Instance.new("Frame")
 		div.Size = UDim2.new(1, -32, 0, 1)
 		div.Position = UDim2.fromOffset(16, 98)
-		div.BackgroundColor3 = Color3.fromHex("#1E293B")
+		div.BackgroundColor3 = Color3.fromHex("#292421")
 		div.BorderSizePixel = 0
 		div.Parent = stageCard
 
@@ -890,6 +885,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					end
 				end
 			)
+			cta.Visible = q.Id ~= "collect_show" and q.Id ~= "first_concert_fx"
+			if q.Id == "first_concert" then
+				cta.Text = if currentLang == "RU" then "Начать шоу" else "Start show"
+			end
 			cta.AnchorPoint = Vector2.new(1, 1)
 			cta.Position = UDim2.new(1, -16, 1, -16)
 		else
@@ -1364,7 +1363,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 						celeb.Id .. "_" .. sItem.Id,
 						Localization.Get(currentLang, sItem.Key),
 						UDim2.new(0.333, -3, 1, 0),
-						if act then sItem.Col else Color3.new(1, 1, 1),
+						if act then sItem.Col else P.Surface,
 						if act then Color3.new(1, 1, 1) else P.Muted,
 						9,
 						function()

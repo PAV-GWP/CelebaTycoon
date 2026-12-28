@@ -122,6 +122,9 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	celebData.Listeners += listenersGain
 
 	local wasTutorial = concert.IsTutorial and profile.OnboardingStep < 4
+	if wasTutorial and payout > 0 then
+		player:SetAttribute("FirstShowAtBooth", true)
+	end
 	if profile.OnboardingStep < 4 then
 		profile.OnboardingStep = 4
 	end
@@ -192,12 +195,14 @@ function ConcertService.StartConcert(
 	local profile = session.Profile
 	local activeCelebId = profile.ActiveStageCeleb
 	if not activeCelebId or not profile.OwnedCelebs[activeCelebId] then
+		emit(player, "NeedArtist", {})
 		return false, "no_stage_celeb"
 	end
 
 	local isTutorial = profile.OnboardingStep < 4
 	local nowTime = os.time()
 	if not isTutorial and nowTime < (cooldownEndsAt[player] or 0) then
+		emit(player, "Cooldown", { Remaining = (cooldownEndsAt[player] or nowTime) - nowTime })
 		return false, "cooldown"
 	end
 

@@ -6,9 +6,19 @@
 
 > Единая контрольная точка проекта. Обновлять после каждого завершённого этапа.
 
-## Текущая фаза: **WIP-сборка v5 (`96×72` + 3D Касса + Шлагбаум + R15 + Звук + Кодекс фанатов) → передано коллеге на арт и финал QA**
+## Текущая фаза: **WIP-сборка v6 (`FirstShow_v6`: динамический двор `StarterYard`, сбор оборудования, разблокировка планшета, луч-проводник) + локальные фиксы `FaceAccessory` и `/rich`**
 
-### Последнее обновление (передача коллеге, v5)
+### Последнее обновление (`Celeba_FirstShow_v6` + пакеты моделей `Casting_01` / `Lookbook-02`)
+- [x] **Динамический двор по уровням (`src/server/Systems/StarterYard.luau` + `PlotService.luau`):** площадка и `AudioBounds` растут от компактного стартового двора `Lv.1` (`40×47`, временный забор `TemporaryFence`, паллетная сцена `FirstGig`, 4 прожектора, столик с `CashTin`, штатив `FieldRecorder`) до полных `96×72` на `Lv.5`; парковка со шлагбаумом открывается при `right == 48`.
+- [x] **Сбор оборудования вместо «мусора» (`PlotService.luau`, `Localization.luau`, `EconomyService.luau`, `QuestService.luau`):** `Trash_1..3` (ID сохранены для сейвов) оформлены как флайт-кейсы: `Старый микрофон`, `Планшет` (открывает планшет!) и `Сценический кабель`. Подбор мгновенный (`HoldDuration = 0`). В `QuestService` добавлены шаги `assign_stage` и `collect_show` (касса после первого шоу).
+- [x] **Луч-проводник и фидбек концерта (`OnboardingController.luau`, `ConcertService.luau`, `ConcertController.luau`, `CrowdController.luau`):** `GoalGuide` (`Beam`) ведёт игрока к `Trash_2`, `DJDesk`, `CashTin` и `BoothWindow`; добавлены события `NeedArtist` и `Cooldown`, флаг `FirstShowAtBooth`, тосты промахов/попаданий FX, вспышка `PointLight` на `ArtistAnchor` и компактная расстановка толпы для `StageLevel == 1`.
+- [x] **Разблокировка планшета и тёплая тёмная тема (`UIController.luau`, `TabletUI.luau`):** планшет скрыт до находки `Trash_2` (или `OnboardingStep >= 2` / наличия артиста) и автоматически прячется во время шоу; обновлён виджет-превью планшета справа снизу с обучающей плашкой `«F — открыть»`; цветовая схема переведена на тёплую тёмную палитру (`#272320` / `#39332E` / `#322B28`, акцент `#D19656`).
+- [x] **Локальные фиксы:** `CharacterFactory.luau` (`FrontAccessory` → `FaceAccessory` для очков `15736791518` / `121730727020320`) и `src/server/init.server.luau` (Studio-команды `/rich` и `/testrich` через `TextChatCommand` и `player.Chatted` под `RunService:IsStudio()`).
+- [ ] **Готовые локальные пакеты моделей (не в Git — `.rbxm` / `.rbxlx` в `.gitignore`, ещё не встроены в `CustomAssets`):**
+  - `Celeba_Casting_01.rbxm` (`Celeba-Casting`): 5 артистов (`12:12`, `GloomLord`, `CrazyK1d`, `IgorKryp`, `Bratan`), 4 фаната (`Fan_Stripes`, `Fan_Lilac`, `Fan_Skater`, `Fan_Green`), 4 объекта улицы (`WalnutBench`, `DuskLamp`, `Oak`, `OakSmall`) + каталог `Celeba_Casting_01.html`.
+  - `Fitting02.rbxm` (`Celeba-Lookbook-02`): обновлённые детализированные R15-образы всех 5 артистов (причёски без `WrapLayer`, приваренные 3D-детали, микрофон у `IgorKryp`, кастомные лица).
+
+### Предыдущее обновление (передача коллеге, v5)
 - [x] **Звук и строгая изоляция (`AudioZoneController.luau`):** все треки живут только на клиенте в `SoundService/MusicGroup`, `Looped = false` на концертных треках; проверка `AudioBounds` каждые `0.15с` (запас `2 studs`). Сервер управляет только атрибутами плота (`IsConcertActive`, `ConcertEndTime`, `ActiveArtistId`, `StageLevel`). При выходе с плота или конце шоу музыка затухает (`0.4–0.5с`), останавливается (`:Stop()`) и сбрасывается (`TimePosition = 0`), играет тихий `Ambient_City`.
 - [x] **R15-персонажи и анимации (`CharacterFactory.luau`):** нативный `Players:CreateHumanoidModelFromDescriptionAsync`, поддержка `AnimationConstraint.Transform` и `Motor6D.Transform` (фикс read-only `C0` в Roblox 2026!), 3-уровневый приоритет артистов (`CustomAssets/Artists/<Name>` → `AvatarUserId`/Catalog IDs → узнаваемый R15-силуэт: `1212`, `GloomLord`, `CrazyK1d`, `IgorKryp`, `Bratan`). Артист в режиме `Studio` стоит внутри стеклянной студии за пультом.
 - [x] **Живая R15-толпа (`CrowdController.luau` + `CrowdConfig.luau`):** `CustomAssets/Fans/` → реальные игроки/друзья/`FanStyleUserIds` (кэш `1 запрос / 0.25с`) → 18 Y2K/streetwear палитр. `2` прохожих на `Lv.1`, до `20` на `Lv.5`, пауза анимации дальше `120 studs`, разброс позиций и угла `±12°`.

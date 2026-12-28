@@ -14,6 +14,7 @@ local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
 local AssetHelper = require(Shared.Systems.AssetHelper)
 
+local Yard = require(script.Parent.Parent.Systems.StarterYard)
 local CharacterFactory = require(script.Parent.Parent.Systems.CharacterFactory)
 
 export type PlotHandle = {
@@ -21,6 +22,8 @@ export type PlotHandle = {
 	Model: Model,
 	Owner: Player?,
 	FloorBase: BasePart?,
+	StarterYard: Folder,
+	Origin: CFrame,
 	FenceWood: { BasePart },
 	FenceBrick: { BasePart },
 	CollectPad: BasePart?, -- now refers to TicketBooth counter window anchor!
@@ -102,6 +105,85 @@ local function makePart(
 	return part
 end
 
+-- Existing pickup IDs remain stable for saved profiles. All pieces hide with the case.
+local function kitParts(main: BasePart, index: number): { BasePart }
+	local parts: { BasePart } = { main }
+	local v, cf = Vector3.new, CFrame.new
+	local ink, steel = Color3.fromHex("192139"), Color3.fromHex("D8E2F3")
+	local accent = (
+		{ Color3.fromHex("FFBC47"), Color3.fromHex("35E5D2"), Color3.fromHex("FF683C") }
+	)[index]
+	local top = main.CFrame * cf(0, 0.9, 0)
+	local function piece(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		color: Color3,
+		material: Enum.Material?
+	): Part
+		local p = makePart(
+			main.Name .. "_" .. name,
+			size,
+			top * offset,
+			color,
+			main,
+			material,
+			false,
+			false
+		)
+		p.CanQuery = false
+		p.CanTouch = false
+		table.insert(parts, p)
+		return p
+	end
+	piece("Foam", v(2.68, 0.1, 2.68), cf(0, 0.05, 0), ink)
+	for _, side in { -1, 1 } do
+		piece("Edge", v(2.84, 0.2, 0.1), cf(0, 0.1, 1.35 * side), steel, Enum.Material.Metal)
+		piece("Edge", v(0.1, 0.2, 2.6), cf(1.35 * side, 0.1, 0), steel, Enum.Material.Metal)
+		piece("Latch", v(0.56, 0.46, 0.1), cf(0, -0.21, 1.41 * side), accent, Enum.Material.Neon)
+	end
+	if index == 1 then
+		local axis = CFrame.Angles(0, 0, math.rad(90))
+		piece("Stand", v(0.16, 1.3, 1.3), cf(0, 0.2, 0) * axis, steel, Enum.Material.Metal).Shape =
+			Enum.PartType.Cylinder
+		piece("Handle", v(1.35, 0.32, 0.32), cf(0, 0.95, 0) * axis, accent, Enum.Material.Metal).Shape =
+			Enum.PartType.Cylinder
+		piece("Grille", v(1.12, 1.22, 1.12), cf(0, 1.96, 0), steel, Enum.Material.Metal).Shape =
+			Enum.PartType.Ball
+		for _, y in { 1.8, 1.96, 2.12 } do
+			piece("Band", v(0.07, 1.13, 1.13), cf(0, y, 0) * axis, ink).Shape =
+				Enum.PartType.Cylinder
+		end
+	elseif index == 2 then
+		local face = cf(0, 0.92, 0) * CFrame.Angles(math.rad(-24), 0, 0)
+		piece("Tablet", v(2.22, 1.66, 0.2), face, steel, Enum.Material.Metal)
+		piece("Display", v(2, 1.44, 0.05), face * cf(0, 0, 0.12), ink)
+		for j, h in { 0.35, 0.62, 0.98, 0.48, 0.72 } do
+			piece(
+				"Meter",
+				v(0.16, h, 0.04),
+				face * cf((j - 3) * 0.3, 0, 0.16),
+				accent,
+				Enum.Material.Neon
+			)
+		end
+	else
+		for j = 1, 16 do
+			local theta = j * math.pi / 8
+			piece(
+				"Coil",
+				v(0.43, 0.24, 0.24),
+				CFrame.Angles(0, theta, 0) * cf(0, 0.24, 0.94),
+				accent
+			)
+		end
+		piece("Plug", v(1.1, 0.36, 0.36), cf(-0.2, 0.45, 0.35), ink).Shape = Enum.PartType.Cylinder
+		piece("Jack", v(0.76, 0.16, 0.16), cf(0.73, 0.45, 0.35), steel, Enum.Material.Metal).Shape =
+			Enum.PartType.Cylinder
+		piece("Lead", v(0.24, 0.22, 0.7), cf(-0.75, 0.38, 0.61), accent)
+	end
+	return parts
+end
 local function makeBillboard(
 	parent: BasePart,
 	text: string,
@@ -205,60 +287,52 @@ local function buildStudioBuildings(
 	local loft: { BasePart } = {}
 	local deskParts: { BasePart } = {}
 
-	-- Lv.1: скромная деревянная будка студии
-	table.insert(
-		shed,
-		makePart(
-			"ShedBody",
-			Vector3.new(13, 8.6, 17),
-			scf * CFrame.new(0, 4.3, 0),
-			Color3.fromRGB(128, 88, 54),
-			parent,
-			Enum.Material.WoodPlanks,
-			true,
-			true
-		)
+	-- A modest timber room with a real opening on the courtyard (+X) side.
+	local function wall(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		color: Color3,
+		mat: Enum.Material
+	): Part
+		local p = makePart(name, size, scf * offset, color, parent, mat, true, true)
+		table.insert(shed, p)
+		return p
+	end
+	local timber = Color3.fromHex("925F43")
+	local trim = Color3.fromHex("44372F")
+	local v, cf = Vector3.new, CFrame.new
+	local plank = Enum.Material.WoodPlanks
+	wall("Floor", v(13, 0.4, 17), cf(0, 0.2, 0), timber, plank)
+	wall("Back", v(0.45, 8.5, 17), cf(-6.28, 4.25, 0), timber, plank)
+	for _, s in { -1, 1 } do
+		wall("Return", v(13, 8.5, 0.45), cf(0, 4.25, s * 8.27), timber, plank)
+		wall("Frame", v(0.48, 8.5, 0.48), cf(6.25, 4.25, s * 5.5), trim, Enum.Material.Wood)
+	end
+	wall("Roof", v(14, 0.55, 18), cf(0, 8.68, 0), trim, plank)
+	wall("Apron", v(0.43, 1.6, 17), cf(6.25, 0.8, 0), timber, plank)
+	wall("Lintel", v(0.48, 1.25, 17), cf(6.25, 7.88, 0), trim, plank)
+	wall(
+		"ShedGlass",
+		v(0.16, 5.65, 16.55),
+		cf(6.22, 4.425, 0),
+		Color3.fromHex("C6D5D2"),
+		Enum.Material.Glass
 	)
-	table.insert(
-		shed,
-		makePart(
-			"ShedRoofL",
-			Vector3.new(8.2, 0.8, 18.6),
-			scf * CFrame.new(-3.2, 9.8, 0) * CFrame.Angles(0, 0, math.rad(24)),
-			Color3.fromRGB(92, 62, 40),
-			parent,
-			Enum.Material.WoodPlanks,
-			false,
-			false
-		)
+	wall("Sill", v(0.88, 0.2, 17), cf(6.25, 1.62, 0), trim, Enum.Material.Wood)
+	wall("Workbench", v(3.6, 0.35, 8), cf(1.8, 3.1, 0), timber, Enum.Material.Wood)
+	for _, s in { -1, 1 } do
+		wall("Cabinet", v(3, 2.8, 1.9), cf(1.8, 1.75, s * 2.8), trim, plank)
+		wall("Speaker", v(1, 1.6, 1), cf(1.3, 4.07, s * 2.8), trim, Enum.Material.Metal)
+	end
+	wall("Monitor", v(0.32, 2.1, 3.6), cf(1, 4.35, 0), trim, Enum.Material.Metal)
+	wall(
+		"Screen",
+		v(0.06, 1.8, 3.3),
+		cf(1.19, 4.35, 0),
+		Color3.fromHex("EEC384"),
+		Enum.Material.SmoothPlastic
 	)
-	table.insert(
-		shed,
-		makePart(
-			"ShedRoofR",
-			Vector3.new(8.2, 0.8, 18.6),
-			scf * CFrame.new(3.2, 9.8, 0) * CFrame.Angles(0, 0, math.rad(-24)),
-			Color3.fromRGB(92, 62, 40),
-			parent,
-			Enum.Material.WoodPlanks,
-			false,
-			false
-		)
-	)
-	table.insert(
-		shed,
-		makePart(
-			"ShedDoor",
-			Vector3.new(0.4, 6.4, 3.8),
-			scf * CFrame.new(6.55, 3.2, 0),
-			Color3.fromRGB(74, 48, 32),
-			parent,
-			Enum.Material.Wood,
-			false,
-			false
-		)
-	)
-
 	-- Lv.2+: просторная кирпично-стеклянная студия (16×22) с видимым пультом
 	table.insert(
 		loft,
@@ -548,7 +622,7 @@ local function buildTicketBooth(
 	plotCF: CFrame,
 	parent: Instance
 ): (BasePart, TextLabel, BillboardGui, ParticleEmitter)
-	local bcf = plotCF * CFrame.new(-15, 0, 29.5)
+	local bcf = plotCF * CFrame.new(-15, 0, 29.5) * CFrame.Angles(0, math.rad(34), 0)
 	local booth = Instance.new("Model")
 	booth.Name = "TicketBooth"
 
@@ -612,7 +686,30 @@ local function buildTicketBooth(
 		false,
 		false
 	)
-	windowAnchor.Transparency = 0.25
+	windowAnchor.Transparency = 0.5
+	local fascia = makePart(
+		"TicketSign",
+		Vector3.new(7.9, 1.1, 0.15),
+		bcf * CFrame.new(0, 7.25, 4.82) * CFrame.Angles(math.rad(16), 0, 0),
+		Color3.fromHex("50362C"),
+		booth,
+		Enum.Material.Wood,
+		false,
+		false
+	)
+	local sign = Instance.new("SurfaceGui")
+	sign.Face = Enum.NormalId.Back
+	sign.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sign.PixelsPerStud = 32
+	sign.Parent = fascia
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Text = "К А С С А"
+	text.TextScaled = true
+	text.Font = Enum.Font.GothamBold
+	text.TextColor3 = Color3.fromHex("FFE6B2")
+	text.Parent = sign
 	makePart(
 		"BoothRoof",
 		Vector3.new(8.6, 0.9, 7.2),
@@ -627,7 +724,7 @@ local function buildTicketBooth(
 		"BoothAwning",
 		Vector3.new(8.2, 0.55, 2.4),
 		bcf * CFrame.new(0, 7.6, 3.6) * CFrame.Angles(math.rad(16), 0, 0),
-		Color3.fromRGB(16, 185, 129),
+		Color3.fromHex("8C5238"),
 		booth,
 		Enum.Material.Fabric,
 		false,
@@ -899,7 +996,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	-- Благоустроенная асфальтовая парковка справа с выездом прямо на дорогу!
 	makePart(
 		"ParkingApron",
-		Vector3.new(28, 0.08, 30),
+		Vector3.new(26, 0.08, 30),
 		plotCF * CFrame.new(35, 0.04, 7),
 		Color3.fromRGB(68, 66, 72),
 		model,
@@ -1057,7 +1154,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		makePart(
 			"AFrameL",
 			Vector3.new(4.2, 4.6, 0.3),
-			plotCF * CFrame.new(22, 2.2, 29.4) * CFrame.Angles(math.rad(-10), 0, 0),
+			plotCF * CFrame.new(31, 2.2, 27.4) * CFrame.Angles(math.rad(-10), 0, 0),
 			Color3.fromRGB(142, 102, 62),
 			model,
 			Enum.Material.WoodPlanks,
@@ -1067,7 +1164,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		makePart(
 			"AFrameCard",
 			Vector3.new(3.4, 3.6, 0.35),
-			plotCF * CFrame.new(22, 2.4, 29.45) * CFrame.Angles(math.rad(-10), 0, 0),
+			plotCF * CFrame.new(31, 2.4, 27.45) * CFrame.Angles(math.rad(-10), 0, 0),
 			Color3.fromRGB(242, 232, 212),
 			model,
 			Enum.Material.SmoothPlastic,
@@ -1075,11 +1172,22 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			false
 		),
 	}
+	local poster = Instance.new("SurfaceGui")
+	poster.Face = Enum.NormalId.Back
+	poster.Parent = promoShed[2]
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 1)
+	title.BackgroundColor3 = Color3.fromHex("693E31")
+	title.TextColor3 = Color3.fromHex("FFE6BD")
+	title.Font = Enum.Font.GothamBlack
+	title.TextScaled = true
+	title.Text = "ПРОМО\nLIVE"
+	title.Parent = poster
 	local promoGroup: { BasePart } = {
 		makePart(
 			"PromoStand",
 			Vector3.new(1.0, 2.0, 1.0),
-			plotCF * CFrame.new(22, 1.0, 29),
+			plotCF * CFrame.new(31, 1.0, 27),
 			Color3.fromRGB(48, 46, 52),
 			model,
 			Enum.Material.Metal,
@@ -1089,7 +1197,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		makePart(
 			"PromoBoard",
 			Vector3.new(5.2, 7.6, 0.65),
-			plotCF * CFrame.new(22, 5.2, 29),
+			plotCF * CFrame.new(31, 5.2, 27),
 			Color3.fromRGB(255, 214, 128),
 			model,
 			Enum.Material.Neon,
@@ -1099,7 +1207,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		makePart(
 			"PromoFrame",
 			Vector3.new(6.0, 8.4, 0.45),
-			plotCF * CFrame.new(22, 5.2, 28.8),
+			plotCF * CFrame.new(31, 5.2, 26.8),
 			Color3.fromRGB(58, 44, 34),
 			model,
 			Enum.Material.Metal,
@@ -1161,7 +1269,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		"DJPanel",
 		Vector3.new(3.6, 0.3, 1.6),
 		plotCF * CFrame.new(-12.5, 2.9, -10.8),
-		Color3.fromRGB(96, 165, 250),
+		Color3.fromHex("D5A679"),
 		model,
 		Enum.Material.Neon,
 		false,
@@ -1169,7 +1277,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	)
 	local concertPrompt = Instance.new("ProximityPrompt")
 	concertPrompt.Name = "StartConcertPrompt"
-	concertPrompt.ActionText = "Начать шоу [C]"
+	concertPrompt.ActionText = "Начать шоу"
 	concertPrompt.ObjectText = "Пульт сцены"
 	concertPrompt.HoldDuration = 0.25
 	concertPrompt.MaxActivationDistance = 12
@@ -1303,43 +1411,52 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		UDim2.fromOffset(230, 40)
 	)
 
-	-- Стартовые ящики хлама (0.5с hold -> +$50 +20 XP)
+	local kitNames =
+		{ "Старый микрофон", "Планшет", "Сценический кабель" }
 	local trashParts: { [string]: BasePart } = {}
 	local trashGroups: { [string]: { BasePart } } = {}
 	local trashPrompts: { [string]: ProximityPrompt } = {}
+	local stops = { Vector3.new(-4.45, 0, 21), Vector3.new(4, 0, 15), Vector3.new(-4, 0, 8) }
 	for i, trashId in EconomyConfig.TrashIds do
-		local tcf = plotCF * CFrame.new((i - 2) * 9.0, 0.0, 21.0)
+		local tcf = plotCF * CFrame.new(stops[i])
 		local main = makePart(
 			trashId,
 			Vector3.new(2.8, 1.8, 2.8),
-			tcf * CFrame.new(0, 0.9, 0) * CFrame.Angles(0, math.rad(i * 22), 0),
-			Color3.fromRGB(196, 156, 86),
+			tcf * CFrame.new(0, 0.9, 0) * CFrame.Angles(0, math.rad(15), 0),
+			Color3.fromHex("F2AB4A"),
 			model,
 			Enum.Material.WoodPlanks,
 			true,
 			false
 		)
-		local scrap = makePart(
-			trashId .. "_Cable",
-			Vector3.new(1.5, 0.6, 1.5),
-			tcf * CFrame.new(1.1, 0.3, 0.8) * CFrame.Angles(0, math.rad(-18), 0),
-			Color3.fromRGB(58, 62, 72),
-			model,
-			Enum.Material.SmoothPlastic,
-			false,
-			false
-		)
+		local group = kitParts(main, i)
+		for _, side in { -1, 1 } do
+			local band = makePart(
+				"CaseBand",
+				Vector3.new(0.18, 1.86, 2.84),
+				main.CFrame * CFrame.new(side * 1.05, 0, 0),
+				Color3.fromHex("58493D"),
+				main,
+				Enum.Material.CorrodedMetal,
+				false,
+				false
+			)
+			table.insert(group, band)
+		end
+
 		local pp = Instance.new("ProximityPrompt")
 		pp.Name = "ClearTrashPrompt"
-		pp.ActionText = "Разобрать (+$50)"
-		pp.ObjectText = "Старый ящик"
-		pp.HoldDuration = 0.5
-		pp.MaxActivationDistance = 12
+		pp.ActionText = "Забрать (+$" .. EconomyConfig.TrashRewardCash .. ")"
+		pp.ObjectText = kitNames[i]
+		pp.UIOffset = Vector2.new(0, -68)
+		pp.HoldDuration = 0
+
+		pp.MaxActivationDistance = 10
 		pp.RequiresLineOfSight = false
 		pp.Enabled = false
 		pp.Parent = main
 		trashParts[trashId] = main
-		trashGroups[trashId] = { main, scrap }
+		trashGroups[trashId] = group
 		trashPrompts[trashId] = pp
 	end
 
@@ -1382,10 +1499,10 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			CharacterFactory.CreateArtist(celebDef.Id, artistStageCF, artistsFolder, true)
 	end
 
-	-- AudioBounds (99×32×75) + строгие серверные атрибуты
+	-- AudioBounds (resized per stage) + строгие серверные атрибуты
 	local zone = makePart(
 		"AudioBounds",
-		Vector3.new(99, 32, 75),
+		Vector3.new(96, 32, 72),
 		plotCF * CFrame.new(0, 15, 0),
 		Color3.new(1, 1, 1),
 		model,
@@ -1407,6 +1524,8 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		Model = model,
 		Owner = nil,
 		FloorBase = floorBase,
+		StarterYard = Yard.build(plotCF),
+		Origin = plotCF,
 		FenceWood = fenceWood,
 		FenceBrick = fenceBrick,
 		CollectPad = boothWindow,
@@ -1464,7 +1583,6 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			local cb = onPadTouchFn
 			if handle.Owner == player and cb then
 				cb(player)
-				cashBurst:Emit(18)
 			end
 		end)
 	end
@@ -1484,33 +1602,52 @@ local function applyVisualLevels(
 	animateCars: boolean
 )
 	local upgraded = stageLvl >= 2
-	local showLoft = upgraded or forceLoft
+	Yard.resize(plot, stageLvl, promoLvl, carsLvl)
+	local showLoft = stageLvl >= 3 or (upgraded and forceLoft)
+	local showShed = upgraded and not showLoft
+	local rig = plot.StarterYard:FindFirstChild("FieldRecorder")
+	if rig then
+		for _, part in rig:GetChildren() do
+			if part:IsA("BasePart") then
+				part.Transparency = if forceLoft then 0 else 1
+			end
+		end
+	end
 	if plot.FloorBase then
 		plot.FloorBase.Material = if upgraded
 			then Enum.Material.Cobblestone
 			else Enum.Material.Ground
 		plot.FloorBase.Color = if upgraded
 			then Color3.fromRGB(168, 152, 134)
-			else Color3.fromRGB(122, 114, 82)
+			else Color3.fromHex("A18A6B")
 	end
 	for _, p in plot.FenceWood do
-		p.Transparency = if upgraded then 1 else 0
-		p.CanCollide = not upgraded
+		p.Transparency = 1
+		p.CanCollide = false
 	end
 	for _, p in plot.FenceBrick do
-		p.Transparency = if upgraded then 0 else 1
-		p.CanCollide = upgraded and p.Name ~= "IronTop" and p.Name ~= "GateLamp"
+		p.Transparency = if stageLvl == 5 then 0 else 1
+		p.CanCollide = stageLvl == 5 and p.Name ~= "GateLamp"
+		local lamp = p:FindFirstChildOfClass("PointLight")
+		if lamp then
+			lamp.Enabled = stageLvl == 5
+		end
 	end
 	for _, p in plot.StudioShed do
-		p.Transparency = if showLoft then 1 else 0
-		p.CanCollide = not showLoft
+		p.Transparency = if not showShed then 1 elseif p.Name == "ShedGlass" then 0.76 else 0
+		p.CanCollide = showShed
 	end
 	for _, p in plot.StudioLoft do
 		p.Transparency = if showLoft then (if p.Name == "LoftGlass" then 0.62 else 0) else 1
 		p.CanCollide = showLoft and p.Name ~= "LoftGlass" and p.Name ~= "LoftCeilingLamp"
+		local lamp = p:FindFirstChildOfClass("PointLight")
+		if lamp then
+			lamp.Enabled = showLoft
+		end
 	end
 	for _, p in plot.StudioDeskParts do
 		p.Transparency = if showLoft then 0 else 1
+		p.CanCollide = false
 	end
 	if plot.StagePart then
 		plot.StagePart.Color = if upgraded
@@ -1526,6 +1663,7 @@ local function applyVisualLevels(
 		local visible = stageLvl >= tier
 		for _, p in plot.StageTierGroups[tier] do
 			p.Transparency = if visible then 0 else 1
+			p.CanCollide = visible and (p.Name == "TrussPost" or p.Name == "BackdropWall")
 		end
 	end
 	if plot.FanBarrier then
@@ -1533,6 +1671,7 @@ local function applyVisualLevels(
 	end
 	for _, p in plot.MicGroup do
 		p.Transparency = if micLvl >= 1 then 0 else 1
+		p.CanCollide = micLvl >= 1 and p.Name ~= "Cone"
 	end
 	for idx, lp in plot.LightParts do
 		lp.Transparency = if lightsLvl >= 1 then 0 else 1
@@ -1544,7 +1683,11 @@ local function applyVisualLevels(
 		end
 	end
 	for _, p in plot.PromoShed do
-		p.Transparency = if promoLvl >= 1 then 1 else 0
+		local poster = p:FindFirstChildOfClass("SurfaceGui")
+		if poster then
+			poster.Enabled = stageLvl >= 3 and promoLvl < 1
+		end
+		p.Transparency = if stageLvl < 3 or promoLvl >= 1 then 1 else 0
 	end
 	for _, p in plot.PromoGroup do
 		p.Transparency = if promoLvl >= 1 then 0 else 1
@@ -1714,6 +1857,7 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 	plot.Model:SetAttribute("StageLevel", profile.Upgrades.Stage or 1)
 	if plot.ConcertPrompt then
 		plot.ConcertPrompt.Enabled = profile.ActiveStageCeleb ~= nil
+			and not plot.Model:GetAttribute("IsConcertActive")
 	end
 
 	local studioPlaced = false

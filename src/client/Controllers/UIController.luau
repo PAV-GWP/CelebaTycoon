@@ -5,8 +5,8 @@
 --   • Верхний центр: тёмная капсула (#141824, 92%) + эквалайзер + таймер LIVE + Mute/Settings
 --   • Правый верх: единая белая карточка текущей цели (из QuestService) + до 3 iOS-тостов (4 сек)
 --   • Левый низ (ПК): [F]/[C]/[M] + Баланс + Уровень/XP без обрезки текста
---   • Правый низ (ПК): ТОЛЬКО торчащий планшет Space Gray (ховер +10 px, клик/F -> Back Out)
---   • Мобильные: хоткеи скрыты, баланс/уровень слева сверху, планшет левее Jump (-120 px)
+--   • Планшет у правого края после находки.
+--   • На мобильных хоткеи скрыты.
 
 local GuiService = game:GetService("GuiService")
 local LocalizationService = game:GetService("LocalizationService")
@@ -31,21 +31,21 @@ local TabletUI = require(script.Parent.TabletUI)
 local UIController = {}
 
 local PALETTE = {
-	Outline = Color3.fromHex("#E2E8F0"),
-	Capsule = Color3.fromHex("#141824"),
+	Outline = Color3.fromHex("#6E5E52"),
+	Capsule = Color3.fromHex("#241F1F"),
 	DarkCard = Color3.fromHex("#1E293B"),
-	White = Color3.fromHex("#FFFFFF"),
-	Soft = Color3.fromHex("#F3F6FA"),
-	TextDark = Color3.fromHex("#0F172A"),
-	TextMuted = Color3.fromHex("#64748B"),
+	White = Color3.fromHex("#322B28"),
+	Soft = Color3.fromHex("#493F39"),
+	TextDark = Color3.fromHex("#FFF7E8"),
+	TextMuted = Color3.fromHex("#D7C7B5"),
 	TextLight = Color3.fromHex("#F8FAFC"),
 	Green = Color3.fromHex("#10B981"),
-	GreenSoft = Color3.fromHex("#ECFDF5"),
-	GreenText = Color3.fromHex("#047857"),
+	GreenSoft = Color3.fromHex("#2E4339"),
+	GreenText = Color3.fromHex("#A9E4BE"),
 	Blue = Color3.fromHex("#2563EB"),
-	Gold = Color3.fromHex("#F59E0B"),
-	AmberSoft = Color3.fromHex("#FFFBEB"),
-	AmberText = Color3.fromHex("#B45309"),
+	Gold = Color3.fromHex("#D19656"),
+	AmberSoft = Color3.fromHex("#52402C"),
+	AmberText = Color3.fromHex("#F4D598"),
 	Alert = Color3.fromHex("#EF4444"),
 	Slate = Color3.fromHex("#475569"),
 }
@@ -140,7 +140,7 @@ local function spawnCashPopup(screenGui: ScreenGui, text: string, color: Color3)
 	lbl.Font = Enum.Font.GothamBlack
 	lbl.TextSize = 22
 	lbl.TextColor3 = color
-	lbl.TextStrokeColor3 = Color3.fromHex("#0F172A")
+	lbl.TextStrokeColor3 = Color3.fromHex("#FFF7E8")
 	lbl.TextStrokeTransparency = 0.55
 	lbl.Text = text
 	lbl.ZIndex = 30
@@ -184,6 +184,7 @@ function UIController.Init()
 	local currentState: any = nil
 	local muted = false
 	local goalCollapsed = false
+	local introduced = false
 	local tablet: TabletUI.TabletHandle
 	local settingsPanel: Frame
 	local isMobileMode = false
@@ -301,6 +302,7 @@ function UIController.Init()
 	goalCard.LayoutOrder = 1
 	goalCard.Size = UDim2.new(1, 0, 0, 80)
 	goalCard.BackgroundColor3 = PALETTE.White
+	goalCard.BackgroundTransparency = 0.13
 	goalCard.ClipsDescendants = true
 	goalCard.Parent = rightStack
 	corner(goalCard, 16)
@@ -350,7 +352,7 @@ function UIController.Init()
 	goalTitle.TextColor3 = PALETTE.TextDark
 	goalTitle.TextXAlignment = Enum.TextXAlignment.Left
 	goalTitle.TextTruncate = Enum.TextTruncate.AtEnd
-	goalTitle.Text = "Подготовь площадку"
+	goalTitle.Text = "Собери оборудование"
 	goalTitle.Parent = goalCard
 
 	local goalCondChip = Instance.new("TextLabel")
@@ -410,6 +412,7 @@ function UIController.Init()
 		card.LayoutOrder = toastCounter
 		card.Size = UDim2.new(1, 0, 0, 44)
 		card.BackgroundColor3 = PALETTE.White
+		card.BackgroundTransparency = 0.13
 		card.Parent = toastContainer
 		corner(card, 14)
 		stroke(card, PALETTE.Outline, 1)
@@ -538,6 +541,7 @@ function UIController.Init()
 	cashCard.LayoutOrder = 2
 	cashCard.Size = UDim2.new(1, 0, 0, 56)
 	cashCard.BackgroundColor3 = PALETTE.White
+	cashCard.BackgroundTransparency = 0.13
 	cashCard.Parent = leftHud
 	corner(cashCard, 18)
 	stroke(cashCard, PALETTE.Outline, 1)
@@ -583,6 +587,7 @@ function UIController.Init()
 	lvlCard.LayoutOrder = 3
 	lvlCard.Size = UDim2.new(1, 0, 0, 58)
 	lvlCard.BackgroundColor3 = PALETTE.White
+	lvlCard.BackgroundTransparency = 0.13
 	lvlCard.Parent = leftHud
 	corner(lvlCard, 18)
 	stroke(lvlCard, PALETTE.Outline, 1)
@@ -642,60 +647,183 @@ function UIController.Init()
 	corner(xpFill, 4)
 	xpFill.Parent = xpBg
 
-	-- ===== Bottom-Right: ONLY the Space Gray Peeking Tablet (hover +10 px!) =====
-	local peekBasePos = UDim2.new(1, -14, 1, -2)
-	local peekHoverOffset = -10
-
-	local peekTablet = Instance.new("TextButton")
-	peekTablet.Name = "PhoneBtn"
-	peekTablet.Size = UDim2.fromOffset(214, 76)
-	peekTablet.AnchorPoint = Vector2.new(1, 1)
-	peekTablet.Position = peekBasePos
-	peekTablet.BackgroundColor3 = Color3.fromHex("#374151") -- Space Gray bezel
-	peekTablet.AutoButtonColor = false
-	peekTablet.Text = ""
-	peekTablet.ClipsDescendants = false
-	peekTablet.Parent = screenGui
-	corner(peekTablet, 16)
-	stroke(peekTablet, Color3.fromHex("#1F2937"), 1, 0.25)
-	attachSpring(peekTablet)
-
-	local peekScreen = Instance.new("Frame")
-	peekScreen.Size = UDim2.new(1, -10, 1, -10)
-	peekScreen.Position = UDim2.fromOffset(5, 5)
-	peekScreen.BackgroundColor3 = PALETTE.Soft
-	corner(peekScreen, 12)
-	peekScreen.Parent = peekTablet
-
-	local peekTop = Instance.new("TextLabel")
-	peekTop.Size = UDim2.new(1, -12, 0, 18)
-	peekTop.Position = UDim2.fromOffset(6, 3)
-	peekTop.BackgroundTransparency = 1
-	peekTop.Font = Enum.Font.GothamBold
-	peekTop.TextSize = 10
-	peekTop.TextColor3 = PALETTE.TextMuted
-	peekTop.Text = "19:45 • Планшет [F]"
-	peekTop.Parent = peekScreen
-
-	local miniRow = Instance.new("Frame")
-	miniRow.Size = UDim2.new(1, -14, 0, 34)
-	miniRow.Position = UDim2.fromOffset(7, 25)
-	miniRow.BackgroundTransparency = 1
-	miniRow.Parent = peekScreen
-
-	local miniLay = Instance.new("UIListLayout")
-	miniLay.FillDirection = Enum.FillDirection.Horizontal
-	miniLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	miniLay.Padding = UDim.new(0, 6)
-	miniLay.Parent = miniRow
-
-	for _, colHex in { "#2563EB", "#F59E0B", "#10B981", "#E11D48" } do
-		local sq = Instance.new("Frame")
-		sq.Size = UDim2.fromOffset(39, 32)
-		sq.BackgroundColor3 = Color3.fromHex(colHex)
-		corner(sq, 9)
-		sq.Parent = miniRow
+	local function hasTablet(state: any): boolean
+		return state ~= nil
+			and (
+				state.TrashCleared.Trash_2 == true
+				or state.OnboardingStep >= 2
+				or next(state.OwnedCelebs) ~= nil
+			)
 	end
+	local peekTablet = Instance.new("TextButton")
+	peekTablet.Name = "BackstageTablet"
+	peekTablet.AnchorPoint = Vector2.new(1, 0)
+	peekTablet.Text = ""
+	peekTablet.Visible = false
+	peekTablet.AutoButtonColor = false
+	peekTablet.BackgroundColor3 = Color3.fromHex("211F1D")
+	peekTablet.Parent = screenGui
+	corner(peekTablet, 17)
+	stroke(peekTablet, Color3.fromHex("827669"), 2)
+	local glass = Instance.new("Frame")
+	glass.Size = UDim2.new(1, -14, 1, -18)
+	glass.Position = UDim2.fromOffset(7, 10)
+	glass.BackgroundColor3 = Color3.new(1, 1, 1)
+	glass.Parent = peekTablet
+	corner(glass, 11)
+	local wash = Instance.new("UIGradient")
+	wash.Color = ColorSequence.new(Color3.fromHex("332E2A"), Color3.fromHex("634736"))
+	wash.Rotation = 32
+	wash.Parent = glass
+	local lens = Instance.new("Frame")
+	lens.Size = UDim2.fromOffset(5, 5)
+	lens.Position = UDim2.new(0.5, -2, 0, 3)
+	lens.BackgroundColor3 = Color3.fromHex("56627A")
+	lens.Parent = peekTablet
+	corner(lens, 3)
+	local function lockLabel(size: number): TextLabel
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.TextColor3 = Color3.fromHex("FFF3DF")
+		label.Font = Enum.Font.GothamMedium
+		label.TextSize = size
+		label.Text = ""
+		label.Parent = glass
+		return label
+	end
+	local power = Instance.new("TextButton")
+	power.Text = ""
+	power.BackgroundColor3 = Color3.fromHex("A99683")
+	power.Size = UDim2.fromOffset(5, 22)
+	power.Position = UDim2.new(1, -1, 0, 19)
+	power.Parent = peekTablet
+	corner(power, 2)
+	local openHint = lockLabel(12)
+	openHint.TextXAlignment = Enum.TextXAlignment.Left
+	openHint.Size = UDim2.fromOffset(78, 16)
+	openHint.Position = UDim2.fromOffset(9, 4)
+	local clock = lockLabel(31)
+	clock.Size = UDim2.new(1, 0, 0, 40)
+	clock.Position = UDim2.fromOffset(0, 23)
+	clock.Text = os.date("%H:%M") :: string
+	local lockStatus = lockLabel(11)
+	lockStatus.Size = UDim2.new(1, 0, 0, 18)
+	lockStatus.Position = UDim2.fromOffset(0, 64)
+	local cell = Instance.new("Frame")
+	cell.BackgroundTransparency = 1
+	cell.Size = UDim2.fromOffset(19, 9)
+	cell.Position = UDim2.new(1, -30, 0, 8)
+	cell.Parent = glass
+	corner(cell, 2)
+	stroke(cell, PALETTE.TextLight, 1)
+	local charge = Instance.new("Frame")
+	charge.BorderSizePixel = 0
+	charge.Size = UDim2.fromOffset(13, 5)
+	charge.Position = UDim2.fromOffset(2, 2)
+	charge.BackgroundColor3 = PALETTE.TextLight
+	charge.Parent = cell
+	local pin = charge:Clone()
+	pin.Size = UDim2.fromOffset(2, 4)
+	pin.Position = UDim2.fromOffset(21, 2)
+	pin.Parent = cell
+	local coach = Instance.new("TextButton")
+	coach.Font = Enum.Font.GothamMedium
+	coach.TextSize = 13
+	coach.TextColor3 = Color3.fromHex("FFE6BB")
+	coach.AutoButtonColor = false
+	coach.Parent = peekTablet
+	coach.AnchorPoint = Vector2.new(1, 1)
+	coach.Position = UDim2.new(1, 0, 0, -9)
+	coach.BackgroundColor3 = Color3.fromHex("302A25")
+	coach.BackgroundTransparency = 0.08
+	coach.Visible = false
+	coach.ZIndex = 6
+	corner(coach, 10)
+	local openedOnce = false
+	local liftedOnce = false
+	local lifting = false
+	local function coachText(touch: boolean, ru: boolean): string
+		if touch then
+			return if ru then "Нажми, чтобы открыть" else "Tap to open"
+		end
+		return if ru then "F — открыть" else "F — Open"
+	end
+	local raised = false
+	local motion: Tween? = nil
+	local function positionTablet()
+		local touch = UserInputService.TouchEnabled
+		local gap = if touch then (if screenGui.AbsoluteSize.Y >= 500 then 170 else 120) else 18
+		local width = if isMobileMode
+			then math.clamp(screenGui.AbsoluteSize.X - gap - 112, 104, 156)
+			else 208
+		peekTablet.Size = UDim2.fromOffset(width, 142)
+		openHint.Text = if touch then "" else "F · Open"
+		clock.TextSize = if touch then 22 else 31
+		clock.Position = UDim2.fromOffset(0, if touch then 9 else 23)
+		local target = UDim2.new(
+			1,
+			-gap,
+			1,
+			if raised and not touch then -101 elseif lifting then -84 else -56
+		)
+		if motion and motion.PlaybackState == Enum.PlaybackState.Playing then
+			return
+		end
+		peekTablet.Position = target
+	end
+	local function slide(up: boolean)
+		local gap = -peekTablet.Position.X.Offset
+		if motion then
+			motion:Cancel()
+		end
+		local target = UDim2.new(1, -gap, 1, if up then -101 elseif lifting then -84 else -56)
+		if GuiService.ReducedMotionEnabled then
+			peekTablet.Position = target
+			return
+		end
+		local tw = TweenService:Create(
+			peekTablet,
+			TweenInfo.new(
+				if lifting then 0.38 else 0.19,
+				Enum.EasingStyle.Quad,
+				Enum.EasingDirection.Out
+			),
+			{ Position = target }
+		)
+		motion = tw
+		tw:Play()
+	end
+	local function hover(up: boolean)
+		if UserInputService.TouchEnabled or raised == up then
+			return
+		end
+		raised = up
+		slide(up)
+	end
+	local function updateCoach(visible: boolean)
+		coach.Visible = visible and not openedOnce
+		if not coach.Visible then
+			return
+		end
+		local touch = UserInputService.TouchEnabled
+		coach.Text = coachText(touch, lang == "RU")
+		coach.Size = UDim2.fromOffset(if touch then 169 else 116, 30)
+		if not liftedOnce then
+			liftedOnce = true
+			lifting = true
+			slide(raised)
+			task.delay(1.65, function()
+				lifting = false
+				slide(raised)
+			end)
+		end
+	end
+	peekTablet.MouseEnter:Connect(function()
+		hover(true)
+	end)
+	peekTablet.MouseLeave:Connect(function()
+		hover(false)
+	end)
 
 	local peekBadge = Instance.new("TextLabel")
 	peekBadge.Size = UDim2.fromOffset(22, 22)
@@ -709,42 +837,30 @@ function UIController.Init()
 	peekBadge.Visible = false
 	peekBadge.ZIndex = 5
 	corner(peekBadge, 11)
-	stroke(peekBadge, PALETTE.White, 1.5)
+	stroke(peekBadge, PALETTE.TextLight, 1.5)
 	peekBadge.Parent = peekTablet
 
-	peekTablet.MouseEnter:Connect(function()
-		if isMobileMode or GuiService.ReducedMotionEnabled then
+	local lastToggle = -1
+	local function toggleKit()
+		if os.clock() - lastToggle < 0.16 then
 			return
 		end
-		TweenService
-			:Create(
-				peekTablet,
-				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{
-					Position = UDim2.new(
-						peekBasePos.X.Scale,
-						peekBasePos.X.Offset,
-						peekBasePos.Y.Scale,
-						peekBasePos.Y.Offset + peekHoverOffset
-					),
-				}
-			)
-			:Play()
-	end)
-	peekTablet.MouseLeave:Connect(function()
-		if isMobileMode or GuiService.ReducedMotionEnabled then
+		lastToggle = os.clock()
+		if
+			not tablet.IsOpen() and (not hasTablet(currentState) or ConcertController.IsActive())
+		then
 			return
 		end
-		TweenService:Create(
-			peekTablet,
-			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Position = peekBasePos }
-		):Play()
-	end)
-	peekTablet.Activated:Connect(function()
 		AudioController.PlaySfx("UiClick")
 		tablet.Toggle()
-	end)
+		if tablet.IsOpen() then
+			openedOnce = true
+		end
+		peekTablet.Visible = false
+	end
+	peekTablet.Activated:Connect(toggleKit)
+	power.Activated:Connect(toggleKit)
+	coach.Activated:Connect(toggleKit)
 
 	-- ===== Responsive PC vs Mobile Layout =====
 	local function applyResponsiveLayout()
@@ -752,6 +868,7 @@ function UIController.Init()
 		isMobileMode = touchOnly
 			or (screenGui.AbsoluteSize.X > 0 and screenGui.AbsoluteSize.X < 880)
 		ConcertController.SetMobileLayout(isMobileMode)
+		positionTablet()
 
 		if isMobileMode then
 			keysBox.Visible = false
@@ -760,9 +877,6 @@ function UIController.Init()
 			leftHud.Size = UDim2.fromOffset(238, 122)
 			rightStack.Position = UDim2.new(1, -12, 0, 12)
 			rightStack.Size = UDim2.fromOffset(232, 220)
-			peekBasePos = UDim2.new(1, -120, 1, -6)
-			peekTablet.Position = peekBasePos
-			peekTablet.Size = UDim2.fromOffset(184, 64)
 		else
 			keysBox.Visible = true
 			leftHud.AnchorPoint = Vector2.new(0, 1)
@@ -770,9 +884,6 @@ function UIController.Init()
 			leftHud.Size = UDim2.fromOffset(278, 224)
 			rightStack.Position = UDim2.new(1, -14, 0, 62)
 			rightStack.Size = UDim2.fromOffset(266, 260)
-			peekBasePos = UDim2.new(1, -14, 1, -2)
-			peekTablet.Position = peekBasePos
-			peekTablet.Size = UDim2.fromOffset(214, 76)
 		end
 	end
 
@@ -1033,7 +1144,74 @@ function UIController.Init()
 		goalSmall.Text = if lang == "RU" then "ТЕКУЩЕЕ ЗАДАНИЕ" else "CURRENT GOAL"
 		if q then
 			goalTitle.Text = if lang == "RU" then q.TitleRu else q.TitleEn
-			goalCondChip.Text = string.format("  %d / %d  ", q.Progress, q.Target)
+			local touch = UserInputService.TouchEnabled
+			if q.Id == "first_concert" then
+				goalSmall.Text = if touch
+					then (if lang == "RU"
+						then "У ПУЛЬТА · УДЕРЖИВАЙ"
+						else "HOLD AT THE DESK")
+					else (if lang == "RU"
+						then "ЗАЖМИ E · ИЛИ C ИЗДАЛЕКА"
+						else "HOLD E · OR C ANYWHERE")
+			elseif q.Id == "first_concert_fx" then
+				goalSmall.Text = if touch
+					then (if lang == "RU" then "КОСНИСЬ FX ВНИЗУ" else "TAP FX BELOW")
+					else (if lang == "RU"
+						then "ПРОБЕЛ ВО ВРЕМЯ FX"
+						else "SPACE DURING FX")
+			elseif q.Id == "collect_show" then
+				goalSmall.Text = if lang == "RU"
+					then "ИДИ ПО ЛИНИИ"
+					else "FOLLOW THE LINE"
+			elseif q.Id == "sign_first" or q.Id == "assign_stage" then
+				goalSmall.Text = if lang == "RU"
+					then "ПЛАНШЕТ → АРТИСТЫ"
+					else "TABLET → ARTISTS"
+			elseif q.Id == "prep_venue" then
+				if not introduced and q.Progress == 0 then
+					introduced = true
+					showToast(
+						if lang == "RU"
+							then "У нас один вечер и пустой двор. Собери звук для первого шоу."
+							else "One night, one empty yard. Find the gear for your first gig.",
+						PALETTE.Gold
+					)
+				end
+				for index, id in EconomyConfig.TrashIds do
+					if not state.TrashCleared[id] then
+						local names = if lang == "RU"
+							then {
+								"Старый микрофон",
+								"Планшет",
+								"Сценический кабель",
+							}
+							else { "Vintage microphone", "Tablet", "Stage cable" }
+						goalTitle.Text = if id == "Trash_2"
+							then (if lang == "RU"
+								then "Ящик с планшетом"
+								else "Tablet case")
+							else names[index]
+						break
+					end
+				end
+				goalSmall.Text = if state.TrashCleared.Trash_1
+						and not state.TrashCleared.Trash_2
+					then (if lang == "RU"
+						then "ПОДОЙДИ ПО ЛИНИИ"
+						else "FOLLOW THE LINE")
+					elseif isMobileMode then (if lang == "RU"
+						then "КОСНИСЬ «ЗАБРАТЬ»"
+						else "TAP TO COLLECT")
+					else (if lang == "RU"
+						then "НАЖМИ E У ЯЩИКА"
+						else "PRESS E AT A CASE")
+			end
+			goalCondChip.Text = if q.Id == "collect_show"
+				then "  $" .. math.floor(state.RegisterCash) .. "  "
+				elseif q.Id == "first_concert_fx" then "  +25% " .. (if lang == "RU"
+					then "хайпа"
+					else "hype") .. "  "
+				else string.format("  %d / %d  ", q.Progress, q.Target)
 			if q.Price then
 				goalPriceChip.Visible = true
 				goalPriceChip.Text = "  $" .. EconomyMath.formatNumber(q.Price) .. "  "
@@ -1043,7 +1221,11 @@ function UIController.Init()
 		end
 
 		keysHdr.Text = if lang == "RU" then "УПРАВЛЕНИЕ" else "CONTROLS"
-		hintLabels[1].Text = if lang == "RU" then "Открыть планшет" else "Open tablet"
+		hintLabels[1].Text = if hasTablet(state)
+			then (if lang == "RU" then "Открыть планшет" else "Open tablet")
+			else (if lang == "RU"
+				then "Сначала найди планшет"
+				else "Find the tablet first")
 		hintLabels[2].Text = if lang == "RU"
 			then "Запустить концерт"
 			else "Start concert"
@@ -1083,8 +1265,7 @@ function UIController.Init()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F then
-			AudioController.PlaySfx("UiClick")
-			tablet.Toggle()
+			toggleKit()
 		elseif input.KeyCode == Enum.KeyCode.C then
 			AudioController.PlaySfx("UiClick")
 			c2s.StartConcert:FireServer("Cash")
@@ -1106,12 +1287,25 @@ function UIController.Init()
 	screenGui.Parent = playerGui
 	applyResponsiveLayout()
 
-	-- Обновление капсулы (эквалайзер + таймер LIVE + часы на торчащем планшете)
+	-- Live HUD
 	task.spawn(function()
 		while screenGui.Parent do
 			task.wait(0.2)
 			local t = os.clock()
 			local live = ConcertController.IsActive()
+			if tablet.IsOpen() then
+				openedOnce = true
+			end
+			if live and tablet.IsOpen() then
+				tablet.SetOpen(false)
+			end
+			if live or tablet.IsOpen() then
+				hover(false)
+			end
+			if peekTablet.Visible then
+				clock.Text = os.date("%H:%M") :: string
+				lockStatus.Text = if lang == "RU" then "Готов к работе" else "Ready"
+			end
 			for idx, bar in eqBars do
 				local h = if live
 					then 6 + math.abs(math.sin(t * 9 + idx * 1.4)) * 13
@@ -1120,15 +1314,8 @@ function UIController.Init()
 				bar.BackgroundColor3 = if live then PALETTE.Gold else PALETTE.Green
 			end
 
-			local clockStr = os.date("%H:%M")
-			peekTop.Text = clockStr
-				.. (
-					if isMobileMode
-						then (if lang == "RU" then " • Планшет" else " • Tablet")
-						else (if lang == "RU"
-							then " • Планшет [F]"
-							else " • Tablet [F]")
-				)
+			peekTablet.Visible = hasTablet(currentState) and not live and not tablet.IsOpen()
+			updateCoach(peekTablet.Visible)
 
 			-- Строгая синхронизация верхней капсулы с AudioZoneController!
 			local status = AudioController.GetHudStatus()
@@ -1191,13 +1378,43 @@ function UIController.Init()
 			local amt = if type(params) == "table" and params.amount then params.amount else 0
 			if amt > 0 then
 				spawnCashPopup(screenGui, "+$" .. EconomyMath.formatNumber(amt), PALETTE.Green)
-				showToast("+$" .. EconomyMath.formatNumber(amt), PALETTE.Green)
+				if params.firstShow then
+					local waitSec = params.waitSec or 0
+					local nextShow = if lang == "RU"
+						then (if waitSec > 0
+							then "Второе шоу через " .. waitSec .. " с"
+							else "Второе шоу доступно")
+						else (if waitSec > 0
+							then "Next show in " .. waitSec .. "s"
+							else "Next show ready")
+					showToast(
+						nextShow
+							.. (
+								if lang == "RU"
+									then " · попробуй 4 из 4 FX"
+									else " · aim for 4/4 FX"
+							),
+						PALETTE.Green
+					)
+				else
+					showToast("+$" .. EconomyMath.formatNumber(amt), PALETTE.Green)
+				end
 			end
 			return
 		elseif key == "NOTIFY_TRASH_CLEARED" then
 			accent = PALETTE.Gold
 			AudioController.PlaySfx("TrashClear")
 			spawnCashPopup(screenGui, "+$" .. EconomyConfig.TrashRewardCash, PALETTE.Gold)
+			if type(params) == "table" and type(params.item) == "string" then
+				showToast(
+					Localization.Get(lang, params.item)
+						.. " • +"
+						.. EconomyConfig.TrashRewardXp
+						.. " XP",
+					accent
+				)
+				return
+			end
 		elseif key == "NOTIFY_LEVEL_UP" then
 			accent = PALETTE.Gold
 			AudioController.PlaySfx("LevelUp")

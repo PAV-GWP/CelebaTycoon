@@ -624,7 +624,7 @@ function CharacterFactory.CreateArtist(
 				desc.HairAccessory = table.concat(app.HairIds, ",")
 			end
 			if app.AccessoryIds and #app.AccessoryIds > 0 then
-				desc.FrontAccessory = table.concat(app.AccessoryIds, ",")
+				desc.FaceAccessory = table.concat(app.AccessoryIds, ",")
 			end
 		end
 		desc.HeightScale = 1.0

@@ -18,6 +18,53 @@ highlight.FillTransparency = 0.45
 highlight.OutlineTransparency = 0
 highlight.Parent = nil
 
+local guide = Instance.new("Beam")
+guide.Name = "GoalGuide"
+guide.FaceCamera = true
+guide.Width0 = 0.09
+guide.Width1 = 0.24
+guide.Color = ColorSequence.new(Color3.fromHex("FFB766"))
+guide.Transparency = NumberSequence.new(0.22)
+guide.LightEmission = 0.45
+local function updateGuide()
+	local target = highlight.Adornee
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if
+		guide.Attachment0
+		and guide.Attachment0.Parent == root
+		and guide.Attachment1
+		and guide.Attachment1.Parent == target
+		and root
+		and target
+	then
+		return
+	end
+	guide.Parent = nil
+	if guide.Attachment0 then
+		guide.Attachment0:Destroy()
+	end
+	if guide.Attachment1 then
+		guide.Attachment1:Destroy()
+	end
+	if
+		not target
+		or not table.find({ "Trash_2", "DJDesk", "CashTin", "BoothWindow" }, target.Name)
+		or not target:IsA("BasePart")
+		or not root
+	then
+		return
+	end
+	local origin = Instance.new("Attachment")
+	origin.Position = Vector3.new(0, -1.9, 0)
+	origin.Parent = root
+	local destination = Instance.new("Attachment")
+	destination.Parent = target
+	guide.Attachment0 = origin
+	guide.Attachment1 = destination
+	guide.Parent = Workspace
+end
+
 local function findOwnedPlot(): Model?
 	local plots = Workspace:FindFirstChild("Plots")
 	if not plots then
@@ -73,6 +120,7 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 	local plot = findOwnedPlot()
 	if not plot then
 		highlight.Adornee = nil
+		updateGuide()
 		highlight.Parent = nil
 		return
 	end
@@ -85,27 +133,33 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 				if tp then
 					highlight.Adornee = tp
 					highlight.Parent = plot
+					updateGuide()
 					return
 				end
 			end
 		end
-	elseif step == 3 or (state.ActiveStageCeleb ~= nil and step < 4) then
+	elseif state.Quest and state.Quest.Id == "first_concert" then
 		local desk = plot:FindFirstChild("DJDesk")
 		if desk then
 			highlight.Adornee = desk
 			highlight.Parent = plot
+			updateGuide()
 			return
 		end
-	elseif step >= 4 and (state.RegisterCash or 0) >= 25 then
-		local pad = plot:FindFirstChild("CollectPad")
+	elseif state.Quest and state.Quest.Id == "collect_show" then
+		local booth = plot:FindFirstChild("TicketBooth")
+		local pad = plot:FindFirstChild("CashTin", true)
+			or (booth and booth:FindFirstChild("BoothWindow"))
 		if pad then
 			highlight.Adornee = pad
 			highlight.Parent = plot
+			updateGuide()
 			return
 		end
 	end
 
 	highlight.Adornee = nil
+	updateGuide()
 	highlight.Parent = nil
 end
 

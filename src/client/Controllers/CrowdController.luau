@@ -229,7 +229,10 @@ function CrowdController.LayoutForPlot(plot: Model, concertMode: boolean, stageL
 	if not plot.PrimaryPart then
 		return
 	end
-	local origin = plot.PrimaryPart.CFrame
+	local originAttr = plot:GetAttribute("YardOrigin")
+	local origin: CFrame = if typeof(originAttr) == "CFrame"
+		then originAttr
+		else plot.PrimaryPart.CFrame
 	local anchorPart = plot:FindFirstChild("ArtistAnchor")
 	local stageTarget = if anchorPart and anchorPart:IsA("BasePart")
 		then anchorPart.Position
@@ -252,9 +255,16 @@ function CrowdController.LayoutForPlot(plot: Model, concertMode: boolean, stageL
 			local cols = if concertMode then 5 else 3
 			local row = math.floor((i - 1) / cols)
 			local col = (i - 1) % cols
-			local spreadX = if concertMode then 5.2 else 8.0
+			local spreadX = if stageLevel == 1 then 3.3 elseif concertMode then 5.2 else 8.0
 			local fx = (col - (cols - 1) * 0.5) * spreadX + rng:NextNumber(-1.6, 1.6)
-			local fz = (if concertMode then -2.6 else 3.5) + row * 4.1 + rng:NextNumber(-1.2, 1.2)
+			local fz = (
+				if stageLevel == 1
+					then (if concertMode then 3.5 else 11)
+					elseif concertMode then -2.6
+					else 3.5
+			)
+				+ row * 4.1
+				+ rng:NextNumber(-1.2, 1.2)
 			local worldPos = (origin * CFrame.new(fx, 1, fz)).Position
 			local yawJitter = math.rad(rng:NextNumber(-12, 12))
 			local lookCF = CFrame.lookAt(

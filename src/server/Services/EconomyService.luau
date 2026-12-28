@@ -244,7 +244,11 @@ function EconomyService.ClearTrash(player: Player, trashId: string): boolean
 	end
 
 	PlotService.ApplyProfileVisuals(player, profile)
-	EconomyService.Notify(player, "NOTIFY_TRASH_CLEARED", { cash = EconomyConfig.TrashRewardCash })
+	EconomyService.Notify(
+		player,
+		"NOTIFY_TRASH_CLEARED",
+		{ cash = EconomyConfig.TrashRewardCash, item = trashId }
+	)
 	if leveled then
 		EconomyService.Notify(player, "NOTIFY_LEVEL_UP")
 	end
@@ -278,13 +282,23 @@ function EconomyService.CollectRegister(player: Player, requireDistance: boolean
 		end
 	end
 
+	local firstShow = player:GetAttribute("FirstShowAtBooth") == true
+	if firstShow then
+		player:SetAttribute("FirstShowAtBooth", nil)
+	end
 	profile.RegisterCash -= whole
 	profile.Cash += whole
 	profile.TotalEarned += whole
 	LevelService.SyncLeaderstats(player, profile)
 	PlotService.EmitCashBurst(player)
 	PlotService.ApplyProfileVisuals(player, profile)
-	EconomyService.Notify(player, "NOTIFY_CASH_COLLECTED", { amount = whole })
+	EconomyService.Notify(player, "NOTIFY_CASH_COLLECTED", {
+		amount = whole,
+		firstShow = firstShow,
+		waitSec = if concertCooldownProvider
+			then math.max(0, concertCooldownProvider(player) - os.time())
+			else 0,
+	})
 	EconomyService.PushState(player, true)
 	return true
 end
