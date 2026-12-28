@@ -18,6 +18,23 @@ export type CelebRequirements = {
 	read Cars: number?,
 }
 
+export type FallbackStyleId = "1212" | "GloomLord" | "CrazyK1d" | "IgorKryp" | "Bratan"
+
+export type CelebAppearance = {
+	read SkinColor: { number },
+	read Torso: { number },
+	read Arms: { number },
+	read Legs: { number },
+	read Hair: { number },
+	read Accent: { number },
+	read ShirtId: number?,
+	read PantsId: number?,
+	read HairIds: { number }?,
+	read AccessoryIds: { number }?,
+	read FaceId: number?,
+	read FallbackStyle: FallbackStyleId,
+}
+
 export type CelebDef = {
 	read Id: string,
 	read Region: "RU" | "EN",
@@ -31,7 +48,10 @@ export type CelebDef = {
 	read StudioDurationSec: number,
 	read AudioAssetId: string,
 	read ModelName: string,
+	read CustomAssetName: FallbackStyleId,
+	read AvatarUserId: number?,
 	read Requirements: CelebRequirements,
+	read Appearance: CelebAppearance,
 }
 
 local ROLE_BONUSES: { [CelebRole]: RoleBonus } = {
@@ -55,7 +75,10 @@ local ROLE_BONUSES: { [CelebRole]: RoleBonus } = {
 	}),
 }
 
--- Оригинальные вымышленные персонажи (заглушки перед финальным редизайном образов).
+-- 5 оригинальных вымышленных артистов с приоритетной схемой R15-образов:
+--   1) ReplicatedStorage/CustomAssets/Artists/<CustomAssetName>
+--   2) AvatarUserId / Appearance Catalog IDs (опционально)
+--   3) Умный R15-силуэт (FallbackStyle) через CreateHumanoidModelFromDescriptionAsync
 local CELEBS: { CelebDef } = {
 	table.freeze({
 		Id = "twelve_twelve",
@@ -67,14 +90,28 @@ local CELEBS: { CelebDef } = {
 		BasePassivePerSec = 5,
 		BaseConcertPayout = 160,
 		BaseConcertListeners = 20,
-		StudioDurationSec = 60,
+		StudioDurationSec = 45,
 		AudioAssetId = "rbxassetid://94247625090140",
 		ModelName = "Celeb_TwelveTwelve",
+		CustomAssetName = "1212" :: "1212",
+		AvatarUserId = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 1,
 			Stage = 1,
-			MicSound = 1,
 		} :: CelebRequirements),
+		-- Бледный тон, тёмный пучок + пряди, чёрные авиаторы, чёрная куртка и бордовый ворот
+		Appearance = table.freeze({
+			SkinColor = table.freeze({ 240, 222, 212 }),
+			Torso = table.freeze({ 22, 22, 28 }),
+			Arms = table.freeze({ 22, 22, 28 }),
+			Legs = table.freeze({ 18, 18, 22 }),
+			Hair = table.freeze({ 18, 16, 20 }),
+			Accent = table.freeze({ 118, 26, 36 }),
+			ShirtId = 4047884046, -- Guitar Tee with Black Jacket (free verified)
+			PantsId = 382537569, -- Black Jeans (free verified)
+			AccessoryIds = table.freeze({ 15736791518 }), -- Black Sunglasses (free verified)
+			FallbackStyle = "1212" :: "1212",
+		} :: CelebAppearance),
 	}),
 	table.freeze({
 		Id = "gloom_lord",
@@ -86,14 +123,28 @@ local CELEBS: { CelebDef } = {
 		BasePassivePerSec = 14,
 		BaseConcertPayout = 500,
 		BaseConcertListeners = 45,
-		StudioDurationSec = 90,
+		StudioDurationSec = 60,
 		AudioAssetId = "rbxassetid://98075734483315",
 		ModelName = "Celeb_GloomLord",
+		CustomAssetName = "GloomLord" :: "GloomLord",
+		AvatarUserId = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 2,
 			Stage = 2,
 			LightsFX = 1,
 		} :: CelebRequirements),
+		-- Бледный тон, тёмное каре, полностью чёрный длинный плащ/силуэт
+		Appearance = table.freeze({
+			SkinColor = table.freeze({ 238, 226, 220 }),
+			Torso = table.freeze({ 14, 14, 18 }),
+			Arms = table.freeze({ 14, 14, 18 }),
+			Legs = table.freeze({ 12, 12, 16 }),
+			Hair = table.freeze({ 16, 14, 18 }),
+			Accent = table.freeze({ 126, 92, 188 }),
+			ShirtId = 607785314, -- ROBLOX Jacket (free verified)
+			PantsId = 382537569, -- Black Jeans (free verified)
+			FallbackStyle = "GloomLord" :: "GloomLord",
+		} :: CelebAppearance),
 	}),
 	table.freeze({
 		Id = "crazy_k1d",
@@ -105,9 +156,11 @@ local CELEBS: { CelebDef } = {
 		BasePassivePerSec = 48,
 		BaseConcertPayout = 1800,
 		BaseConcertListeners = 90,
-		StudioDurationSec = 120,
+		StudioDurationSec = 75,
 		AudioAssetId = "rbxassetid://85706517148702",
 		ModelName = "Celeb_CrazyK1d",
+		CustomAssetName = "CrazyK1d" :: "CrazyK1d",
+		AvatarUserId = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 4,
 			Stage = 3,
@@ -115,6 +168,19 @@ local CELEBS: { CelebDef } = {
 			LightsFX = 2,
 			Promo = 2,
 		} :: CelebRequirements),
+		-- Растрёпанный блонд, чёрная кепка козырьком назад, тёмно-серое оверсайз-худи, чёрные штаны
+		Appearance = table.freeze({
+			SkinColor = table.freeze({ 242, 214, 194 }),
+			Torso = table.freeze({ 48, 50, 56 }),
+			Arms = table.freeze({ 48, 50, 56 }),
+			Legs = table.freeze({ 18, 18, 22 }),
+			Hair = table.freeze({ 232, 212, 148 }),
+			Accent = table.freeze({ 238, 238, 242 }),
+			ShirtId = 398633584, -- Denim Jacket with White Hoodie (free verified)
+			PantsId = 398635338, -- Ripped Skater Pants (free verified)
+			HairIds = table.freeze({ 376524487 }), -- Blonde Spiked Hair (free verified)
+			FallbackStyle = "CrazyK1d" :: "CrazyK1d",
+		} :: CelebAppearance),
 	}),
 	table.freeze({
 		Id = "igor_kryp",
@@ -126,9 +192,11 @@ local CELEBS: { CelebDef } = {
 		BasePassivePerSec = 160,
 		BaseConcertPayout = 6000,
 		BaseConcertListeners = 180,
-		StudioDurationSec = 150,
+		StudioDurationSec = 90,
 		AudioAssetId = "rbxassetid://83877024745568",
 		ModelName = "Celeb_IgorKryp",
+		CustomAssetName = "IgorKryp" :: "IgorKryp",
+		AvatarUserId = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 6,
 			Stage = 4,
@@ -136,6 +204,20 @@ local CELEBS: { CelebDef } = {
 			LightsFX = 3,
 			Cars = 1,
 		} :: CelebRequirements),
+		-- Кудрявый блонд, чёрные квадратные очки, чёрный кожаный бомбер
+		Appearance = table.freeze({
+			SkinColor = table.freeze({ 236, 200, 174 }),
+			Torso = table.freeze({ 24, 24, 30 }),
+			Arms = table.freeze({ 24, 24, 30 }),
+			Legs = table.freeze({ 20, 22, 28 }),
+			Hair = table.freeze({ 222, 194, 118 }),
+			Accent = table.freeze({ 142, 152, 168 }),
+			ShirtId = 607785314, -- ROBLOX Jacket (free verified)
+			PantsId = 382538503, -- Black Jeans with Sneakers (free verified)
+			HairIds = table.freeze({ 9243987340 }), -- Short and Sleek Blonde (free verified)
+			AccessoryIds = table.freeze({ 121730727020320 }), -- Sleek Sunglasses (free verified)
+			FallbackStyle = "IgorKryp" :: "IgorKryp",
+		} :: CelebAppearance),
 	}),
 	table.freeze({
 		Id = "bratan",
@@ -147,9 +229,11 @@ local CELEBS: { CelebDef } = {
 		BasePassivePerSec = 600,
 		BaseConcertPayout = 24000,
 		BaseConcertListeners = 350,
-		StudioDurationSec = 180,
+		StudioDurationSec = 90,
 		AudioAssetId = "rbxassetid://108612269647419",
 		ModelName = "Celeb_Bratan",
+		CustomAssetName = "Bratan" :: "Bratan",
+		AvatarUserId = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 9,
 			Stage = 5,
@@ -157,6 +241,18 @@ local CELEBS: { CelebDef } = {
 			LightsFX = 4,
 			Cars = 3,
 		} :: CelebRequirements),
+		-- Короткая стрижка (buzzcut), чёрная дутая жилетка поверх чёрного худи и белой футболки
+		Appearance = table.freeze({
+			SkinColor = table.freeze({ 226, 188, 160 }),
+			Torso = table.freeze({ 20, 20, 26 }),
+			Arms = table.freeze({ 26, 26, 32 }),
+			Legs = table.freeze({ 18, 18, 22 }),
+			Hair = table.freeze({ 48, 36, 28 }),
+			Accent = table.freeze({ 242, 242, 246 }),
+			ShirtId = 144076358, -- Blue and Black Motorcycle Shirt (free verified)
+			PantsId = 382537569, -- Black Jeans (free verified)
+			FallbackStyle = "Bratan" :: "Bratan",
+		} :: CelebAppearance),
 	}),
 }
 

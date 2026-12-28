@@ -16,6 +16,7 @@ local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebCon
 local CustomizationConfig =
 	require(Shared:WaitForChild("Config"):WaitForChild("CustomizationConfig"))
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
+local FanCodexConfig = require(Shared:WaitForChild("Config"):WaitForChild("FanCodexConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
 local Localization = require(Shared:WaitForChild("Config"):WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
@@ -32,6 +33,7 @@ export type Callbacks = {
 	BuyUpgrade: (upgradeId: string) -> (),
 	BuyPrBoost: () -> (),
 	ClaimLevelReward: (level: number) -> (),
+	ClaimCodexReward: (fanId: string) -> (),
 	SetCustomization: (presetId: string, themeId: string) -> (),
 	StartConcert: () -> (),
 	ToggleLanguage: () -> (),
@@ -249,7 +251,7 @@ local function makeArtistViewport(
 
 		local clone = src:Clone()
 		for _, d in clone:GetDescendants() do
-			if d:IsA("BasePart") then
+			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
 				d.Transparency = 0
 				d.Anchored = true
 			end
@@ -677,6 +679,23 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			heroStats.Parent = stageCard
 
+			local startShowBtn = makeBtn(
+				stageCard,
+				"StartShowBtn",
+				if callbacks.IsConcertActive()
+					then (if currentLang == "RU" then "LIVE!" else "LIVE!")
+					else (if currentLang == "RU" then "Шоу" else "Show"),
+				UDim2.fromOffset(72, 32),
+				if callbacks.IsConcertActive() then P.Amber else P.Green,
+				Color3.new(1, 1, 1),
+				16,
+				function()
+					callbacks.StartConcert()
+				end
+			)
+			startShowBtn.AnchorPoint = Vector2.new(1, 0)
+			startShowBtn.Position = UDim2.new(1, -112, 0, 28)
+
 			local swapBtn = makeBtn(
 				stageCard,
 				"SwapArtistBtn",
@@ -836,62 +855,59 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		cLay.Padding = UDim.new(0, 6)
 		cLay.Parent = chips
 
-		local nextArtist = findNextArtistToSign(currentState)
-		if nextArtist then
-			gMain.Text = (if currentLang == "RU" then "Подпиши " else "Sign ")
-				.. Localization.Get(currentLang, nextArtist.NameKey)
-			gDesc.Text = string.format(
-				"%s  •  Tier %d",
-				Localization.Get(currentLang, "ROLE_" .. nextArtist.Role),
-				nextArtist.Tier
-			)
-			local lvOk = currentState.ManagerLevel >= nextArtist.Requirements.ManagerLevel
-			local allOk = lvOk
+		local q = currentState.Quest
+		if q then
+			gMain.Text = if currentLang == "RU" then q.TitleRu else q.TitleEn
+			gDesc.Text = if currentLang == "RU" then q.SubRu else q.SubEn
+			gStatus.Text = if currentLang == "RU" then q.StatusRu else q.StatusEn
 			makeChip(
 				chips,
-				(if lvOk then "✓ " else "🔒 ") .. "Lv." .. nextArtist.Requirements.ManagerLevel,
-				if lvOk then P.GreenSoft else P.Soft,
-				if lvOk then P.GreenText else P.Muted
+				string.format("%d / %d", q.Progress, q.Target),
+				if q.Ready then P.GreenSoft else P.Soft,
+				if q.Ready then P.GreenText else P.Muted
 			)
-			for _, uid in UpgradeConfig.Order do
-				local req = (nextArtist.Requirements :: any)[uid]
-				if req then
-					local ok = currentState.Upgrades[uid] >= req
-					if not ok then
-						allOk = false
-					end
-					if #chips:GetChildren() < 4 then
-						makeChip(
-							chips,
-							(if ok then "✓ " else "🔒 ") .. uid .. " " .. req,
-							if ok then P.GreenSoft else P.Soft,
-							if ok then P.GreenText else P.Muted
-						)
-					end
-				end
-			end
-			gStatus.Text = if allOk and currentState.Cash >= nextArtist.ContractPrice
-				then (if currentLang == "RU" then "Готово к найму" else "Ready to sign")
-				else ""
-
+			local targetTab: TabId = if q.ActionTab == "Artists"
+				then "Artists"
+				elseif q.ActionTab == "Venue" then "Venue"
+				elseif q.ActionTab == "Career" then "Career"
+				else "Home"
+			local ctaText = if q.Price
+				then ("$" .. EconomyMath.formatNumber(q.Price) .. " →")
+				else (if currentLang == "RU" then "Открыть →" else "Open →")
 			local cta = makeBtn(
 				goalCard,
 				"GoalSignCTA",
-				"$" .. EconomyMath.formatNumber(nextArtist.ContractPrice) .. " →",
-				UDim2.fromOffset(102, 34),
-				if allOk and currentState.Cash >= nextArtist.ContractPrice then P.Dark else P.Soft,
-				if allOk and currentState.Cash >= nextArtist.ContractPrice then P.Light else P.Muted,
+				ctaText,
+				UDim2.fromOffset(108, 34),
+				if q.Ready then P.Dark else P.Soft,
+				if q.Ready then P.Light else P.Muted,
 				17,
 				function()
-					selectTab("Artists", true)
+					if q.Id == "first_concert" then
+						callbacks.StartConcert()
+					else
+						selectTab(targetTab, true)
+					end
 				end
 			)
 			cta.AnchorPoint = Vector2.new(1, 1)
 			cta.Position = UDim2.new(1, -16, 1, -16)
 		else
-			gMain.Text = Localization.Get(currentLang, "GOAL_ALL_DONE")
-			gDesc.Text = "5 / 5"
-			gStatus.Text = "MAX"
+			local nextArtist = findNextArtistToSign(currentState)
+			if nextArtist then
+				gMain.Text = (if currentLang == "RU" then "Подпиши " else "Sign ")
+					.. Localization.Get(currentLang, nextArtist.NameKey)
+				gDesc.Text = string.format(
+					"%s  •  Tier %d",
+					Localization.Get(currentLang, "ROLE_" .. nextArtist.Role),
+					nextArtist.Tier
+				)
+				gStatus.Text = ""
+			else
+				gMain.Text = Localization.Get(currentLang, "GOAL_ALL_DONE")
+				gDesc.Text = "5 / 5"
+				gStatus.Text = "MAX"
+			end
 		end
 
 		-- ===== Right Column: Pure White Apps Card + Venue Summary =====
@@ -1487,6 +1503,104 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			btn.AnchorPoint = Vector2.new(1, 0.5)
 			btn.Position = UDim2.new(1, -14, 0.5, 0)
+		end
+
+		-- === Секция Кодекса фанатов (22 уникальных фаната по 4 редкостям) ===
+		local unlockedFans = currentState.UnlockedFans or {}
+		local claimedCodex = currentState.ClaimedCodexRewards or {}
+		local unlockedCount = 0
+		for _, def in FanCodexConfig.List do
+			if unlockedFans[def.Id] then
+				unlockedCount += 1
+			end
+		end
+		local codexHdr = makeSurface(scroll, "CodexHeader", UDim2.new(1, -4, 0, 44), P.BlueSoft, 14)
+		codexHdr.LayoutOrder = 100
+		local cTitle = Instance.new("TextLabel")
+		cTitle.Size = UDim2.new(1, -24, 1, 0)
+		cTitle.Position = UDim2.fromOffset(16, 0)
+		cTitle.BackgroundTransparency = 1
+		cTitle.Font = Enum.Font.GothamBlack
+		cTitle.TextSize = 14
+		cTitle.TextColor3 = P.BlueText
+		cTitle.TextXAlignment = Enum.TextXAlignment.Left
+		cTitle.Text = string.format(
+			"%s (%d / %d)",
+			if currentLang == "RU" then "КОДЕКС ФАНАТОВ" else "FAN CODEX",
+			unlockedCount,
+			#FanCodexConfig.List
+		)
+		cTitle.Parent = codexHdr
+
+		for idx, def in FanCodexConfig.List do
+			local got = unlockedFans[def.Id] == true
+			local took = claimedCodex[def.Id] == true
+			local rarCol = if def.Rarity == "Legendary"
+				then P.Amber
+				elseif def.Rarity == "Epic" then Color3.fromHex("#A855F7")
+				elseif def.Rarity == "Rare" then P.Blue
+				else P.Green
+			local fCard =
+				makeSurface(scroll, "Codex_" .. def.Id, UDim2.new(1, -4, 0, 58), P.Surface, 14)
+			fCard.LayoutOrder = 100 + idx
+			local strip = Instance.new("Frame")
+			strip.Size = UDim2.new(0, 4, 1, -18)
+			strip.Position = UDim2.fromOffset(0, 9)
+			strip.BackgroundColor3 = if got then rarCol else P.Hairline
+			strip.BorderSizePixel = 0
+			rc(strip, 2)
+			strip.Parent = fCard
+
+			local fn = Instance.new("TextLabel")
+			fn.Size = UDim2.new(1, -190, 0, 22)
+			fn.Position = UDim2.fromOffset(16, 9)
+			fn.BackgroundTransparency = 1
+			fn.Font = Enum.Font.GothamBold
+			fn.TextSize = 14
+			fn.TextColor3 = if got then P.Text else P.Muted
+			fn.TextXAlignment = Enum.TextXAlignment.Left
+			fn.Text = if got
+				then (if currentLang == "RU" then def.NameRu else def.NameEn)
+				else "???"
+			fn.Parent = fCard
+
+			local sub = Instance.new("TextLabel")
+			sub.Size = UDim2.new(1, -190, 0, 18)
+			sub.Position = UDim2.fromOffset(16, 31)
+			sub.BackgroundTransparency = 1
+			sub.Font = Enum.Font.GothamMedium
+			sub.TextSize = 11
+			sub.TextColor3 = if got then rarCol else P.Muted
+			sub.TextXAlignment = Enum.TextXAlignment.Left
+			sub.Text = string.format(
+				"%s • %s • Lv.%d+",
+				if currentLang == "RU"
+					then FanCodexConfig.RarityLabelsRu[def.Rarity]
+					else FanCodexConfig.RarityLabelsEn[def.Rarity],
+				def.FavoriteArtistId,
+				def.MinVenueLevel
+			)
+			sub.Parent = fCard
+
+			local fBtn = makeBtn(
+				fCard,
+				"ClaimCodex_" .. def.Id,
+				if took
+					then Localization.Get(currentLang, "BTN_CLAIMED")
+					elseif got then ("+$" .. EconomyMath.formatNumber(def.RewardCash))
+					else (if currentLang == "RU" then "Закрыт" else "Locked"),
+				UDim2.fromOffset(124, 34),
+				if took then P.Soft elseif got then rarCol else P.Soft,
+				if got and not took then Color3.new(1, 1, 1) else P.Muted,
+				11,
+				function()
+					if got and not took then
+						callbacks.ClaimCodexReward(def.Id)
+					end
+				end
+			)
+			fBtn.AnchorPoint = Vector2.new(1, 0.5)
+			fBtn.Position = UDim2.new(1, -12, 0.5, 0)
 		end
 	end
 

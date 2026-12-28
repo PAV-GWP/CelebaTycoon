@@ -14,6 +14,7 @@ local Analytics = require(script.Parent.Analytics)
 local DataService = require(script.Parent.DataService)
 local LevelService = require(script.Parent.LevelService)
 local PlotService = require(script.Parent.PlotService)
+local QuestService = require(script.Parent.QuestService)
 
 local EconomyService = {}
 local prBoostReadyAt: { [Player]: number } = {}
@@ -135,6 +136,9 @@ function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
 			then concertCooldownProvider(session.Player)
 			else 0,
 		ServerHypeEndsAt = serverHypeEndsAt,
+		Quest = QuestService.Compute(session.Player, profile),
+		UnlockedFans = profile.UnlockedFans,
+		ClaimedCodexRewards = profile.ClaimedCodexRewards,
 	}
 end
 
@@ -234,13 +238,13 @@ function EconomyService.ClearTrash(player: Player, trashId: string): boolean
 			clearedCount += 1
 		end
 	end
-	if clearedCount >= #EconomyConfig.TrashIds and profile.OnboardingStep < 1 then
-		profile.OnboardingStep = 1
+	if clearedCount >= #EconomyConfig.TrashIds and profile.OnboardingStep < 2 then
+		profile.OnboardingStep = 2
 		Analytics.LogOnboardingStep(player, "TrashCleared")
 	end
 
 	PlotService.ApplyProfileVisuals(player, profile)
-	EconomyService.Notify(player, "NOTIFY_TRASH_CLEARED")
+	EconomyService.Notify(player, "NOTIFY_TRASH_CLEARED", { cash = EconomyConfig.TrashRewardCash })
 	if leveled then
 		EconomyService.Notify(player, "NOTIFY_LEVEL_UP")
 	end
@@ -278,7 +282,9 @@ function EconomyService.CollectRegister(player: Player, requireDistance: boolean
 	profile.Cash += whole
 	profile.TotalEarned += whole
 	LevelService.SyncLeaderstats(player, profile)
+	PlotService.EmitCashBurst(player)
 	PlotService.ApplyProfileVisuals(player, profile)
+	EconomyService.Notify(player, "NOTIFY_CASH_COLLECTED", { amount = whole })
 	EconomyService.PushState(player, true)
 	return true
 end
@@ -307,6 +313,9 @@ function EconomyService.BuyUpgrade(player: Player, upgradeId: UpgradeConfig.Upgr
 	local nextLvl = current + 1
 	profile.Upgrades[upgradeId] = nextLvl
 
+	if upgradeId == "Stage" and nextLvl >= 2 and profile.OnboardingStep == 4 then
+		profile.OnboardingStep = 5
+	end
 	if upgradeId == "MicSound" and nextLvl >= 1 and profile.OnboardingStep < 2 then
 		profile.OnboardingStep = 2
 		Analytics.LogOnboardingStep(player, "FirstMic")

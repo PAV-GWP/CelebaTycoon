@@ -45,23 +45,23 @@ local EconomyConfig = {
 	PlotCount = 6,
 	MaxPlots = 6,
 	CollectDistanceStuds = 20,
-	TrashDistanceStuds = 20,
+	TrashDistanceStuds = 22,
 	AutoSaveIntervalSec = 90,
 	SyncMinIntervalSec = 0.2,
 	RejoinCooldownSec = 3,
 
-	-- Стартовый мусор (первые 15 секунд)
+	-- Стартовый мусор / ящики (0 -> $150 и +60 XP за 20 сек)
 	TrashIds = TRASH_IDS,
 	TrashRewardCash = 50,
-	TrashRewardXp = 10,
+	TrashRewardXp = 20,
 
-	-- Концерты (синхронизировано с длиной 30-сек треков)
-	ConcertDurationSec = 30,
-	TutorialConcertDurationSec = 30,
-	ConcertCooldownAfterEndSec = 20,
-	ConcertCueCount = 6,
-	TutorialConcertCueCount = 5,
-	ConcertCueWindowSec = 2.5,
+	-- Интерактивные концерты (25 сек, 4 окна FX по 3 сек каждые ~5-6 сек)
+	ConcertDurationSec = 25,
+	TutorialConcertDurationSec = 25,
+	ConcertCooldownAfterEndSec = 18,
+	ConcertCueCount = 4,
+	TutorialConcertCueCount = 4,
+	ConcertCueWindowSec = 3.0,
 	ConcertCuePingGraceSec = 0.4,
 	ConcertPrograms = table.freeze(CONCERT_PROGRAMS),
 	ConcertProgramOrder = table.freeze({ "Cash", "Hype", "XP" } :: { ConcertProgramId }),

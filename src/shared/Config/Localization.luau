@@ -68,10 +68,10 @@ local DICT: { [string]: Entry } = {
 	BTN_STATE_STUDIO = { RU = "Студия", EN = "Studio" },
 
 	-- Цели онбординга
-	GOAL_TRASH = { RU = "Расчисти зал", EN = "Clear the floor" },
+	GOAL_TRASH = { RU = "Подготовь площадку", EN = "Prep your venue" },
 	GOAL_MIC = {
-		RU = "Поставь микрофон ($0) в Телефоне",
-		EN = "Place free mic ($0) in Phone",
+		RU = "Подпиши первого артиста (12:12)",
+		EN = "Sign first artist (12:12)",
 	},
 	GOAL_FIRST_CELEB = { RU = "Подпиши 12:12 ($100)", EN = "Sign 12:12 ($100)" },
 	GOAL_FIRST_CONCERT = {
@@ -157,8 +157,8 @@ local DICT: { [string]: Entry } = {
 		EN = "PR boost complete!",
 	},
 	NOTIFY_TRASH_CLEARED = {
-		RU = "Зал чище! +$50 +10 XP",
-		EN = "Floor cleared! +$50 +10 XP",
+		RU = "Площадка чище! +$50 • +20 XP",
+		EN = "Venue cleared! +$50 • +20 XP",
 	},
 }
 

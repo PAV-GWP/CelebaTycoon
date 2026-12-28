@@ -6,7 +6,22 @@
 
 > Единая контрольная точка проекта. Обновлять после каждого завершённого этапа.
 
-## Текущая фаза: **Сырой WIP-прототип Masterplan (greybox) → нужна полная 3D-карта, полировка и QA**
+## Текущая фаза: **WIP-сборка v5 (`96×72` + 3D Касса + Шлагбаум + R15 + Звук + Кодекс фанатов) → передано коллеге на арт и финал QA**
+
+### Последнее обновление (передача коллеге, v5)
+- [x] **Звук и строгая изоляция (`AudioZoneController.luau`):** все треки живут только на клиенте в `SoundService/MusicGroup`, `Looped = false` на концертных треках; проверка `AudioBounds` каждые `0.15с` (запас `2 studs`). Сервер управляет только атрибутами плота (`IsConcertActive`, `ConcertEndTime`, `ActiveArtistId`, `StageLevel`). При выходе с плота или конце шоу музыка затухает (`0.4–0.5с`), останавливается (`:Stop()`) и сбрасывается (`TimePosition = 0`), играет тихий `Ambient_City`.
+- [x] **R15-персонажи и анимации (`CharacterFactory.luau`):** нативный `Players:CreateHumanoidModelFromDescriptionAsync`, поддержка `AnimationConstraint.Transform` и `Motor6D.Transform` (фикс read-only `C0` в Roblox 2026!), 3-уровневый приоритет артистов (`CustomAssets/Artists/<Name>` → `AvatarUserId`/Catalog IDs → узнаваемый R15-силуэт: `1212`, `GloomLord`, `CrazyK1d`, `IgorKryp`, `Bratan`). Артист в режиме `Studio` стоит внутри стеклянной студии за пультом.
+- [x] **Живая R15-толпа (`CrowdController.luau` + `CrowdConfig.luau`):** `CustomAssets/Fans/` → реальные игроки/друзья/`FanStyleUserIds` (кэш `1 запрос / 0.25с`) → 18 Y2K/streetwear палитр. `2` прохожих на `Lv.1`, до `20` на `Lv.5`, пауза анимации дальше `120 studs`, разброс позиций и угла `±12°`.
+- [x] **Кодекс фанатов (`FanCodexConfig.luau` + `FanCodexService.luau`):** **22 уникальных фаната** по 4 редкостям (`Common 60% / Rare 25% / Epic 12% / Legendary 3%`), **реальные бесплатные `AssetId` из `catalog.roblox.com`**, сохранение `UnlockedFans`/`ClaimedCodexRewards` в `DataService`, Bento-тост при открытии и секция **`КОДЕКС ФАНАТОВ (X / 22)`** внизу вкладки `Карьера`.
+- [x] **Расширенный плот `96×72` (`WorldService.luau` + `PlotService.luau`):** сплошная земля `760×760` + горизонт `1300×1300` без дыр, освещение `LightingStyle.Realistic` / `ClockTime = 17.8` / закатный `Sky` / `Atmosphere` / `Bloom` / `SunRays`, проработанные кирпичные дома, `AssetHelper.TryCloneCustomAsset` (`Tree`, `FoodTruck`, `LuxuryCar`, `Bench`, `MixerDesk` с автоочисткой сторонних скриптов), **3D-будка Кассы (`TicketBooth`)** с `ProximityPrompt` и частицами купюр (без зелёного квадрата!), **боковой въезд со шлагбаумом** (машины плавно въезжают с боковой дороги `Z = ±60`).
+- [x] **Чистый HUD и единый `QuestService.luau`:** убраны старые кнопки `КЭШ/ХАЙП/ОПЫТ`, постоянная `КОНЦЕРТ` и дебаг-кнопки `$0/1/2/3`; верхняя капсула синхронизирована с `AudioZoneController`; `12:12` нанимается сразу за `$100` после уборки 3 ящиков (`$150`, `+60 XP`).
+- [x] **Проверки:** `stylua --check` (`0`), `selene .` (`0/0`), `luau-lsp analyze` (`0 errors / 0 warnings`), `lune run scripts/simulate_pacing.luau` (`PASSED`), `rojo build` (`OK`).
+
+### Что осталось доделать коллеге
+1. **Арт и 3D-модели:** довести карту/дома/сцены и закинуть готовые чистые модели (без скриптов!) в `ReplicatedStorage/CustomAssets/` (`Tree`, `FoodTruck`, `LuxuryCar`, `Bench`, `MixerDesk`), а 5 артистов — в `CustomAssets/Artists/` (`1212`, `GloomLord`, `CrazyK1d`, `IgorKryp`, `Bratan`) и фанатов — в `CustomAssets/Fans/`.
+2. **Скины фанатов:** при желании заполнить `FanStyleUserIds` в `src/shared/Config/CrowdConfig.luau` (15–20 реальных Y2K/streetwear UserId).
+3. **Живой QA в Studio:** прослушать изоляцию звука `AudioBounds` и стоп трека на `0:00`, проверить анимации `Cars` через шлагбаум, `TicketBooth`, `Studio` через стекло, Кодекс фанатов, `Device Emulator` (iPhone 14 / 16:9 / 20:9) и `Server & Clients` (2+ игрока).
+4. **Creator Hub и релиз:** создать GamePasses/DevProducts/Badges, вписать ID в `MonetizationConfig.luau` и переключить `EnableRealPurchases = true`; проверить права `Permissions → Experiences` на всех 5 аудио для `Universe ID: 10795697611`; включить `API Services` и бесплатные Private Servers.
 
 ### Выполнено в P0
 - [x] Окружение настроено: `rokit.toml`, Rojo `7.8.1`, `selene`, `stylua`, `luau-lsp`, `lune`, Studio MCP.

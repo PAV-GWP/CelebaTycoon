@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
+local FanCodexConfig = require(Shared.Config.FanCodexConfig)
 local UpgradeConfig = require(Shared.Config.UpgradeConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
 
@@ -110,6 +111,13 @@ function Validation.IsLevel(value: unknown, maxLevel: number): number?
 		return nil
 	end
 	return floored
+end
+
+function Validation.IsFanCodexId(value: unknown): string?
+	if type(value) ~= "string" or not FanCodexConfig.ById[value] then
+		return nil
+	end
+	return value
 end
 
 return Validation

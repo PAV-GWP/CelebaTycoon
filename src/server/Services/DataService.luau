@@ -49,6 +49,8 @@ export type PlayerProfile = {
 	LastLogoutTime: number,
 	PendingOfflineCash: number,
 	ProcessedReceipts: { string },
+	UnlockedFans: { [string]: boolean },
+	ClaimedCodexRewards: { [string]: boolean },
 }
 
 export type SessionRecord = {
@@ -118,6 +120,8 @@ local function createDefaultProfile(): PlayerProfile
 		LastLogoutTime = 0,
 		PendingOfflineCash = 0,
 		ProcessedReceipts = {},
+		UnlockedFans = {},
+		ClaimedCodexRewards = {},
 	}
 end
 
@@ -147,7 +151,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	clean.XP = EconomyMath.sanitizeAmount(raw.XP)
 	clean.ManagerLevel =
 		math.max(1, EconomyMath.sanitizeLevel(raw.ManagerLevel, LevelConfig.MaxLevel))
-	clean.OnboardingStep = EconomyMath.sanitizeLevel(raw.OnboardingStep, 4)
+	clean.OnboardingStep = EconomyMath.sanitizeLevel(raw.OnboardingStep, 5)
 
 	if type(raw.ClaimedLevels) == "table" then
 		for k, v in raw.ClaimedLevels do
@@ -279,6 +283,21 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		for _, receiptId in raw.ProcessedReceipts do
 			if type(receiptId) == "string" then
 				table.insert(clean.ProcessedReceipts, receiptId)
+			end
+		end
+	end
+
+	if type(raw.UnlockedFans) == "table" then
+		for fanId, v in raw.UnlockedFans do
+			if type(fanId) == "string" and v == true then
+				clean.UnlockedFans[fanId] = true
+			end
+		end
+	end
+	if type(raw.ClaimedCodexRewards) == "table" then
+		for fanId, v in raw.ClaimedCodexRewards do
+			if type(fanId) == "string" and v == true then
+				clean.ClaimedCodexRewards[fanId] = true
 			end
 		end
 	end

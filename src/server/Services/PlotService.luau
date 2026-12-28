@@ -1,19 +1,20 @@
 --!strict
 
--- Masterplan PlotTemplate (72×56 studs, Pivot в центре (0, 0, 0), вход +Z к бульвару):
---   Plot_1..3: (-70, 0, -96/0/+96), Yaw +90° (лицом на восток)
---   Plot_4..6: (+70, 0, -96/0/+96), Yaw -90° (лицом на запад)
---   Внутри каждого плота: Stage (28×14, Lv.1..5), MicSound L/R, LightsFX + VFX,
---   здание Studio (14×18, сарай -> стеклянный лофт), Cars (14×20, 1 растущая VIP-тачка),
---   Promo (11×5), FanZone (32×24), CollectPad, Trash_1..3, StageArtists, AudioZone (75×30×59).
+-- Задача 1 (Бриф): Расширенный плот 96×72 studs, 3D-будка Кассы (БЕЗ зелёного квадрата на полу!),
+-- боковой въезд со шлагбаумом (машина ПЛАВНО заезжает с дороги!) и честная прогрессия Lv.1 -> Lv.5.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
+local CelebConfig = require(Shared.Config.CelebConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
+local AssetHelper = require(Shared.Systems.AssetHelper)
+
+local CharacterFactory = require(script.Parent.Parent.Systems.CharacterFactory)
 
 export type PlotHandle = {
 	Index: number,
@@ -22,11 +23,14 @@ export type PlotHandle = {
 	FloorBase: BasePart?,
 	FenceWood: { BasePart },
 	FenceBrick: { BasePart },
-	CollectPad: BasePart?,
+	CollectPad: BasePart?, -- now refers to TicketBooth counter window anchor!
 	RegisterLabel: TextLabel?,
+	RegisterGui: BillboardGui?,
+	CashBurstEmitter: ParticleEmitter?,
 	OwnerLabel: TextLabel?,
 	TrashParts: { [string]: BasePart },
 	TrashGroups: { [string]: { BasePart } },
+	TrashPrompts: { [string]: ProximityPrompt },
 	StagePart: BasePart?,
 	StageTrim: BasePart?,
 	StageTierGroups: { { BasePart } },
@@ -35,10 +39,20 @@ export type PlotHandle = {
 	SpotLights: { SpotLight },
 	StudioShed: { BasePart },
 	StudioLoft: { BasePart },
+	StudioDeskParts: { BasePart },
+	PromoShed: { BasePart },
 	PromoGroup: { BasePart },
-	CarTiers: { { BasePart } },
+	CarTiers: { Model },
+	CarTargetCFs: { CFrame },
+	CarSpawnCFs: { CFrame },
+	LastCarsLvl: number,
+	BoomArmPivot: CFrame,
+	BoomArm: BasePart?,
+	FanBarrier: BasePart?,
+	ConcertPrompt: ProximityPrompt?,
 	ArtistModels: { [string]: Model },
-	DemoCrowd: { Model },
+	ArtistStageCF: CFrame,
+	ArtistStudioCF: CFrame,
 	ConfettiEmitters: { ParticleEmitter },
 	SmokeEmitters: { ParticleEmitter },
 	FireEmitters: { ParticleEmitter },
@@ -49,6 +63,19 @@ export type PlotHandle = {
 local PlotService = {}
 local plots: { PlotHandle } = {}
 local plotByPlayer: { [Player]: PlotHandle } = {}
+local onTrashPromptFn: ((player: Player, trashId: string) -> ())? = nil
+local onConcertPromptFn: ((player: Player) -> ())? = nil
+local onPadTouchFn: ((player: Player) -> ())? = nil
+
+function PlotService.BindWorldPromptHandlers(
+	onTrash: (player: Player, trashId: string) -> (),
+	onConcert: (player: Player) -> (),
+	onPadTouch: (player: Player) -> ()
+)
+	onTrashPromptFn = onTrash
+	onConcertPromptFn = onConcert
+	onPadTouchFn = onPadTouch
+end
 
 local function makePart(
 	name: string,
@@ -57,7 +84,8 @@ local function makePart(
 	color: Color3,
 	parent: Instance,
 	material: Enum.Material?,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -67,6 +95,7 @@ local function makePart(
 	part.Color = color
 	part.Material = material or Enum.Material.SmoothPlastic
 	part.CanCollide = if canCollide ~= nil then canCollide else true
+	part.CastShadow = if castShadow ~= nil then castShadow else false
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -77,282 +106,36 @@ local function makeBillboard(
 	parent: BasePart,
 	text: string,
 	offset: Vector3,
-	color: Color3
-): TextLabel
+	color: Color3,
+	maxDist: number,
+	size: UDim2?
+): (TextLabel, BillboardGui)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "InfoGui"
-	gui.Size = UDim2.fromOffset(180, 48)
+	gui.Size = size or UDim2.fromOffset(196, 40)
 	gui.StudsOffset = offset
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = 95
+	gui.MaxDistance = maxDist
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 0.25
-	label.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
+	label.BackgroundTransparency = 0.14
+	label.BackgroundColor3 = Color3.fromHex("#141824")
 	label.TextColor3 = color
-	label.TextScaled = true
+	label.TextSize = 14
+	label.TextWrapped = true
 	label.Font = Enum.Font.GothamBold
 	label.Text = text
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = label
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromHex("#2C354A")
+	st.Thickness = 1
+	st.Parent = label
 	label.Parent = gui
-
 	gui.Parent = parent
-	return label
-end
-
--- Оригинальные стилизованные фигурки 5 вымышленных артистов
-local ARTIST_LOOKS: {
-	[string]: {
-		Outfit: Color3,
-		Accent: Color3,
-		Skin: Color3,
-		Hair: Color3,
-		Prop: "Guitar" | "Mic" | "Shades",
-	},
-} =
-	{
-		twelve_twelve = {
-			Outfit = Color3.fromRGB(46, 48, 60),
-			Accent = Color3.fromRGB(132, 168, 255),
-			Skin = Color3.fromRGB(240, 206, 180),
-			Hair = Color3.fromRGB(36, 32, 34),
-			Prop = "Guitar",
-		},
-		gloom_lord = {
-			Outfit = Color3.fromRGB(30, 26, 40),
-			Accent = Color3.fromRGB(172, 92, 255),
-			Skin = Color3.fromRGB(232, 204, 184),
-			Hair = Color3.fromRGB(20, 18, 26),
-			Prop = "Shades",
-		},
-		crazy_k1d = {
-			Outfit = Color3.fromRGB(218, 68, 92),
-			Accent = Color3.fromRGB(255, 224, 92),
-			Skin = Color3.fromRGB(245, 212, 184),
-			Hair = Color3.fromRGB(224, 194, 96),
-			Prop = "Mic",
-		},
-		igor_kryp = {
-			Outfit = Color3.fromRGB(236, 238, 246),
-			Accent = Color3.fromRGB(92, 214, 255),
-			Skin = Color3.fromRGB(236, 198, 168),
-			Hair = Color3.fromRGB(76, 54, 38),
-			Prop = "Mic",
-		},
-		bratan = {
-			Outfit = Color3.fromRGB(32, 34, 42),
-			Accent = Color3.fromRGB(255, 182, 72),
-			Skin = Color3.fromRGB(224, 184, 152),
-			Hair = Color3.fromRGB(42, 34, 28),
-			Prop = "Shades",
-		},
-	}
-
-local function buildArtistModel(celebId: string, worldCF: CFrame, parent: Instance): Model
-	local look = ARTIST_LOOKS[celebId]
-		or {
-			Outfit = Color3.fromRGB(80, 90, 130),
-			Accent = Color3.fromRGB(255, 220, 90),
-			Skin = Color3.fromRGB(240, 204, 176),
-			Hair = Color3.fromRGB(36, 30, 26),
-			Prop = "Mic" :: "Mic",
-		}
-	local model = Instance.new("Model")
-	model.Name = "Artist_" .. celebId
-	model:SetAttribute("VisibleOnStage", false)
-
-	local cf = worldCF * CFrame.Angles(0, math.pi, 0) -- лицом к зрителям (+Z локально)
-	local torso = makePart(
-		"Torso",
-		Vector3.new(2.0, 2.3, 1.1),
-		cf * CFrame.new(0, 3.2, 0),
-		look.Outfit,
-		model,
-		Enum.Material.Fabric,
-		false
-	)
-	model.PrimaryPart = torso
-
-	makePart(
-		"HoodTrim",
-		Vector3.new(2.08, 0.35, 1.16),
-		cf * CFrame.new(0, 2.25, 0),
-		look.Accent,
-		model,
-		Enum.Material.Neon,
-		false
-	)
-	makePart(
-		"LeftLeg",
-		Vector3.new(0.85, 2.0, 0.9),
-		cf * CFrame.new(-0.5, 1.0, 0),
-		Color3.fromRGB(28, 30, 38),
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	makePart(
-		"RightLeg",
-		Vector3.new(0.85, 2.0, 0.9),
-		cf * CFrame.new(0.5, 1.0, 0),
-		Color3.fromRGB(28, 30, 38),
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	makePart(
-		"LeftArm",
-		Vector3.new(0.65, 1.9, 0.7),
-		cf * CFrame.new(-1.35, 3.1, -0.15) * CFrame.Angles(math.rad(-20), 0, math.rad(12)),
-		look.Outfit,
-		model,
-		Enum.Material.Fabric,
-		false
-	)
-	makePart(
-		"RightArm",
-		Vector3.new(0.65, 1.9, 0.7),
-		cf * CFrame.new(1.35, 3.4, -0.35) * CFrame.Angles(math.rad(-55), 0, math.rad(-10)),
-		look.Outfit,
-		model,
-		Enum.Material.Fabric,
-		false
-	)
-	local head = makePart(
-		"Head",
-		Vector3.new(1.38, 1.38, 1.38),
-		cf * CFrame.new(0, 5.05, 0),
-		look.Skin,
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	head.Shape = Enum.PartType.Ball
-	makePart(
-		"Hair",
-		Vector3.new(1.48, 0.65, 1.48),
-		cf * CFrame.new(0, 5.55, 0.08),
-		look.Hair,
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-
-	if look.Prop == "Shades" then
-		makePart(
-			"Sunglasses",
-			Vector3.new(1.18, 0.34, 0.25),
-			cf * CFrame.new(0, 5.1, -0.68),
-			Color3.fromRGB(16, 16, 22),
-			model,
-			Enum.Material.Glass,
-			false
-		)
-	elseif look.Prop == "Guitar" then
-		makePart(
-			"GuitarBody",
-			Vector3.new(1.3, 1.9, 0.38),
-			cf * CFrame.new(-0.35, 2.8, -0.82) * CFrame.Angles(0, 0, math.rad(-32)),
-			look.Accent,
-			model,
-			Enum.Material.SmoothPlastic,
-			false
-		)
-		makePart(
-			"GuitarNeck",
-			Vector3.new(0.28, 2.4, 0.22),
-			cf * CFrame.new(0.65, 3.6, -0.82) * CFrame.Angles(0, 0, math.rad(-32)),
-			Color3.fromRGB(64, 48, 36),
-			model,
-			Enum.Material.Wood,
-			false
-		)
-	else
-		makePart(
-			"HandMic",
-			Vector3.new(0.28, 0.85, 0.28),
-			cf * CFrame.new(1.15, 4.35, -0.85),
-			Color3.fromRGB(36, 38, 46),
-			model,
-			Enum.Material.Metal,
-			false
-		)
-		local cap = makePart(
-			"HandMicCap",
-			Vector3.new(0.42, 0.42, 0.42),
-			cf * CFrame.new(1.15, 4.82, -0.85),
-			look.Accent,
-			model,
-			Enum.Material.Metal,
-			false
-		)
-		cap.Shape = Enum.PartType.Ball
-	end
-
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Transparency = 1
-		end
-	end
-	model.Parent = parent
-	return model
-end
-
-local function buildDemoFan(cf: CFrame, shirt: Color3, skin: Color3, parent: Instance): Model
-	local m = Instance.new("Model")
-	m.Name = "DemoFan"
-	local torso = makePart(
-		"Torso",
-		Vector3.new(1.4, 1.7, 0.8),
-		cf * CFrame.new(0, 2.4, 0),
-		shirt,
-		m,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	m.PrimaryPart = torso
-	makePart(
-		"Legs",
-		Vector3.new(1.2, 1.5, 0.7),
-		cf * CFrame.new(0, 0.75, 0),
-		Color3.fromRGB(38, 42, 52),
-		m,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	local h = makePart(
-		"Head",
-		Vector3.new(1.0, 1.0, 1.0),
-		cf * CFrame.new(0, 3.85, 0),
-		skin,
-		m,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	h.Shape = Enum.PartType.Ball
-	makePart(
-		"LArm",
-		Vector3.new(0.42, 1.4, 0.42),
-		cf * CFrame.new(-0.95, 3.4, 0) * CFrame.Angles(math.rad(-20), 0, math.rad(18)),
-		shirt,
-		m,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	makePart(
-		"RArm",
-		Vector3.new(0.42, 1.4, 0.42),
-		cf * CFrame.new(0.95, 3.4, 0) * CFrame.Angles(math.rad(-20), 0, math.rad(-18)),
-		shirt,
-		m,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	m.Parent = parent
-	return m
+	return label, gui
 end
 
 local function buildSpeakerTower(cf: CFrame, parent: Instance): { BasePart }
@@ -361,43 +144,50 @@ local function buildSpeakerTower(cf: CFrame, parent: Instance): { BasePart }
 		list,
 		makePart(
 			"SpeakerSub",
-			Vector3.new(4.4, 4.4, 3.8),
-			cf * CFrame.new(0, 2.2, 0),
+			Vector3.new(4.8, 4.8, 4.2),
+			cf * CFrame.new(0, 2.4, 0),
 			Color3.fromRGB(28, 28, 34),
 			parent,
-			Enum.Material.Metal
+			Enum.Material.Metal,
+			true,
+			true
 		)
 	)
 	table.insert(
 		list,
 		makePart(
 			"SpeakerMid",
-			Vector3.new(4.0, 3.8, 3.2),
-			cf * CFrame.new(0, 6.4, 0),
+			Vector3.new(4.2, 4.0, 3.6),
+			cf * CFrame.new(0, 6.8, 0),
 			Color3.fromRGB(34, 34, 42),
 			parent,
-			Enum.Material.Metal
+			Enum.Material.Metal,
+			true,
+			true
 		)
 	)
 	table.insert(
 		list,
 		makePart(
 			"SpeakerTop",
-			Vector3.new(3.8, 3.0, 2.8),
-			cf * CFrame.new(0, 9.8, 0),
+			Vector3.new(4.0, 3.2, 3.0),
+			cf * CFrame.new(0, 10.4, 0),
 			Color3.fromRGB(24, 24, 30),
 			parent,
-			Enum.Material.Metal
+			Enum.Material.Metal,
+			true,
+			false
 		)
 	)
-	for _, y in { 2.2, 6.4 } do
+	for _, y in { 2.4, 6.8 } do
 		local cone = makePart(
 			"Cone",
-			Vector3.new(0.35, 2.5, 2.5),
-			cf * CFrame.new(0, y, 1.9) * CFrame.Angles(0, math.rad(90), 0),
+			Vector3.new(0.35, 2.6, 2.6),
+			cf * CFrame.new(0, y, 2.1) * CFrame.Angles(0, math.rad(90), 0),
 			Color3.fromRGB(62, 66, 76),
 			parent,
 			Enum.Material.Fabric,
+			false,
 			false
 		)
 		cone.Shape = Enum.PartType.Cylinder
@@ -406,222 +196,329 @@ local function buildSpeakerTower(cf: CFrame, parent: Instance): { BasePart }
 	return list
 end
 
--- Здание студии (14×18, локально (-27, 0, +1)): сарай -> стеклянный лофт
-local function buildStudioBuildings(plotCF: CFrame, parent: Instance): ({ BasePart }, { BasePart })
-	local scf = plotCF * CFrame.new(-27, 0, 1)
+local function buildStudioBuildings(
+	plotCF: CFrame,
+	parent: Instance
+): ({ BasePart }, { BasePart }, { BasePart })
+	local scf = plotCF * CFrame.new(-35, 0, 4)
 	local shed: { BasePart } = {}
 	local loft: { BasePart } = {}
+	local deskParts: { BasePart } = {}
 
-	-- Сарай (Lv.1)
+	-- Lv.1: скромная деревянная будка студии
 	table.insert(
 		shed,
 		makePart(
 			"ShedBody",
-			Vector3.new(12, 8.2, 15),
-			scf * CFrame.new(0, 4.1, 0),
-			Color3.fromRGB(132, 92, 58),
+			Vector3.new(13, 8.6, 17),
+			scf * CFrame.new(0, 4.3, 0),
+			Color3.fromRGB(128, 88, 54),
 			parent,
-			Enum.Material.WoodPlanks
+			Enum.Material.WoodPlanks,
+			true,
+			true
 		)
 	)
 	table.insert(
 		shed,
 		makePart(
 			"ShedRoofL",
-			Vector3.new(7.4, 0.8, 16.4),
-			scf * CFrame.new(-2.9, 9.3, 0) * CFrame.Angles(0, 0, math.rad(24)),
-			Color3.fromRGB(98, 66, 42),
+			Vector3.new(8.2, 0.8, 18.6),
+			scf * CFrame.new(-3.2, 9.8, 0) * CFrame.Angles(0, 0, math.rad(24)),
+			Color3.fromRGB(92, 62, 40),
 			parent,
-			Enum.Material.WoodPlanks
+			Enum.Material.WoodPlanks,
+			false,
+			false
 		)
 	)
 	table.insert(
 		shed,
 		makePart(
 			"ShedRoofR",
-			Vector3.new(7.4, 0.8, 16.4),
-			scf * CFrame.new(2.9, 9.3, 0) * CFrame.Angles(0, 0, math.rad(-24)),
-			Color3.fromRGB(98, 66, 42),
+			Vector3.new(8.2, 0.8, 18.6),
+			scf * CFrame.new(3.2, 9.8, 0) * CFrame.Angles(0, 0, math.rad(-24)),
+			Color3.fromRGB(92, 62, 40),
 			parent,
-			Enum.Material.WoodPlanks
+			Enum.Material.WoodPlanks,
+			false,
+			false
 		)
 	)
 	table.insert(
 		shed,
 		makePart(
 			"ShedDoor",
-			Vector3.new(0.4, 6.2, 3.6),
-			scf * CFrame.new(6.05, 3.1, 0),
-			Color3.fromRGB(78, 52, 34),
+			Vector3.new(0.4, 6.4, 3.8),
+			scf * CFrame.new(6.55, 3.2, 0),
+			Color3.fromRGB(74, 48, 32),
 			parent,
 			Enum.Material.Wood,
+			false,
 			false
 		)
 	)
 
-	-- Стеклянный лофт (Lv.2+)
+	-- Lv.2+: просторная кирпично-стеклянная студия (16×22) с видимым пультом
 	table.insert(
 		loft,
 		makePart(
 			"LoftFloor",
-			Vector3.new(14, 0.8, 18),
+			Vector3.new(16, 0.8, 22),
 			scf * CFrame.new(0, 0.4, 0),
-			Color3.fromRGB(68, 62, 58),
+			Color3.fromRGB(72, 66, 62),
 			parent,
-			Enum.Material.Concrete
+			Enum.Material.Concrete,
+			true,
+			false
 		)
 	)
 	table.insert(
 		loft,
 		makePart(
 			"LoftRoof",
-			Vector3.new(14.4, 1.2, 18.4),
-			scf * CFrame.new(0, 10.2, 0),
-			Color3.fromRGB(48, 42, 38),
+			Vector3.new(16.8, 1.3, 22.8),
+			scf * CFrame.new(0, 11.2, 0),
+			Color3.fromRGB(46, 40, 38),
 			parent,
-			Enum.Material.Metal
+			Enum.Material.Metal,
+			true,
+			true
 		)
 	)
-	for _, x in { -6.5, 6.5 } do
-		for _, z in { -8.5, 8.5 } do
-			table.insert(
-				loft,
-				makePart(
-					"LoftPillar",
-					Vector3.new(1.0, 9.8, 1.0),
-					scf * CFrame.new(x, 5.2, z),
-					Color3.fromRGB(42, 38, 36),
-					parent,
-					Enum.Material.Metal
-				)
-			)
-		end
-	end
+	table.insert(
+		loft,
+		makePart(
+			"LoftSideN",
+			Vector3.new(16, 10.6, 0.9),
+			scf * CFrame.new(0, 5.7, -10.55),
+			Color3.fromRGB(138, 86, 64),
+			parent,
+			Enum.Material.Brick,
+			true,
+			true
+		)
+	)
+	table.insert(
+		loft,
+		makePart(
+			"LoftSideS",
+			Vector3.new(16, 10.6, 0.9),
+			scf * CFrame.new(0, 5.7, 10.55),
+			Color3.fromRGB(138, 86, 64),
+			parent,
+			Enum.Material.Brick,
+			true,
+			true
+		)
+	)
 	table.insert(
 		loft,
 		makePart(
 			"LoftBack",
-			Vector3.new(0.8, 9.6, 17.6),
-			scf * CFrame.new(-6.6, 5.2, 0),
-			Color3.fromRGB(142, 96, 62),
+			Vector3.new(0.9, 10.6, 21.8),
+			scf * CFrame.new(-7.55, 5.7, 0),
+			Color3.fromRGB(132, 82, 60),
 			parent,
-			Enum.Material.WoodPlanks
+			Enum.Material.Brick,
+			true,
+			true
 		)
 	)
+	for _, z in { -10.2, 10.2 } do
+		table.insert(
+			loft,
+			makePart(
+				"LoftFramePillar",
+				Vector3.new(0.9, 10.6, 0.9),
+				scf * CFrame.new(7.55, 5.7, z),
+				Color3.fromRGB(40, 38, 42),
+				parent,
+				Enum.Material.Metal,
+				true,
+				false
+			)
+		)
+	end
 	local glass = makePart(
 		"LoftGlass",
-		Vector3.new(0.4, 9.2, 16.4),
-		scf * CFrame.new(6.6, 5.0, 0),
-		Color3.fromRGB(178, 224, 248),
+		Vector3.new(0.35, 10.0, 19.6),
+		scf * CFrame.new(7.6, 5.6, 0),
+		Color3.fromRGB(186, 224, 246),
 		parent,
 		Enum.Material.Glass,
+		false,
 		false
 	)
-	glass.Transparency = 0.55
+	glass.Transparency = 0.62
 	table.insert(loft, glass)
-	-- Стол звукорежиссёра с тёплым экраном внутри лофта
-	table.insert(
-		loft,
-		makePart(
-			"LoftDesk",
-			Vector3.new(3.6, 2.4, 9.2),
-			scf * CFrame.new(-1.8, 1.8, 0),
-			Color3.fromRGB(48, 42, 40),
-			parent,
-			Enum.Material.Wood,
-			false
-		)
-	)
-	table.insert(
-		loft,
-		makePart(
-			"LoftGlow",
-			Vector3.new(0.35, 1.8, 6.2),
-			scf * CFrame.new(-2.8, 3.8, 0),
-			Color3.fromRGB(168, 214, 255),
-			parent,
-			Enum.Material.Neon,
-			false
-		)
-	)
 
-	return shed, loft
+	local ceilingGlow = makePart(
+		"LoftCeilingLamp",
+		Vector3.new(7, 0.35, 12),
+		scf * CFrame.new(0, 10.3, 0),
+		Color3.fromRGB(255, 224, 176),
+		parent,
+		Enum.Material.Neon,
+		false,
+		false
+	)
+	local sl = Instance.new("PointLight")
+	sl.Color = Color3.fromRGB(255, 214, 162)
+	sl.Brightness = 1.35
+	sl.Range = 22
+	sl.Shadows = false
+	sl.Parent = ceilingGlow
+	table.insert(loft, ceilingGlow)
+
+	local customDesk = AssetHelper.TryCloneCustomAsset(
+		"MixerDesk",
+		scf * CFrame.new(-0.8, 0.8, 0) * CFrame.Angles(0, math.rad(-90), 0),
+		parent
+	)
+	if customDesk then
+		for _, d in customDesk:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(deskParts, d)
+			end
+		end
+	else
+		table.insert(
+			deskParts,
+			makePart(
+				"LoftDeskBase",
+				Vector3.new(3.4, 2.2, 10.6),
+				scf * CFrame.new(-0.8, 1.9, 0),
+				Color3.fromRGB(46, 42, 42),
+				parent,
+				Enum.Material.Wood,
+				false,
+				false
+			)
+		)
+		table.insert(
+			deskParts,
+			makePart(
+				"LoftMixer",
+				Vector3.new(2.5, 0.4, 7.2),
+				scf * CFrame.new(-0.5, 3.15, 0) * CFrame.Angles(0, 0, math.rad(-14)),
+				Color3.fromRGB(32, 34, 42),
+				parent,
+				Enum.Material.Metal,
+				false,
+				false
+			)
+		)
+		table.insert(
+			deskParts,
+			makePart(
+				"LoftMonitorL",
+				Vector3.new(0.28, 1.7, 2.9),
+				scf * CFrame.new(0.4, 4.1, -2.0) * CFrame.Angles(0, math.rad(-12), 0),
+				Color3.fromRGB(142, 206, 255),
+				parent,
+				Enum.Material.Neon,
+				false,
+				false
+			)
+		)
+		table.insert(
+			deskParts,
+			makePart(
+				"LoftMonitorR",
+				Vector3.new(0.28, 1.7, 2.9),
+				scf * CFrame.new(0.4, 4.1, 2.0) * CFrame.Angles(0, math.rad(12), 0),
+				Color3.fromRGB(168, 224, 255),
+				parent,
+				Enum.Material.Neon,
+				false,
+				false
+			)
+		)
+	end
+
+	return shed, loft, deskParts
 end
 
-local function buildCar(
-	cf: CFrame,
+local function buildCarModel(
 	bodyColor: Color3,
 	length: number,
 	name: string,
 	parent: Instance
-): { BasePart }
-	local parts: { BasePart } = {}
-	table.insert(
-		parts,
-		makePart(
-			name,
-			Vector3.new(6.6, 1.9, length),
-			cf * CFrame.new(0, 1.6, 0),
-			bodyColor,
-			parent,
-			Enum.Material.SmoothPlastic,
-			false
-		)
+): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	local body = makePart(
+		"Body",
+		Vector3.new(6.8, 1.9, length),
+		CFrame.new(0, 1.6, 0),
+		bodyColor,
+		m,
+		Enum.Material.SmoothPlastic,
+		false,
+		true
 	)
-	table.insert(
-		parts,
-		makePart(
-			name .. "_Cabin",
-			Vector3.new(5.8, 1.6, length * 0.52),
-			cf * CFrame.new(0, 3.1, -0.4),
-			Color3.fromRGB(28, 36, 52),
-			parent,
-			Enum.Material.Glass,
-			false
-		)
+	m.PrimaryPart = body
+	makePart(
+		"Cabin",
+		Vector3.new(5.8, 1.6, length * 0.52),
+		CFrame.new(0, 3.1, -0.4),
+		Color3.fromRGB(28, 36, 52),
+		m,
+		Enum.Material.Glass,
+		false,
+		false
 	)
-	table.insert(
-		parts,
-		makePart(
-			name .. "_Underglow",
-			Vector3.new(6.0, 0.2, length - 0.8),
-			cf * CFrame.new(0, 0.65, 0),
-			bodyColor,
-			parent,
-			Enum.Material.Neon,
-			false
-		)
+	makePart(
+		"Trim",
+		Vector3.new(6.9, 0.22, length * 0.88),
+		CFrame.new(0, 1.15, 0),
+		Color3.fromRGB(196, 200, 208),
+		m,
+		Enum.Material.Metal,
+		false,
+		false
 	)
-	for _, wx in { -3.25, 3.25 } do
+	for _, wx in { -3.35, 3.35 } do
 		for _, wz in { -length * 0.3, length * 0.3 } do
 			local wheel = makePart(
-				name .. "_Wheel",
+				"Wheel",
 				Vector3.new(0.85, 1.7, 1.7),
-				cf * CFrame.new(wx, 1.0, wz) * CFrame.Angles(0, 0, math.rad(90)),
+				CFrame.new(wx, 1.0, wz) * CFrame.Angles(0, 0, math.rad(90)),
 				Color3.fromRGB(24, 24, 28),
-				parent,
+				m,
 				Enum.Material.Rubber,
+				false,
 				false
 			)
 			wheel.Shape = Enum.PartType.Cylinder
-			table.insert(parts, wheel)
+			local rim = makePart(
+				"Rim",
+				Vector3.new(0.92, 0.9, 0.9),
+				CFrame.new(wx, 1.0, wz) * CFrame.Angles(0, 0, math.rad(90)),
+				Color3.fromRGB(186, 190, 198),
+				m,
+				Enum.Material.Metal,
+				false,
+				false
+			)
+			rim.Shape = Enum.PartType.Cylinder
 		end
 	end
 	for _, hx in { -2.2, 2.2 } do
-		table.insert(
-			parts,
-			makePart(
-				name .. "_Light",
-				Vector3.new(1.1, 0.45, 0.25),
-				cf * CFrame.new(hx, 1.65, length * 0.5 + 0.05),
-				Color3.fromRGB(255, 244, 206),
-				parent,
-				Enum.Material.Neon,
-				false
-			)
+		makePart(
+			"Light",
+			Vector3.new(1.1, 0.42, 0.25),
+			CFrame.new(hx, 1.65, length * 0.5 + 0.05),
+			Color3.fromRGB(255, 242, 204),
+			m,
+			Enum.Material.Neon,
+			false,
+			false
 		)
 	end
-	return parts
+	m.Parent = parent
+	return m
 end
 
 local function makeEmitter(
@@ -641,22 +538,163 @@ local function makeEmitter(
 	pe.Lifetime = lifetime
 	pe.SpreadAngle = spread
 	pe.Acceleration = Vector3.new(0, -12, 0)
-	pe.LightEmission = 0.65
+	pe.LightEmission = 0.75
 	pe.Parent = parent
 	return pe
 end
 
-local function buildFence(plotCF: CFrame, parent: Instance): ({ BasePart }, { BasePart })
+-- Полноценная 3D-будка Кассы (Ticket/Cash Booth) у главного входа вместо зелёного квадрата!
+local function buildTicketBooth(
+	plotCF: CFrame,
+	parent: Instance
+): (BasePart, TextLabel, BillboardGui, ParticleEmitter)
+	local bcf = plotCF * CFrame.new(-15, 0, 29.5)
+	local booth = Instance.new("Model")
+	booth.Name = "TicketBooth"
+
+	makePart(
+		"BoothBase",
+		Vector3.new(7.4, 3.6, 5.6),
+		bcf * CFrame.new(0, 1.8, 0),
+		Color3.fromRGB(132, 84, 62),
+		booth,
+		Enum.Material.Brick,
+		true,
+		true
+	)
+	makePart(
+		"BoothBack",
+		Vector3.new(7.0, 4.6, 0.6),
+		bcf * CFrame.new(0, 5.9, -2.3),
+		Color3.fromRGB(58, 46, 40),
+		booth,
+		Enum.Material.WoodPlanks,
+		true,
+		true
+	)
+	makePart(
+		"BoothSideL",
+		Vector3.new(0.6, 4.6, 5.2),
+		bcf * CFrame.new(-3.2, 5.9, 0),
+		Color3.fromRGB(58, 46, 40),
+		booth,
+		Enum.Material.WoodPlanks,
+		true,
+		false
+	)
+	makePart(
+		"BoothSideR",
+		Vector3.new(0.6, 4.6, 5.2),
+		bcf * CFrame.new(3.2, 5.9, 0),
+		Color3.fromRGB(58, 46, 40),
+		booth,
+		Enum.Material.WoodPlanks,
+		true,
+		false
+	)
+	makePart(
+		"BoothCounter",
+		Vector3.new(7.8, 0.45, 2.2),
+		bcf * CFrame.new(0, 3.7, 2.6),
+		Color3.fromRGB(168, 122, 76),
+		booth,
+		Enum.Material.WoodPlanks,
+		true,
+		false
+	)
+	local windowAnchor = makePart(
+		"BoothWindow",
+		Vector3.new(5.6, 3.6, 0.3),
+		bcf * CFrame.new(0, 5.5, 2.2),
+		Color3.fromRGB(255, 228, 174),
+		booth,
+		Enum.Material.Neon,
+		false,
+		false
+	)
+	windowAnchor.Transparency = 0.25
+	makePart(
+		"BoothRoof",
+		Vector3.new(8.6, 0.9, 7.2),
+		bcf * CFrame.new(0, 8.6, 0.3),
+		Color3.fromRGB(40, 38, 46),
+		booth,
+		Enum.Material.Metal,
+		true,
+		true
+	)
+	makePart(
+		"BoothAwning",
+		Vector3.new(8.2, 0.55, 2.4),
+		bcf * CFrame.new(0, 7.6, 3.6) * CFrame.Angles(math.rad(16), 0, 0),
+		Color3.fromRGB(16, 185, 129),
+		booth,
+		Enum.Material.Fabric,
+		false,
+		false
+	)
+
+	local lamp = Instance.new("PointLight")
+	lamp.Color = Color3.fromRGB(255, 220, 152)
+	lamp.Brightness = 1.2
+	lamp.Range = 18
+	lamp.Shadows = false
+	lamp.Parent = windowAnchor
+
+	local label, gui = makeBillboard(
+		windowAnchor,
+		"$0",
+		Vector3.new(0, 4.4, 0),
+		Color3.fromRGB(110, 231, 183),
+		35,
+		UDim2.fromOffset(132, 34)
+	)
+	gui.Enabled = false
+
+	-- Эффект вылетающих зелёных купюр при сборе!
+	local cashBurst = Instance.new("ParticleEmitter")
+	cashBurst.Name = "CashBurst"
+	cashBurst.Enabled = false
+	cashBurst.Rate = 0
+	cashBurst.Color = ColorSequence.new(Color3.fromHex("#10B981"), Color3.fromHex("#FDE047"))
+	cashBurst.Size = NumberSequence.new(0.65, 0.2)
+	cashBurst.Speed = NumberRange.new(10, 18)
+	cashBurst.Lifetime = NumberRange.new(0.7, 1.1)
+	cashBurst.SpreadAngle = Vector2.new(55, 55)
+	cashBurst.Acceleration = Vector3.new(0, -18, 0)
+	cashBurst.LightEmission = 0.4
+	cashBurst.Parent = windowAnchor
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "CollectBoothPrompt"
+	prompt.ActionText = "Забрать выручку"
+	prompt.ObjectText = "Касса"
+	prompt.HoldDuration = 0.15
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = windowAnchor
+
+	booth.Parent = parent
+	return windowAnchor, label, gui, cashBurst
+end
+
+-- Забор 96×72 с открытым главным входом (+Z, 18 studs) И боковым въездом со шлагбаумом (+X, зона парковки!)
+local function buildFenceWithCarGate(
+	plotCF: CFrame,
+	parent: Instance
+): ({ BasePart }, { BasePart }, CFrame, BasePart)
 	local wood: { BasePart } = {}
 	local brick: { BasePart } = {}
 
-	-- Сегменты по периметру 72×56 с проходом 16 studs по центру спереди (+Z = +28)
 	local segments = {
-		{ Pos = Vector3.new(0, 0, -27.5), Size = Vector3.new(72, 1, 1) }, -- задняя стена
-		{ Pos = Vector3.new(-35.5, 0, 0), Size = Vector3.new(1, 1, 56) }, -- левая
-		{ Pos = Vector3.new(35.5, 0, 0), Size = Vector3.new(1, 1, 56) }, -- правая
-		{ Pos = Vector3.new(-22, 0, 27.5), Size = Vector3.new(28, 1, 1) }, -- передняя левая (оставляет вход -8..+8!)
-		{ Pos = Vector3.new(22, 0, 27.5), Size = Vector3.new(28, 1, 1) }, -- передняя правая
+		{ Pos = Vector3.new(0, 0, -35.5), Size = Vector3.new(96, 1, 1) }, -- задняя стена
+		{ Pos = Vector3.new(-47.5, 0, 0), Size = Vector3.new(1, 1, 72) }, -- левая стена
+		-- Правая стена: оставляем широкий проезд Z = -4..+18 (22 studs!) прямо к дороге!
+		{ Pos = Vector3.new(47.5, 0, -20), Size = Vector3.new(1, 1, 32) },
+		{ Pos = Vector3.new(47.5, 0, 27), Size = Vector3.new(1, 1, 18) },
+		-- Передняя стена (главный вход -9..+9 = 18 studs)
+		{ Pos = Vector3.new(-28.5, 0, 35.5), Size = Vector3.new(39, 1, 1) },
+		{ Pos = Vector3.new(28.5, 0, 35.5), Size = Vector3.new(39, 1, 1) },
 	}
 	for _, s in segments do
 		table.insert(
@@ -665,9 +703,11 @@ local function buildFence(plotCF: CFrame, parent: Instance): ({ BasePart }, { Ba
 				"WoodFence",
 				Vector3.new(s.Size.X, 4.2, s.Size.Z),
 				plotCF * CFrame.new(s.Pos + Vector3.new(0, 2.1, 0)),
-				Color3.fromRGB(132, 92, 58),
+				Color3.fromRGB(128, 88, 54),
 				parent,
-				Enum.Material.WoodPlanks
+				Enum.Material.WoodPlanks,
+				true,
+				false
 			)
 		)
 		table.insert(
@@ -676,153 +716,269 @@ local function buildFence(plotCF: CFrame, parent: Instance): ({ BasePart }, { Ba
 				"BrickBase",
 				Vector3.new(s.Size.X, 1.8, s.Size.Z + 0.4),
 				plotCF * CFrame.new(s.Pos + Vector3.new(0, 0.9, 0)),
-				Color3.fromRGB(146, 88, 66),
+				Color3.fromRGB(144, 86, 64),
 				parent,
-				Enum.Material.Brick
+				Enum.Material.Brick,
+				true,
+				false
 			)
 		)
 		table.insert(
 			brick,
 			makePart(
 				"IronTop",
-				Vector3.new(s.Size.X, 2.6, 0.3),
+				Vector3.new(s.Size.X, 2.6, 0.28),
 				plotCF * CFrame.new(s.Pos + Vector3.new(0, 3.1, 0)),
-				Color3.fromRGB(38, 38, 44),
+				Color3.fromRGB(36, 36, 42),
 				parent,
 				Enum.Material.Metal,
+				false,
 				false
 			)
 		)
 	end
-	-- Кирпичные столбы + фонари у входа 16 studs
-	for _, sx in { -9, 9 } do
+
+	-- Кирпичные столбы с фонарями у главного входа
+	for _, sx in { -10, 10 } do
 		table.insert(
 			brick,
 			makePart(
 				"GatePillar",
 				Vector3.new(2.2, 5.2, 2.2),
-				plotCF * CFrame.new(sx, 2.6, 27.5),
-				Color3.fromRGB(146, 88, 66),
+				plotCF * CFrame.new(sx, 2.6, 35.5),
+				Color3.fromRGB(144, 86, 64),
 				parent,
-				Enum.Material.Brick
+				Enum.Material.Brick,
+				true,
+				false
 			)
 		)
 		local g = makePart(
 			"GateLamp",
 			Vector3.new(1.1, 1.1, 1.1),
-			plotCF * CFrame.new(sx, 5.8, 27.5),
-			Color3.fromRGB(255, 224, 148),
+			plotCF * CFrame.new(sx, 5.8, 35.5),
+			Color3.fromRGB(255, 214, 148),
 			parent,
 			Enum.Material.Neon,
+			false,
 			false
 		)
 		g.Shape = Enum.PartType.Ball
+		local l = Instance.new("PointLight")
+		l.Color = Color3.fromRGB(255, 210, 145)
+		l.Brightness = 0.85
+		l.Range = 16
+		l.Shadows = false
+		l.Parent = g
 		table.insert(brick, g)
 	end
-	return wood, brick
+
+	-- Шлагбаум на боковом въезде в зону парковки (local X = +47.5, Z = -4..+18)
+	makePart(
+		"BoomPost",
+		Vector3.new(1.6, 4.4, 1.6),
+		plotCF * CFrame.new(47.2, 2.2, -3.5),
+		Color3.fromRGB(48, 52, 62),
+		parent,
+		Enum.Material.Metal,
+		true,
+		false
+	)
+	makePart(
+		"BoomBeacon",
+		Vector3.new(0.8, 0.6, 0.8),
+		plotCF * CFrame.new(47.2, 4.7, -3.5),
+		Color3.fromRGB(245, 158, 11),
+		parent,
+		Enum.Material.Neon,
+		false,
+		false
+	)
+	local boomPivot = plotCF * CFrame.new(47.2, 3.6, -2.5)
+	local boomArm = makePart(
+		"BoomArm",
+		Vector3.new(0.45, 0.45, 18.5),
+		boomPivot * CFrame.new(0, 0, 9.25),
+		Color3.fromRGB(248, 250, 252),
+		parent,
+		Enum.Material.SmoothPlastic,
+		false,
+		false
+	)
+	makePart(
+		"BoomTip",
+		Vector3.new(0.5, 0.5, 3.0),
+		boomArm.CFrame * CFrame.new(0, 0, 7.6),
+		Color3.fromRGB(239, 68, 68),
+		boomArm,
+		Enum.Material.Neon,
+		false,
+		false
+	)
+	local tip = boomArm:FindFirstChild("BoomTip") :: BasePart
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = boomArm
+	w.Part1 = tip
+	w.Parent = tip
+	tip.Anchored = false
+
+	return wood, brick, boomPivot, boomArm
+end
+
+local function animateCarEntry(plot: PlotHandle, tierIdx: number)
+	local car = plot.CarTiers[tierIdx]
+	if not car then
+		return
+	end
+	local spawnCF = plot.CarSpawnCFs[tierIdx]
+	local targetCF = plot.CarTargetCFs[tierIdx]
+
+	-- Поднимаем шлагбаум -> машина плавно въезжает с дороги -> опускаем шлагбаум!
+	local arm = plot.BoomArm
+	local pivot = plot.BoomArmPivot
+	if arm then
+		task.spawn(function()
+			local upGoal =
+				{ CFrame = pivot * CFrame.Angles(math.rad(-72), 0, 0) * CFrame.new(0, 0, 9.25) }
+			TweenService:Create(
+				arm,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				upGoal
+			):Play()
+			car:PivotTo(spawnCF)
+			local steps = 30
+			for s = 1, steps do
+				local alpha = 1 - (1 - s / steps) ^ 2
+				car:PivotTo(spawnCF:Lerp(targetCF, alpha))
+				task.wait(0.03)
+			end
+			car:PivotTo(targetCF)
+			task.wait(0.35)
+			local downGoal = { CFrame = pivot * CFrame.new(0, 0, 9.25) }
+			TweenService:Create(
+				arm,
+				TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+				downGoal
+			):Play()
+		end)
+	else
+		car:PivotTo(targetCF)
+	end
+end
+
+local function setModelPartsVisible(m: Model, visible: boolean)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d.Name == "HumanoidRootPart" then
+				d.Transparency = 1
+			else
+				d.Transparency = if visible then 0 else 1
+			end
+		end
+	end
 end
 
 local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHandle
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. tostring(index)
 
-	-- PrimaryPart = FloorBase (72×2×56, поверхность ровно на Y = 0!)
 	local floorBase = makePart(
 		"FloorBase",
-		Vector3.new(72, 2, 56),
+		Vector3.new(96, 2, 72),
 		plotCF * CFrame.new(0, -1, 0),
-		Color3.fromRGB(168, 152, 134),
+		Color3.fromRGB(122, 116, 84),
 		model,
-		Enum.Material.Cobblestone
+		Enum.Material.Grass,
+		true,
+		false
 	)
 	model.PrimaryPart = floorBase
 
-	-- Деревянный и кирпичный заборы (меняются по тиру!)
-	local fenceWood, fenceBrick = buildFence(plotCF, model)
+	local fenceWood, fenceBrick, boomPivot, boomArm = buildFenceWithCarGate(plotCF, model)
 
-	-- Парковочный карман Cars (14×20, локально (+27, 0, +4))
+	-- Благоустроенная асфальтовая парковка справа с выездом прямо на дорогу!
 	makePart(
-		"CarBay",
-		Vector3.new(12.5, 0.08, 19),
-		plotCF * CFrame.new(27, 0.04, 4),
-		Color3.fromRGB(78, 76, 80),
+		"ParkingApron",
+		Vector3.new(28, 0.08, 30),
+		plotCF * CFrame.new(35, 0.04, 7),
+		Color3.fromRGB(68, 66, 72),
 		model,
 		Enum.Material.Asphalt,
+		false,
 		false
 	)
-	makePart(
-		"CarLineL",
-		Vector3.new(0.4, 0.1, 19),
-		plotCF * CFrame.new(20.9, 0.05, 4),
-		Color3.fromRGB(228, 224, 214),
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	makePart(
-		"CarLineR",
-		Vector3.new(0.4, 0.1, 19),
-		plotCF * CFrame.new(33.1, 0.05, 4),
-		Color3.fromRGB(228, 224, 214),
-		model,
-		Enum.Material.SmoothPlastic,
-		false
-	)
+	for _, lz in { -4, 7, 18 } do
+		makePart(
+			"ParkLine",
+			Vector3.new(18, 0.1, 0.4),
+			plotCF * CFrame.new(33, 0.05, lz),
+			Color3.fromRGB(224, 218, 208),
+			model,
+			Enum.Material.SmoothPlastic,
+			false,
+			false
+		)
+	end
 
-	-- === STAGE (28×14, Pos: (0, 0, -17)) — 5 контрастных тиров ===
+	-- Stage (32×16, center (0, 0, -22))
 	local stagePart = makePart(
 		"Stage",
-		Vector3.new(28, 2.2, 14),
-		plotCF * CFrame.new(0, 1.1, -17),
-		Color3.fromRGB(118, 86, 56),
+		Vector3.new(32, 2.2, 16),
+		plotCF * CFrame.new(0, 1.1, -22),
+		Color3.fromRGB(124, 88, 56),
 		model,
-		Enum.Material.WoodPlanks
+		Enum.Material.WoodPlanks,
+		true,
+		true
 	)
 	local stageTrim = makePart(
 		"StageTrim",
-		Vector3.new(28.4, 0.35, 14.4),
-		plotCF * CFrame.new(0, 2.15, -17),
+		Vector3.new(32.4, 0.35, 16.4),
+		plotCF * CFrame.new(0, 2.15, -22),
 		Color3.fromRGB(245, 182, 66),
 		model,
 		Enum.Material.Neon,
+		false,
 		false
 	)
 	makePart(
 		"StageStep",
-		Vector3.new(10, 1.1, 2.4),
-		plotCF * CFrame.new(0, 0.55, -8.8),
+		Vector3.new(12, 1.1, 2.6),
+		plotCF * CFrame.new(0, 0.55, -12.7),
 		Color3.fromRGB(72, 68, 72),
 		model,
-		Enum.Material.Concrete
+		Enum.Material.Concrete,
+		true,
+		false
 	)
 
 	local stageTierGroups: { { BasePart } } = { {}, {}, {}, {}, {} }
-
-	-- TIER 2 (Club): LED-задник
 	table.insert(
 		stageTierGroups[2],
 		makePart(
 			"BackdropWall",
-			Vector3.new(26, 12, 0.8),
-			plotCF * CFrame.new(0, 8.2, -23.6),
+			Vector3.new(30, 12.6, 0.8),
+			plotCF * CFrame.new(0, 8.5, -29.6),
 			Color3.fromRGB(26, 26, 36),
 			model,
-			Enum.Material.Glass
+			Enum.Material.Glass,
+			true,
+			true
 		)
 	)
-
-	-- TIER 3 (Loft/Festival): алюминиевая ферма + чёрная крыша (30×16)
-	for _, x in { -14.2, 14.2 } do
-		for _, z in { -23.6, -10.2 } do
+	for _, x in { -16.2, 16.2 } do
+		for _, z in { -29.6, -14.2 } do
 			table.insert(
 				stageTierGroups[3],
 				makePart(
 					"TrussPost",
-					Vector3.new(1.0, 14.2, 1.0),
-					plotCF * CFrame.new(x, 9.2, z),
+					Vector3.new(1.0, 15.2, 1.0),
+					plotCF * CFrame.new(x, 9.7, z),
 					Color3.fromRGB(168, 174, 184),
 					model,
-					Enum.Material.Metal
+					Enum.Material.Metal,
+					true,
+					false
 				)
 			)
 		end
@@ -831,24 +987,25 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		stageTierGroups[3],
 		makePart(
 			"TrussRoof",
-			Vector3.new(30, 1.0, 15.6),
-			plotCF * CFrame.new(0, 16.5, -16.9),
+			Vector3.new(34, 1.0, 17.6),
+			plotCF * CFrame.new(0, 17.5, -21.9),
 			Color3.fromRGB(34, 34, 40),
 			model,
-			Enum.Material.Fabric
+			Enum.Material.Fabric,
+			false,
+			true
 		)
 	)
-
-	-- TIER 4 (Arena): боковые золотые башни + тёплая LED-панель
 	table.insert(
 		stageTierGroups[4],
 		makePart(
 			"ArenaLed",
-			Vector3.new(23, 9.5, 0.5),
-			plotCF * CFrame.new(0, 8.0, -23.0),
-			Color3.fromRGB(255, 206, 118),
+			Vector3.new(26, 10.2, 0.5),
+			plotCF * CFrame.new(0, 8.4, -29.0),
+			Color3.fromRGB(255, 206, 124),
 			model,
 			Enum.Material.Neon,
+			false,
 			false
 		)
 	)
@@ -857,114 +1014,181 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			stageTierGroups[4],
 			makePart(
 				"GoldTower",
-				Vector3.new(1.2, 16.5, 1.2),
-				plotCF * CFrame.new(side * 15.8, 9.2, -21),
+				Vector3.new(1.2, 17.5, 1.2),
+				plotCF * CFrame.new(side * 18.0, 9.8, -26),
 				Color3.fromRGB(245, 186, 66),
 				model,
 				Enum.Material.Neon,
+				false,
 				false
 			)
 		)
 	end
-
-	-- TIER 5 (Mega Star Dome): парящее золотое кольцо над сценой
 	for i = 0, 11 do
 		local a = (i / 12) * math.pi * 2
 		table.insert(
 			stageTierGroups[5],
 			makePart(
 				"HaloSeg_" .. i,
-				Vector3.new(5.8, 0.85, 1.0),
+				Vector3.new(6.2, 0.85, 1.0),
 				plotCF
-					* CFrame.new(math.cos(a) * 11, 21.8, -17 + math.sin(a) * 5.2)
+					* CFrame.new(math.cos(a) * 12, 22.8, -22 + math.sin(a) * 5.8)
 					* CFrame.Angles(0, -a + math.pi * 0.5, 0),
 				Color3.fromRGB(255, 214, 92),
 				model,
 				Enum.Material.Neon,
+				false,
 				false
 			)
 		)
 	end
 
-	-- Башни звука L/R (MicSound, ±17, 0, -18)
 	local micGroup: { BasePart } = {}
-	for _, p in buildSpeakerTower(plotCF * CFrame.new(-17, 0, -18), model) do
+	for _, p in buildSpeakerTower(plotCF * CFrame.new(-20, 0, -22), model) do
 		table.insert(micGroup, p)
 	end
-	for _, p in buildSpeakerTower(plotCF * CFrame.new(17, 0, -18), model) do
+	for _, p in buildSpeakerTower(plotCF * CFrame.new(20, 0, -22), model) do
 		table.insert(micGroup, p)
 	end
 
-	-- Здание Studio (14×18, локально (-27, 0, +1))
-	local studioShed, studioLoft = buildStudioBuildings(plotCF, model)
+	local studioShed, studioLoft, studioDeskParts = buildStudioBuildings(plotCF, model)
 
-	-- Promo стенд (11×5, локально (+26, 0, +21))
+	local promoShed: { BasePart } = {
+		makePart(
+			"AFrameL",
+			Vector3.new(4.2, 4.6, 0.3),
+			plotCF * CFrame.new(22, 2.2, 29.4) * CFrame.Angles(math.rad(-10), 0, 0),
+			Color3.fromRGB(142, 102, 62),
+			model,
+			Enum.Material.WoodPlanks,
+			false,
+			false
+		),
+		makePart(
+			"AFrameCard",
+			Vector3.new(3.4, 3.6, 0.35),
+			plotCF * CFrame.new(22, 2.4, 29.45) * CFrame.Angles(math.rad(-10), 0, 0),
+			Color3.fromRGB(242, 232, 212),
+			model,
+			Enum.Material.SmoothPlastic,
+			false,
+			false
+		),
+	}
 	local promoGroup: { BasePart } = {
 		makePart(
 			"PromoStand",
 			Vector3.new(1.0, 2.0, 1.0),
-			plotCF * CFrame.new(26, 1.0, 21),
+			plotCF * CFrame.new(22, 1.0, 29),
 			Color3.fromRGB(48, 46, 52),
 			model,
-			Enum.Material.Metal
+			Enum.Material.Metal,
+			false,
+			false
 		),
 		makePart(
 			"PromoBoard",
 			Vector3.new(5.2, 7.6, 0.65),
-			plotCF * CFrame.new(26, 5.2, 21),
+			plotCF * CFrame.new(22, 5.2, 29),
 			Color3.fromRGB(255, 214, 128),
 			model,
 			Enum.Material.Neon,
+			false,
 			false
 		),
 		makePart(
 			"PromoFrame",
 			Vector3.new(6.0, 8.4, 0.45),
-			plotCF * CFrame.new(26, 5.2, 20.8),
+			plotCF * CFrame.new(22, 5.2, 28.8),
 			Color3.fromRGB(58, 44, 34),
 			model,
 			Enum.Material.Metal,
+			false,
 			false
 		),
 	}
 
-	-- Cars (1 слот 14×20 -> 3 тира визуала VIP-тачки)
-	local carTiers: { { BasePart } } = {
-		buildCar(plotCF * CFrame.new(27, 0, 4), Color3.fromRGB(196, 68, 72), 11.4, "Car_T1", model),
-		buildCar(
-			plotCF * CFrame.new(27, 0, 4),
-			Color3.fromRGB(68, 128, 214),
-			12.8,
-			"Car_T2",
-			model
-		),
-		buildCar(plotCF * CFrame.new(27, 0, 4), Color3.fromRGB(28, 28, 34), 14.8, "Car_T3", model),
-	}
+	-- 3 модели машин (заезжают с дороги через шлагбаум в слоты!)
+	local carTiers: { Model } = {}
+	local carTargetCFs: { CFrame } = {}
+	local carSpawnCFs: { CFrame } = {}
+	local slotZ = { 1.5, 12.5, 12.5 }
+	local cols =
+		{ Color3.fromRGB(186, 68, 72), Color3.fromRGB(68, 122, 204), Color3.fromRGB(24, 24, 30) }
+	local lens = { 11.4, 12.8, 14.8 }
+	for t = 1, 3 do
+		local customCar = if t == 3
+			then AssetHelper.TryCloneCustomAsset(
+				"LuxuryCar",
+				plotCF * CFrame.new(33, 0.08, slotZ[t]) * CFrame.Angles(0, math.rad(-90), 0),
+				model
+			)
+			else nil
+		local m = customCar or buildCarModel(cols[t], lens[t], "Car_T" .. t, model)
+		local targetCF = plotCF
+			* CFrame.new(33, 0.08, slotZ[t])
+			* CFrame.Angles(0, math.rad(-90), 0)
+		local spawnCF = plotCF * CFrame.new(68, 0.08, slotZ[t]) * CFrame.Angles(0, math.rad(-90), 0)
+		m:PivotTo(targetCF)
+		setModelPartsVisible(m, false)
+		table.insert(carTiers, m)
+		table.insert(carTargetCFs, targetCF)
+		table.insert(carSpawnCFs, spawnCF)
+	end
 
-	-- Ограждение фан-зоны перед сценой
-	makePart(
+	local fanBarrier = makePart(
 		"FanBarrier",
-		Vector3.new(26, 2.4, 0.5),
-		plotCF * CFrame.new(0, 1.2, -5.8),
+		Vector3.new(32, 2.4, 0.45),
+		plotCF * CFrame.new(0, 1.2, -10.5),
 		Color3.fromRGB(78, 82, 92),
 		model,
 		Enum.Material.Metal,
+		false,
 		false
 	)
 
-	-- === Concert VFX anchors (4 передних эмиттера на кромке сцены) ===
+	local djDesk = makePart(
+		"DJDesk",
+		Vector3.new(4.2, 2.8, 2.2),
+		plotCF * CFrame.new(-12.5, 1.4, -10.8),
+		Color3.fromRGB(36, 40, 52),
+		model,
+		Enum.Material.Metal,
+		true,
+		false
+	)
+	makePart(
+		"DJPanel",
+		Vector3.new(3.6, 0.3, 1.6),
+		plotCF * CFrame.new(-12.5, 2.9, -10.8),
+		Color3.fromRGB(96, 165, 250),
+		model,
+		Enum.Material.Neon,
+		false,
+		false
+	)
+	local concertPrompt = Instance.new("ProximityPrompt")
+	concertPrompt.Name = "StartConcertPrompt"
+	concertPrompt.ActionText = "Начать шоу [C]"
+	concertPrompt.ObjectText = "Пульт сцены"
+	concertPrompt.HoldDuration = 0.25
+	concertPrompt.MaxActivationDistance = 12
+	concertPrompt.RequiresLineOfSight = false
+	concertPrompt.Enabled = false
+	concertPrompt.Parent = djDesk
+
 	local confettiEmitters: { ParticleEmitter } = {}
 	local smokeEmitters: { ParticleEmitter } = {}
 	local fireEmitters: { ParticleEmitter } = {}
 	local encoreEmitters: { ParticleEmitter } = {}
-
 	local vfxTop = makePart(
 		"VfxTop",
-		Vector3.new(22, 0.5, 2),
-		plotCF * CFrame.new(0, 15.8, -15),
+		Vector3.new(24, 0.5, 2),
+		plotCF * CFrame.new(0, 16.5, -19),
 		Color3.new(1, 1, 1),
 		model,
 		Enum.Material.SmoothPlastic,
+		false,
 		false
 	)
 	vfxTop.Transparency = 1
@@ -974,8 +1198,8 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		makeEmitter(
 			vfxTop,
 			ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromHex("#FF4D8D")),
-				ColorSequenceKeypoint.new(0.5, Color3.fromHex("#F5A623")),
+				ColorSequenceKeypoint.new(0, Color3.fromHex("#FDE047")),
+				ColorSequenceKeypoint.new(0.5, Color3.fromHex("#FB923C")),
 				ColorSequenceKeypoint.new(1, Color3.fromHex("#38BDF8")),
 			}),
 			NumberSequence.new(0.45, 0.15),
@@ -995,15 +1219,15 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			Vector2.new(90, 90)
 		)
 	)
-
-	for _, sx in { -10.5, -5.2, 5.2, 10.5 } do
+	for _, sx in { -12, -6, 6, 12 } do
 		local jet = makePart(
 			"VfxJet",
 			Vector3.new(1, 0.5, 1),
-			plotCF * CFrame.new(sx, 2.4, -10.8),
+			plotCF * CFrame.new(sx, 2.4, -14.8),
 			Color3.new(1, 1, 1),
 			model,
 			Enum.Material.SmoothPlastic,
+			false,
 			false
 		)
 		jet.Transparency = 1
@@ -1021,9 +1245,9 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		local fr = makeEmitter(
 			jet,
 			ColorSequence.new(Color3.fromHex("#FDE047"), Color3.fromHex("#EA580C")),
-			NumberSequence.new(1.4, 0.2),
+			NumberSequence.new(1.2, 0.15),
 			NumberRange.new(14, 22),
-			NumberRange.new(0.4, 0.8),
+			NumberRange.new(0.45, 0.85),
 			Vector2.new(8, 8)
 		)
 		fr.Acceleration = Vector3.new(0, 8, 0)
@@ -1031,160 +1255,168 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		table.insert(fireEmitters, fr)
 	end
 
-	-- SpotLights на ферме
 	local lightParts: { BasePart } = {}
 	local spotLights: { SpotLight } = {}
-	for i, x in { -10.5, 0, 10.5 } do
+	for i, x in { -12, 0, 12 } do
 		local lp = makePart(
 			"Light_" .. i,
 			Vector3.new(1.3, 1.3, 1.3),
-			plotCF * CFrame.new(x, 15.2, -21.8),
-			Color3.fromRGB(255, 214, 118),
+			plotCF * CFrame.new(x, 16.2, -27.2),
+			Color3.fromRGB(255, 210, 145),
 			model,
 			Enum.Material.Neon,
+			false,
 			false
 		)
 		local sl = Instance.new("SpotLight")
 		sl.Face = Enum.NormalId.Front
 		sl.Angle = 55
-		sl.Brightness = 3.2
-		sl.Range = 42
+		sl.Brightness = 3.0
+		sl.Range = 46
 		sl.Enabled = false
-		sl.Color = Color3.fromRGB(255, 214, 118)
+		sl.Shadows = false
+		sl.Color = Color3.fromRGB(255, 210, 145)
 		sl.Parent = lp
 		table.insert(lightParts, lp)
 		table.insert(spotLights, sl)
 	end
 
-	-- CollectPad (у самого входа 16 studs)
-	local collectPad = makePart(
-		"CollectPad",
-		Vector3.new(6.8, 0.4, 6.8),
-		plotCF * CFrame.new(-12, 0.22, 22),
-		Color3.fromRGB(48, 168, 98),
-		model,
-		Enum.Material.SmoothPlastic
-	)
-	makePart(
-		"CollectPadRim",
-		Vector3.new(7.3, 0.22, 7.3),
-		plotCF * CFrame.new(-12, 0.12, 22),
-		Color3.fromRGB(92, 238, 152),
-		model,
-		Enum.Material.Neon,
-		false
-	)
-	local registerLabel =
-		makeBillboard(collectPad, "$0", Vector3.new(0, 4.0, 0), Color3.fromRGB(128, 255, 172))
+	-- 3D-будка Кассы вместо зелёного светящегося квадрата!
+	local boothWindow, registerLabel, registerGui, cashBurst = buildTicketBooth(plotCF, model)
 
-	-- OwnerSign
 	local signPart = makePart(
 		"OwnerSign",
-		Vector3.new(8.2, 3.2, 0.65),
-		plotCF * CFrame.new(13, 3.2, 26.2),
+		Vector3.new(8.6, 3.2, 0.65),
+		plotCF * CFrame.new(14, 3.2, 34.4),
 		Color3.fromRGB(36, 38, 52),
 		model,
-		Enum.Material.Metal
+		Enum.Material.Metal,
+		true,
+		false
 	)
 	local ownerLabel = makeBillboard(
 		signPart,
-		"Свободный плот",
-		Vector3.new(0, 3.0, 0),
-		Color3.new(1, 1, 1)
+		"Свободная площадка — Занять",
+		Vector3.new(0, 2.8, 0),
+		Color3.new(1, 1, 1),
+		45,
+		UDim2.fromOffset(230, 40)
 	)
 
-	-- Trash_1..3 (в начале двора перед FanZone)
+	-- Стартовые ящики хлама (0.5с hold -> +$50 +20 XP)
 	local trashParts: { [string]: BasePart } = {}
 	local trashGroups: { [string]: { BasePart } } = {}
+	local trashPrompts: { [string]: ProximityPrompt } = {}
 	for i, trashId in EconomyConfig.TrashIds do
-		local tcf = plotCF * CFrame.new((i - 2) * 7.5, 0.0, 17.5)
+		local tcf = plotCF * CFrame.new((i - 2) * 9.0, 0.0, 21.0)
 		local main = makePart(
 			trashId,
-			Vector3.new(2.6, 1.5, 2.6),
-			tcf * CFrame.new(0, 0.75, 0) * CFrame.Angles(0, math.rad(i * 22), 0),
-			Color3.fromRGB(218, 178, 86),
+			Vector3.new(2.8, 1.8, 2.8),
+			tcf * CFrame.new(0, 0.9, 0) * CFrame.Angles(0, math.rad(i * 22), 0),
+			Color3.fromRGB(196, 156, 86),
 			model,
-			Enum.Material.Cardboard
-		)
-		local scrap = makePart(
-			trashId .. "_Scrap",
-			Vector3.new(1.4, 0.85, 1.4),
-			tcf * CFrame.new(1.0, 0.42, 0.6) * CFrame.Angles(0, math.rad(-18), 0),
-			Color3.fromRGB(234, 228, 212),
-			model,
-			Enum.Material.SmoothPlastic,
+			Enum.Material.WoodPlanks,
+			true,
 			false
 		)
+		local scrap = makePart(
+			trashId .. "_Cable",
+			Vector3.new(1.5, 0.6, 1.5),
+			tcf * CFrame.new(1.1, 0.3, 0.8) * CFrame.Angles(0, math.rad(-18), 0),
+			Color3.fromRGB(58, 62, 72),
+			model,
+			Enum.Material.SmoothPlastic,
+			false,
+			false
+		)
+		local pp = Instance.new("ProximityPrompt")
+		pp.Name = "ClearTrashPrompt"
+		pp.ActionText = "Разобрать (+$50)"
+		pp.ObjectText = "Старый ящик"
+		pp.HoldDuration = 0.5
+		pp.MaxActivationDistance = 12
+		pp.RequiresLineOfSight = false
+		pp.Enabled = false
+		pp.Parent = main
 		trashParts[trashId] = main
 		trashGroups[trashId] = { main, scrap }
+		trashPrompts[trashId] = pp
 	end
 
-	-- 5 оригинальных фигурок артистов на ArtistAnchor (0, 2.2, -16.5)
+	-- Якоря R15 артистов (на сцене и в студии за пультом)
+	local artistStageCF = plotCF * CFrame.new(0, 2.2, -21.0) * CFrame.Angles(0, math.pi, 0)
+	local artistStudioCF = plotCF
+		* CFrame.new(-38.0, 0.8, 4.0)
+		* CFrame.Angles(0, -math.pi * 0.5, 0)
+	local stageAnchor = makePart(
+		"ArtistAnchor",
+		Vector3.new(1, 0.2, 1),
+		artistStageCF,
+		Color3.new(1, 1, 1),
+		model,
+		Enum.Material.SmoothPlastic,
+		false,
+		false
+	)
+	stageAnchor.Transparency = 1
+	stageAnchor.CanQuery = false
+	local studioAnchor = makePart(
+		"StudioArtistAnchor",
+		Vector3.new(1, 0.2, 1),
+		artistStudioCF,
+		Color3.new(1, 1, 1),
+		model,
+		Enum.Material.SmoothPlastic,
+		false,
+		false
+	)
+	studioAnchor.Transparency = 1
+	studioAnchor.CanQuery = false
+
 	local artistsFolder = Instance.new("Folder")
 	artistsFolder.Name = "StageArtists"
 	artistsFolder.Parent = model
 	local artistModels: { [string]: Model } = {}
-	for celebId in ARTIST_LOOKS do
-		artistModels[celebId] =
-			buildArtistModel(celebId, plotCF * CFrame.new(0, 2.2, -16.5), artistsFolder)
+	for _, celebDef in CelebConfig.List do
+		artistModels[celebDef.Id] =
+			CharacterFactory.CreateArtist(celebDef.Id, artistStageCF, artistsFolder, true)
 	end
 
-	-- Демо-зрители (видны только пока плот свободен в качестве превью сцены Lv.3 / Lv.5!)
-	local demoCrowd: { Model } = {}
-	local fanShirts = {
-		Color3.fromRGB(68, 118, 212),
-		Color3.fromRGB(202, 82, 104),
-		Color3.fromRGB(62, 162, 128),
-		Color3.fromRGB(214, 158, 62),
-		Color3.fromRGB(138, 92, 204),
-	}
-	local fanSkins = {
-		Color3.fromRGB(245, 208, 178),
-		Color3.fromRGB(214, 172, 138),
-		Color3.fromRGB(168, 122, 92),
-	}
-	for fi = 1, 10 do
-		local col = (fi - 1) % 5
-		local row = math.floor((fi - 1) / 5)
-		local fanCF = plotCF
-			* CFrame.new((col - 2) * 5.0, 0, 1.5 + row * 5.4)
-			* CFrame.Angles(0, math.pi, 0)
-		local f = buildDemoFan(
-			fanCF,
-			fanShirts[(fi % #fanShirts) + 1],
-			fanSkins[(fi % #fanSkins) + 1],
-			model
-		)
-		table.insert(demoCrowd, f)
-	end
-
-	-- AudioZone (75×30×59 — exact Masterplan AudioBounds!)
+	-- AudioBounds (99×32×75) + строгие серверные атрибуты
 	local zone = makePart(
-		"AudioZone",
-		Vector3.new(75, 30, 59),
-		plotCF * CFrame.new(0, 14, 0),
+		"AudioBounds",
+		Vector3.new(99, 32, 75),
+		plotCF * CFrame.new(0, 15, 0),
 		Color3.new(1, 1, 1),
 		model,
 		Enum.Material.SmoothPlastic,
+		false,
 		false
 	)
 	zone.Transparency = 1
 	zone.CanQuery = false
+	model:SetAttribute("IsConcertActive", false)
+	model:SetAttribute("ConcertEndTime", 0)
+	model:SetAttribute("ActiveArtistId", "")
+	model:SetAttribute("StageLevel", 1)
 
 	model.Parent = parent
 
-	return {
+	local handle: PlotHandle = {
 		Index = index,
 		Model = model,
 		Owner = nil,
 		FloorBase = floorBase,
 		FenceWood = fenceWood,
 		FenceBrick = fenceBrick,
-		CollectPad = collectPad,
+		CollectPad = boothWindow,
 		RegisterLabel = registerLabel,
+		RegisterGui = registerGui,
+		CashBurstEmitter = cashBurst,
 		OwnerLabel = ownerLabel,
 		TrashParts = trashParts,
 		TrashGroups = trashGroups,
+		TrashPrompts = trashPrompts,
 		StagePart = stagePart,
 		StageTrim = stageTrim,
 		StageTierGroups = stageTierGroups,
@@ -1193,16 +1425,51 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		SpotLights = spotLights,
 		StudioShed = studioShed,
 		StudioLoft = studioLoft,
+		StudioDeskParts = studioDeskParts,
+		PromoShed = promoShed,
 		PromoGroup = promoGroup,
 		CarTiers = carTiers,
+		CarTargetCFs = carTargetCFs,
+		CarSpawnCFs = carSpawnCFs,
+		LastCarsLvl = 0,
+		BoomArmPivot = boomPivot,
+		BoomArm = boomArm,
+		FanBarrier = fanBarrier,
+		ConcertPrompt = concertPrompt,
 		ArtistModels = artistModels,
-		DemoCrowd = demoCrowd,
+		ArtistStageCF = artistStageCF,
+		ArtistStudioCF = artistStudioCF,
 		ConfettiEmitters = confettiEmitters,
 		SmokeEmitters = smokeEmitters,
 		FireEmitters = fireEmitters,
 		EncoreEmitters = encoreEmitters,
-		SpawnCFrame = plotCF * CFrame.new(0, 4.5, 22),
+		SpawnCFrame = plotCF * CFrame.new(0, 4.5, 29),
 	}
+
+	for trashId, pp in trashPrompts do
+		pp.Triggered:Connect(function(player: Player)
+			if handle.Owner == player and onTrashPromptFn then
+				onTrashPromptFn(player, trashId)
+			end
+		end)
+	end
+	concertPrompt.Triggered:Connect(function(player: Player)
+		if handle.Owner == player and onConcertPromptFn then
+			onConcertPromptFn(player)
+		end
+	end)
+	local boothPrompt = boothWindow:FindFirstChildOfClass("ProximityPrompt")
+	if boothPrompt then
+		boothPrompt.Triggered:Connect(function(player: Player)
+			local cb = onPadTouchFn
+			if handle.Owner == player and cb then
+				cb(player)
+				cashBurst:Emit(18)
+			end
+		end)
+	end
+
+	return handle
 end
 
 local function applyVisualLevels(
@@ -1213,16 +1480,18 @@ local function applyVisualLevels(
 	promoLvl: number,
 	carsLvl: number,
 	accentColor: Color3,
-	showDemoCrowd: boolean
+	forceLoft: boolean,
+	animateCars: boolean
 )
 	local upgraded = stageLvl >= 2
+	local showLoft = upgraded or forceLoft
 	if plot.FloorBase then
 		plot.FloorBase.Material = if upgraded
 			then Enum.Material.Cobblestone
 			else Enum.Material.Ground
 		plot.FloorBase.Color = if upgraded
 			then Color3.fromRGB(168, 152, 134)
-			else Color3.fromRGB(142, 122, 92)
+			else Color3.fromRGB(122, 114, 82)
 	end
 	for _, p in plot.FenceWood do
 		p.Transparency = if upgraded then 1 else 0
@@ -1233,25 +1502,20 @@ local function applyVisualLevels(
 		p.CanCollide = upgraded and p.Name ~= "IronTop" and p.Name ~= "GateLamp"
 	end
 	for _, p in plot.StudioShed do
-		p.Transparency = if upgraded then 1 else 0
-		p.CanCollide = not upgraded
+		p.Transparency = if showLoft then 1 else 0
+		p.CanCollide = not showLoft
 	end
 	for _, p in plot.StudioLoft do
-		if p.Name == "LoftGlass" then
-			p.Transparency = if upgraded then 0.55 else 1
-		else
-			p.Transparency = if upgraded then 0 else 1
-		end
-		p.CanCollide = upgraded
-			and p.Name ~= "LoftGlass"
-			and p.Name ~= "LoftDesk"
-			and p.Name ~= "LoftGlow"
+		p.Transparency = if showLoft then (if p.Name == "LoftGlass" then 0.62 else 0) else 1
+		p.CanCollide = showLoft and p.Name ~= "LoftGlass" and p.Name ~= "LoftCeilingLamp"
 	end
-
+	for _, p in plot.StudioDeskParts do
+		p.Transparency = if showLoft then 0 else 1
+	end
 	if plot.StagePart then
 		plot.StagePart.Color = if upgraded
 			then Color3.fromRGB(36, 36, 44)
-			else Color3.fromRGB(122, 88, 56)
+			else Color3.fromRGB(124, 88, 56)
 		plot.StagePart.Material = if upgraded then Enum.Material.Metal else Enum.Material.WoodPlanks
 	end
 	if plot.StageTrim then
@@ -1263,6 +1527,9 @@ local function applyVisualLevels(
 		for _, p in plot.StageTierGroups[tier] do
 			p.Transparency = if visible then 0 else 1
 		end
+	end
+	if plot.FanBarrier then
+		plot.FanBarrier.Transparency = if stageLvl >= 4 then 0 else 1
 	end
 	for _, p in plot.MicGroup do
 		p.Transparency = if micLvl >= 1 then 0 else 1
@@ -1276,49 +1543,46 @@ local function applyVisualLevels(
 			sl.Color = accentColor
 		end
 	end
+	for _, p in plot.PromoShed do
+		p.Transparency = if promoLvl >= 1 then 1 else 0
+	end
 	for _, p in plot.PromoGroup do
 		p.Transparency = if promoLvl >= 1 then 0 else 1
 	end
-	local carTierShow = if carsLvl >= 3
-		then 3
-		elseif carsLvl >= 2 then 2
-		elseif carsLvl >= 1 then 1
-		else 0
+
+	-- Плавный заезд машины с дороги через поднимающийся шлагбаум при покупке/улучшении Cars!
 	for t = 1, 3 do
-		for _, p in plot.CarTiers[t] do
-			p.Transparency = if t == carTierShow then 0 else 1
-		end
-	end
-	for _, fan in plot.DemoCrowd do
-		for _, d in fan:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.Transparency = if showDemoCrowd then 0 else 1
+		local unlocked = carsLvl >= t
+		local wasLocked = plot.LastCarsLvl < t
+		setModelPartsVisible(plot.CarTiers[t], unlocked)
+		if unlocked then
+			if animateCars and wasLocked then
+				animateCarEntry(plot, t)
+			else
+				plot.CarTiers[t]:PivotTo(plot.CarTargetCFs[t])
 			end
 		end
 	end
+	plot.LastCarsLvl = carsLvl
 end
 
-local function applyDemoShowcase(plot: PlotHandle)
-	-- Витрина эволюции прямо как на рендере:
-	-- Plot_1/4 = Lv.1 (старт), Plot_2/5 = Lv.3 (лофт), Plot_3/6 = Lv.5 (арена!)
-	local tier = if plot.Index == 1 or plot.Index == 4
-		then 1
-		elseif plot.Index == 2 or plot.Index == 5 then 3
-		else 5
-	if tier == 1 then
-		applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false)
-		if plot.OwnerLabel then
-			plot.OwnerLabel.Text = "Свободный (Lv.1)"
-		end
-	elseif tier == 3 then
-		applyVisualLevels(plot, 3, 2, 1, 0, 0, Color3.fromRGB(255, 204, 112), true)
-		if plot.OwnerLabel then
-			plot.OwnerLabel.Text = "Превью: Lv.3 Лофт"
-		end
-	else
-		applyVisualLevels(plot, 5, 3, 3, 2, 3, Color3.fromRGB(255, 214, 92), true)
-		if plot.OwnerLabel then
-			plot.OwnerLabel.Text = "Превью: Lv.5 Арена"
+local function resetPlotToEmpty(plot: PlotHandle)
+	plot.LastCarsLvl = 0
+	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, false)
+	if plot.OwnerLabel then
+		plot.OwnerLabel.Text = "Свободная площадка — Занять"
+	end
+	if plot.RegisterGui then
+		plot.RegisterGui.Enabled = false
+	end
+	if plot.ConcertPrompt then
+		plot.ConcertPrompt.Enabled = false
+	end
+	for id, pp in plot.TrashPrompts do
+		pp.Enabled = false
+		for i, p in plot.TrashGroups[id] do
+			p.Transparency = 0
+			p.CanCollide = i == 1
 		end
 	end
 end
@@ -1335,20 +1599,20 @@ function PlotService.Init()
 		plotsFolder = created
 	end
 
-	-- Exact Masterplan coordinates (X: ±70, Z: -96/0/+96, Yaw: ±90° facing central boulevard!)
+	-- Расширенная сетка 96×72: центральный бульвар 84 studs + боковые проезды Z = ±60, ±180
 	local layout = {
-		{ X = -70, Z = -96, Yaw = 90 }, -- Plot_1 (East)
-		{ X = -70, Z = 0, Yaw = 90 }, -- Plot_2 (East)
-		{ X = -70, Z = 96, Yaw = 90 }, -- Plot_3 (East)
-		{ X = 70, Z = -96, Yaw = -90 }, -- Plot_4 (West)
-		{ X = 70, Z = 0, Yaw = -90 }, -- Plot_5 (West)
-		{ X = 70, Z = 96, Yaw = -90 }, -- Plot_6 (West)
+		{ X = -78, Z = -120, Yaw = 90 },
+		{ X = -78, Z = 0, Yaw = 90 },
+		{ X = -78, Z = 120, Yaw = 90 },
+		{ X = 78, Z = -120, Yaw = -90 },
+		{ X = 78, Z = 0, Yaw = -90 },
+		{ X = 78, Z = 120, Yaw = -90 },
 	}
 	for i = 1, math.min(EconomyConfig.PlotCount, #layout) do
 		local slot = layout[i]
 		local plotCF = CFrame.new(slot.X, 0, slot.Z) * CFrame.Angles(0, math.rad(slot.Yaw), 0)
 		local p = buildPlot(i, plotCF, plotsFolder)
-		applyDemoShowcase(p)
+		resetPlotToEmpty(p)
 		table.insert(plots, p)
 	end
 end
@@ -1383,24 +1647,26 @@ function PlotService.ReleasePlot(player: Player)
 	plot.Owner = nil
 	plotByPlayer[player] = nil
 	plot.Model:SetAttribute("OwnerUserId", nil)
+	plot.Model:SetAttribute("IsConcertActive", false)
+	plot.Model:SetAttribute("ConcertEndTime", 0)
+	plot.Model:SetAttribute("ActiveArtistId", "")
+	plot.Model:SetAttribute("StageLevel", 1)
 	if plot.RegisterLabel then
 		plot.RegisterLabel.Text = "$0"
 	end
-	for _, grp in plot.TrashGroups do
-		for i, p in grp do
-			p.Transparency = 0
-			p.CanCollide = i == 1
-		end
-	end
 	for _, m in plot.ArtistModels do
 		m:SetAttribute("VisibleOnStage", false)
-		for _, d in m:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.Transparency = 1
-			end
-		end
+		m:SetAttribute("ArtistMode", "Hidden")
+		CharacterFactory.SetModelVisible(m, false)
 	end
-	applyDemoShowcase(plot)
+	resetPlotToEmpty(plot)
+end
+
+function PlotService.EmitCashBurst(player: Player)
+	local plot = plotByPlayer[player]
+	if plot and plot.CashBurstEmitter then
+		plot.CashBurstEmitter:Emit(18)
+	end
 end
 
 function PlotService.ApplyProfileVisuals(player: Player, profile: any)
@@ -1408,18 +1674,29 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 	if not plot then
 		return
 	end
-
 	for trashId, grp in plot.TrashGroups do
 		local cleared = profile.TrashCleared[trashId] == true
 		for i, p in grp do
 			p.Transparency = if cleared then 1 else 0
 			p.CanCollide = (not cleared) and (i == 1)
 		end
+		local pp = plot.TrashPrompts[trashId]
+		if pp then
+			pp.Enabled = not cleared
+		end
 	end
 
 	local preset = CustomizationConfig.ColorPresets[profile.Customization.ColorPreset]
 		or CustomizationConfig.ColorPresets[CustomizationConfig.DefaultColorPreset]
 	local accentColor = Color3.fromRGB(preset.Color[1], preset.Color[2], preset.Color[3])
+
+	local hasStudioArtist = false
+	for _, owned in profile.OwnedCelebs do
+		if owned.State == "Studio" then
+			hasStudioArtist = true
+			break
+		end
+	end
 
 	applyVisualLevels(
 		plot,
@@ -1429,32 +1706,66 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		profile.Upgrades.Promo or 0,
 		profile.Upgrades.Cars or 0,
 		accentColor,
-		false
+		hasStudioArtist,
+		true
 	)
 
+	plot.Model:SetAttribute("ActiveArtistId", profile.ActiveStageCeleb or "")
+	plot.Model:SetAttribute("StageLevel", profile.Upgrades.Stage or 1)
+	if plot.ConcertPrompt then
+		plot.ConcertPrompt.Enabled = profile.ActiveStageCeleb ~= nil
+	end
+
+	local studioPlaced = false
 	for celebId, m in plot.ArtistModels do
-		local show = profile.ActiveStageCeleb == celebId
-		m:SetAttribute("VisibleOnStage", show)
-		for _, d in m:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.Transparency = if show then 0 else 1
-			end
+		local owned = profile.OwnedCelebs[celebId]
+		local footOffset = (m:GetAttribute("FootOffset") :: number?) or 3.0
+		if profile.ActiveStageCeleb == celebId then
+			m:PivotTo(plot.ArtistStageCF * CFrame.new(0, footOffset, 0))
+			m:SetAttribute("VisibleOnStage", true)
+			m:SetAttribute("ArtistMode", "OnStage")
+			CharacterFactory.SetModelVisible(m, true)
+		elseif owned and owned.State == "Studio" and not studioPlaced then
+			studioPlaced = true
+			m:PivotTo(plot.ArtistStudioCF * CFrame.new(0, footOffset, 0))
+			m:SetAttribute("VisibleOnStage", true)
+			m:SetAttribute("ArtistMode", "Studio")
+			CharacterFactory.SetModelVisible(m, true)
+		else
+			m:SetAttribute("VisibleOnStage", false)
+			m:SetAttribute("ArtistMode", "Hidden")
+			CharacterFactory.SetModelVisible(m, false)
 		end
 	end
 
-	if plot.RegisterLabel then
-		plot.RegisterLabel.Text = "$" .. EconomyMath.formatNumber(math.floor(profile.RegisterCash))
+	local cashInReg = math.floor(profile.RegisterCash or 0)
+	if plot.RegisterLabel and plot.RegisterGui then
+		plot.RegisterGui.Enabled = cashInReg >= 1
+		plot.RegisterLabel.Text = "$" .. EconomyMath.formatNumber(cashInReg)
 	end
 end
 
-function PlotService.SetConcertActive(player: Player, active: boolean)
+function PlotService.SetConcertActive(
+	player: Player,
+	active: boolean,
+	endTime: number?,
+	artistId: string?
+)
 	local plot = plotByPlayer[player]
 	if not plot then
 		return
 	end
 	plot.Model:SetAttribute("ConcertActive", active)
+	plot.Model:SetAttribute("IsConcertActive", active)
+	plot.Model:SetAttribute("ConcertEndTime", if active then (endTime or 0) else 0)
+	if artistId ~= nil then
+		plot.Model:SetAttribute("ActiveArtistId", artistId)
+	end
+	if plot.ConcertPrompt then
+		plot.ConcertPrompt.Enabled = not active
+	end
 	for _, sl in plot.SpotLights do
-		sl.Brightness = if active then 5.5 else 3.2
+		sl.Brightness = if active then 5.5 else 3.0
 	end
 	for _, ce in plot.ConfettiEmitters do
 		ce.Enabled = active
@@ -1467,19 +1778,19 @@ function PlotService.PulseConcertLights(player: Player, kind: string)
 	if not plot then
 		return
 	end
-	local flashColor = Color3.fromRGB(255, 224, 96)
+	local flashColor = Color3.fromRGB(255, 214, 128)
 	if kind == "SMOKE" then
-		flashColor = Color3.fromRGB(160, 220, 255)
+		flashColor = Color3.fromRGB(168, 224, 255)
 		for _, em in plot.SmokeEmitters do
 			em:Emit(24)
 		end
 	elseif kind == "FIRE" then
-		flashColor = Color3.fromRGB(255, 92, 48)
+		flashColor = Color3.fromRGB(255, 118, 56)
 		for _, em in plot.FireEmitters do
 			em:Emit(28)
 		end
 	elseif kind == "ENCORE" then
-		flashColor = Color3.fromRGB(255, 102, 220)
+		flashColor = Color3.fromRGB(255, 198, 92)
 		for _, em in plot.EncoreEmitters do
 			em:Emit(36)
 		end
@@ -1498,7 +1809,7 @@ function PlotService.PulseConcertLights(player: Player, kind: string)
 		if sl then
 			sl.Enabled = true
 			sl.Color = flashColor
-			sl.Brightness = 7.0
+			sl.Brightness = 6.5
 		end
 	end
 	if plot.StageTrim then

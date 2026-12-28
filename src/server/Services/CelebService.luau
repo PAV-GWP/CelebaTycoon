@@ -124,6 +124,8 @@ function CelebService.SignCeleb(player: Player, celebId: string): boolean
 	if leveled then
 		EconomyService.Notify(player, "NOTIFY_LEVEL_UP")
 	end
+	local PlotService = require(script.Parent.PlotService)
+	PlotService.ApplyProfileVisuals(player, profile)
 	EconomyService.PushState(player, true)
 	return true
 end
@@ -184,9 +186,14 @@ function CelebService.SetCelebState(
 		local dur = data.StudioRemainingSec or fullStudioDuration(profile, def)
 		data.StudioRemainingSec = nil
 		data.StudioFinishTime = now + dur
+		if profile.OnboardingStep == 4 then
+			profile.OnboardingStep = 5
+		end
 	end
 
 	data.State = newState
+	local PlotService = require(script.Parent.PlotService)
+	PlotService.ApplyProfileVisuals(player, profile)
 	EconomyService.PushState(player, true)
 	return true
 end

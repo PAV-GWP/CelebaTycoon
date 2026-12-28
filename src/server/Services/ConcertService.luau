@@ -11,6 +11,7 @@ local EconomyMath = require(Shared.Math.EconomyMath)
 local Analytics = require(script.Parent.Analytics)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
+local FanCodexService = require(script.Parent.FanCodexService)
 local LevelService = require(script.Parent.LevelService)
 local MonetizationService = require(script.Parent.MonetizationService)
 local PlotService = require(script.Parent.PlotService)
@@ -126,7 +127,7 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	end
 
 	local leveled = LevelService.AddXp(player, profile, xpGain)
-	PlotService.SetConcertActive(player, false)
+	PlotService.SetConcertActive(player, false, 0)
 	PlotService.ApplyProfileVisuals(player, profile)
 
 	if wasTutorial then
@@ -151,6 +152,7 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	emit(player, "Ended", {
 		ConcertId = concert.ConcertId,
 		Payout = payout,
+		ShowHype = 1 + concert.SuccessfulTaps * 0.25,
 		ListenersGain = listenersGain,
 		XpGain = xpGain,
 		SuccessfulTaps = concert.SuccessfulTaps,
@@ -226,7 +228,10 @@ function ConcertService.StartConcert(
 	}
 	activeConcerts[player] = concert
 
-	PlotService.SetConcertActive(player, true)
+	PlotService.SetConcertActive(player, true, nowTime + duration, activeCelebId)
+	-- Кодекс фанатов: на каждом концерте приходят 1–3 фаната (выше на высоких тирах сцены)
+	local arrivals = math.clamp(1 + math.floor((profile.Upgrades.Stage or 1) * 0.5), 1, 3)
+	FanCodexService.RollArrivals(player, arrivals)
 	emit(player, "Started", {
 		ConcertId = concertId,
 		CelebId = activeCelebId,
@@ -273,12 +278,16 @@ function ConcertService.TapCue(player: Player, concertId: number, cueId: number)
 		CueId = cue.CueId,
 		Kind = cue.Kind,
 		Success = true,
+		ShowHype = 1 + concert.SuccessfulTaps * 0.25,
 		SuccessfulTaps = concert.SuccessfulTaps,
 	})
 	return true
 end
 
 function ConcertService.ClearPlayer(player: Player)
+	if activeConcerts[player] then
+		PlotService.SetConcertActive(player, false, 0)
+	end
 	activeConcerts[player] = nil
 	cooldownEndsAt[player] = nil
 end

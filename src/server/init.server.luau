@@ -14,9 +14,11 @@ local CelebService = require(script.Services.CelebService)
 local ConcertService = require(script.Services.ConcertService)
 local DataService = require(script.Services.DataService)
 local EconomyService = require(script.Services.EconomyService)
+local FanCodexService = require(script.Services.FanCodexService)
 local LevelService = require(script.Services.LevelService)
 local MonetizationService = require(script.Services.MonetizationService)
 local PlotService = require(script.Services.PlotService)
+local QuestService = require(script.Services.QuestService)
 local WorldService = require(script.Services.WorldService)
 
 -- Создаём Remotes по единому контракту
@@ -54,7 +56,24 @@ local concertEventRemote = ensureRemoteEvent(Remotes.S2C.ConcertEvent)
 EconomyService.BindRemotes(stateSyncRemote, notifyRemote)
 EconomyService.SetConcertCooldownProvider(ConcertService.GetCooldownEndsAt)
 CelebService.SetConcertGuard(ConcertService.IsPlayerInConcert)
+QuestService.SetConcertGuard(ConcertService.IsPlayerInConcert)
 ConcertService.BindRemote(concertEventRemote)
+
+PlotService.BindWorldPromptHandlers(function(player: Player, trashId: string)
+	if RateLimiter.Consume(player, Remotes.C2S.ClearTrash, 1) and DataService.CanMutate(player) then
+		EconomyService.ClearTrash(player, trashId)
+	end
+end, function(player: Player)
+	if
+		RateLimiter.Consume(player, Remotes.C2S.StartConcert, 1) and DataService.CanMutate(player)
+	then
+		ConcertService.StartConcert(player, "Cash")
+	end
+end, function(player: Player)
+	if DataService.CanMutate(player) then
+		EconomyService.CollectRegister(player, false)
+	end
+end)
 
 WorldService.Init()
 PlotService.Init()
@@ -156,6 +175,13 @@ bind(Remotes.C2S.TapConcertCue, function(player: Player, rawConcertId: unknown, 
 	local cueId = Validation.IsPositiveInt(rawCueId)
 	if concertId and cueId then
 		ConcertService.TapCue(player, concertId, cueId)
+	end
+end)
+
+bind(Remotes.C2S.ClaimCodexReward, function(player: Player, rawFanId: unknown)
+	local fanId = Validation.IsFanCodexId(rawFanId)
+	if fanId then
+		FanCodexService.ClaimReward(player, fanId)
 	end
 end)
 

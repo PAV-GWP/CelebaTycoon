@@ -9,141 +9,29 @@ local Shared = ReplicatedStorage.Shared
 local Localization = require(Shared.Config.Localization)
 local EconomyMath = require(Shared.Math.EconomyMath)
 local Remotes = require(Shared.Net.Remotes)
+local CharacterFactory = require(Shared.Systems.CharacterFactory)
 
 local AudioController = require(script.Parent.AudioController)
+local CrowdController = require(script.Parent.CrowdController)
 
 local ConcertController = {}
 
-type FanEntry = {
+type ArtistRig = {
 	Model: Model,
+	Joints: CharacterFactory.RigJoints,
 	BaseCFrame: CFrame,
-	Phase: number,
-	Speed: number,
-	LeftArm: BasePart?,
-	RightArm: BasePart?,
+	Mode: string,
 }
 
-local crowdEntries: { FanEntry } = {}
-local ambientEntries: { FanEntry } = {}
-local crowdConn: RBXScriptConnection? = nil
-local ambientConn: RBXScriptConnection? = nil
-local artistConn: RBXScriptConnection? = nil
+local artistRigs: { [string]: ArtistRig } = {}
+local animConn: RBXScriptConnection? = nil
 local isActive = false
 local activeConcertId = 0
 local currentCueId = 0
 local endsAt = 0
+local fxJumpBoost = 0
 local activeTriggerFn: (() -> ())? = nil
 local activeSetMobileFn: ((isMobile: boolean) -> ())? = nil
-
-local SKIN_TONES = {
-	Color3.fromRGB(245, 208, 178),
-	Color3.fromRGB(224, 180, 146),
-	Color3.fromRGB(196, 146, 112),
-	Color3.fromRGB(154, 108, 82),
-}
-
-local OUTFIT_COLORS = {
-	Color3.fromRGB(68, 118, 212),
-	Color3.fromRGB(202, 82, 104),
-	Color3.fromRGB(62, 162, 128),
-	Color3.fromRGB(138, 92, 204),
-	Color3.fromRGB(214, 158, 62),
-	Color3.fromRGB(62, 70, 88),
-	Color3.fromRGB(194, 202, 216),
-	Color3.fromRGB(78, 168, 198),
-}
-
-local HAIR_COLORS = {
-	Color3.fromRGB(36, 28, 24),
-	Color3.fromRGB(84, 58, 36),
-	Color3.fromRGB(205, 168, 92),
-	Color3.fromRGB(142, 68, 52),
-	Color3.fromRGB(24, 24, 30),
-}
-
-local function makeFanPart(
-	name: string,
-	size: Vector3,
-	color: Color3,
-	parent: Instance,
-	shape: Enum.PartType?
-): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.Color = color
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.Material = Enum.Material.SmoothPlastic
-	if shape then
-		p.Shape = shape
-	end
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = parent
-	return p
-end
-
--- Лёгкий стилизованный посетитель без Humanoid (0 лагов на телефонах)
-local function buildVisitorModel(
-	name: string,
-	basePos: Vector3,
-	faceTarget: Vector3,
-	rng: Random,
-	armsUp: boolean,
-	parent: Instance
-): FanEntry
-	local model = Instance.new("Model")
-	model.Name = name
-
-	local skin = SKIN_TONES[rng:NextInteger(1, #SKIN_TONES)]
-	local shirt = OUTFIT_COLORS[rng:NextInteger(1, #OUTFIT_COLORS)]
-	local pants = Color3.fromRGB(38, 42, 54)
-	local hair = HAIR_COLORS[rng:NextInteger(1, #HAIR_COLORS)]
-
-	local cf = CFrame.lookAt(basePos, Vector3.new(faceTarget.X, basePos.Y, faceTarget.Z))
-
-	local torso = makeFanPart("Torso", Vector3.new(1.5, 1.8, 0.85), shirt, model)
-	torso.CFrame = cf * CFrame.new(0, 2.5, 0)
-	model.PrimaryPart = torso
-
-	local leftLeg = makeFanPart("LeftLeg", Vector3.new(0.65, 1.6, 0.72), pants, model)
-	leftLeg.CFrame = cf * CFrame.new(-0.4, 0.8, 0)
-	local rightLeg = makeFanPart("RightLeg", Vector3.new(0.65, 1.6, 0.72), pants, model)
-	rightLeg.CFrame = cf * CFrame.new(0.4, 0.8, 0)
-
-	local head = makeFanPart("Head", Vector3.new(1.05, 1.05, 1.05), skin, model, Enum.PartType.Ball)
-	head.CFrame = cf * CFrame.new(0, 4.0, 0)
-
-	local hairPart = makeFanPart("Hair", Vector3.new(1.12, 0.52, 1.12), hair, model)
-	hairPart.CFrame = cf * CFrame.new(0, 4.38, 0.04)
-
-	local leftArm = makeFanPart("LeftArm", Vector3.new(0.48, 1.5, 0.5), shirt, model)
-	local rightArm = makeFanPart("RightArm", Vector3.new(0.48, 1.5, 0.5), shirt, model)
-	if armsUp then
-		leftArm.CFrame = cf
-			* CFrame.new(-1.02, 3.85, -0.1)
-			* CFrame.Angles(math.rad(-25), 0, math.rad(18))
-		rightArm.CFrame = cf
-			* CFrame.new(1.02, 3.85, -0.1)
-			* CFrame.Angles(math.rad(-25), 0, math.rad(-18))
-	else
-		leftArm.CFrame = cf * CFrame.new(-1.02, 2.5, 0)
-		rightArm.CFrame = cf * CFrame.new(1.02, 2.5, 0)
-	end
-
-	model.Parent = parent
-
-	return {
-		Model = model,
-		BaseCFrame = model:GetPivot(),
-		Phase = rng:NextNumber(0, math.pi * 2),
-		Speed = rng:NextNumber(6.2, 8.2),
-		LeftArm = leftArm,
-		RightArm = rightArm,
-	}
-end
 
 local function findMyPlot(): Model?
 	local plots = Workspace:FindFirstChild("Plots")
@@ -159,120 +47,137 @@ local function findMyPlot(): Model?
 	return nil
 end
 
-local function clearCrowd()
-	if crowdConn then
-		crowdConn:Disconnect()
-		crowdConn = nil
+local function layoutCrowd(concertMode: boolean)
+	local myPlot = findMyPlot()
+	if not myPlot then
+		return
 	end
-	if artistConn then
-		artistConn:Disconnect()
-		artistConn = nil
-	end
-	for _, entry in crowdEntries do
-		entry.Model:Destroy()
-	end
-	table.clear(crowdEntries)
+	local stageLevel = (myPlot:GetAttribute("StageLevel") :: number?) or 1
+	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel)
 end
 
-local function startAmbientVisitors()
-	if ambientConn then
-		return
-	end
-	local plots = Workspace:FindFirstChild("Plots")
-	if not plots then
-		return
-	end
+local function refreshArtistRigs()
 	local myPlot = findMyPlot()
-	if not myPlot or not myPlot.PrimaryPart then
+	if not myPlot then
 		return
 	end
-	local origin = myPlot.PrimaryPart.CFrame
-	local rng = Random.new(42)
-
-	-- 4 спокойных посетителя в локальных координатах FanZone (FloorBase центр на Y=-1 -> +1 чтобы стоять на Y=0!)
-	local spots = {
-		{ Pos = Vector3.new(-14, 1, 4), Look = Vector3.new(0, 1, -16) },
-		{ Pos = Vector3.new(14, 1, 5), Look = Vector3.new(0, 1, -16) },
-		{ Pos = Vector3.new(-12, 1, 14), Look = Vector3.new(0, 1, -16) },
-		{ Pos = Vector3.new(12, 1, 13), Look = Vector3.new(0, 1, -16) },
-	}
-	for i, s in spots do
-		local entry = buildVisitorModel(
-			"AmbientVisitor_" .. i,
-			(origin * CFrame.new(s.Pos)).Position,
-			(origin * CFrame.new(s.Look)).Position,
-			rng,
-			false,
-			Workspace.CurrentCamera
-		)
-		table.insert(ambientEntries, entry)
-	end
-
-	ambientConn = RunService.Heartbeat:Connect(function()
-		local t = os.clock()
-		for _, entry in ambientEntries do
-			local sway = math.sin(t * 1.4 + entry.Phase) * 0.08
-			entry.Model:PivotTo(entry.BaseCFrame * CFrame.new(0, sway, 0))
-		end
-	end)
-end
-
-local function spawnLocalCrowd(promoLevel: number)
-	clearCrowd()
-	local myPlot = findMyPlot()
-	if not myPlot or not myPlot.PrimaryPart then
-		return
-	end
-
-	local count = math.clamp(8 + promoLevel * 3, 8, 22)
-	local origin = myPlot.PrimaryPart.CFrame
-	local stageTarget = (origin * CFrame.new(0, 1, -16.5)).Position
-	local rng = Random.new()
-
-	for i = 1, count do
-		local row = math.floor((i - 1) / 6)
-		local col = (i - 1) % 6
-		local fx = (col - 2.5) * 4.2 + rng:NextNumber(-0.8, 0.8)
-		local fz = -2 + row * 4.0 + rng:NextNumber(-0.6, 0.6)
-		local entry = buildVisitorModel(
-			"LocalFan_" .. i,
-			(origin * CFrame.new(fx, 1, fz)).Position,
-			stageTarget,
-			rng,
-			true,
-			Workspace.CurrentCamera
-		)
-		table.insert(crowdEntries, entry)
-	end
-
-	crowdConn = RunService.Heartbeat:Connect(function()
-		local t = os.clock()
-		for _, entry in crowdEntries do
-			local bounce = math.abs(math.sin(t * entry.Speed + entry.Phase)) * 0.95
-			entry.Model:PivotTo(entry.BaseCFrame * CFrame.new(0, bounce, 0))
-		end
-	end)
-
-	-- Плавное покачивание артиста на сцене во время шоу
 	local stageArtists = myPlot:FindFirstChild("StageArtists")
-	if stageArtists then
-		local basePivots: { [Model]: CFrame } = {}
-		for _, m in stageArtists:GetChildren() do
-			if m:IsA("Model") then
-				basePivots[m] = m:GetPivot()
-			end
-		end
-		artistConn = RunService.Heartbeat:Connect(function()
-			local t = os.clock()
-			for m, base in basePivots do
-				if m.Parent and m:GetAttribute("VisibleOnStage") == true then
-					local bob = math.abs(math.sin(t * 5.2)) * 0.42
-					local tilt = math.sin(t * 2.6) * math.rad(4)
-					m:PivotTo(base * CFrame.new(0, bob, 0) * CFrame.Angles(0, tilt, 0))
+	if not stageArtists then
+		return
+	end
+	for _, m in stageArtists:GetChildren() do
+		if m:IsA("Model") then
+			local mode = (m:GetAttribute("ArtistMode") :: string?) or "Hidden"
+			local rig = artistRigs[m.Name]
+			if not rig or rig.Model ~= m then
+				rig = {
+					Model = m,
+					Joints = CharacterFactory.GetRigJoints(m),
+					BaseCFrame = m:GetPivot(),
+					Mode = mode,
+				}
+				artistRigs[m.Name] = rig
+			else
+				if rig.Mode ~= mode then
+					rig.Mode = mode
+					rig.BaseCFrame = m:GetPivot()
 				end
 			end
-		end)
+		end
 	end
+end
+
+local function animateRig(
+	joints: CharacterFactory.RigJoints,
+	t: number,
+	phase: number,
+	mode: string,
+	boost: number
+)
+	local setT = CharacterFactory.SetJointTransform
+	if mode == "ConcertFan" then
+		local wave = math.sin(t * 7.2 + phase)
+		local armRaise = math.rad(-148 + wave * 24 - boost * 18)
+		setT(joints.LeftShoulder, CFrame.Angles(armRaise, 0, math.rad(-16 + wave * 8)))
+		setT(joints.RightShoulder, CFrame.Angles(armRaise, 0, math.rad(16 - wave * 10)))
+		setT(joints.Waist, CFrame.Angles(math.rad(6 * wave), 0, 0))
+		setT(joints.Neck, CFrame.Angles(math.rad(-8 + wave * 6), 0, 0))
+	elseif mode == "IdleFan" then
+		local sway = math.sin(t * 2.1 + phase)
+		local clap = math.abs(math.sin(t * 3.8 + phase))
+		setT(joints.LeftShoulder, CFrame.Angles(math.rad(-52), math.rad(18 * clap), math.rad(-10)))
+		setT(joints.RightShoulder, CFrame.Angles(math.rad(-52), math.rad(-18 * clap), math.rad(10)))
+		setT(joints.LeftElbow, CFrame.Angles(math.rad(55), 0, 0))
+		setT(joints.RightElbow, CFrame.Angles(math.rad(55), 0, 0))
+		setT(joints.Waist, CFrame.Angles(0, 0, math.rad(3.5 * sway)))
+		setT(joints.Neck, CFrame.Angles(math.rad(4 * sway), 0, 0))
+	elseif mode == "OnStage" then
+		local energy = if isActive then 1.0 else 0.35
+		local b = math.sin(t * (if isActive then 6.4 else 2.8))
+		local b2 = math.sin(t * (if isActive then 3.2 else 1.4))
+		setT(joints.Waist, CFrame.Angles(math.rad(6 * energy * b), math.rad(8 * energy * b2), 0))
+		setT(joints.Neck, CFrame.Angles(math.rad(10 * energy * b), math.rad(-8 * energy * b2), 0))
+		setT(
+			joints.RightShoulder,
+			CFrame.Angles(math.rad(-82 + 12 * energy * b), math.rad(-18), math.rad(8))
+		)
+		setT(joints.RightElbow, CFrame.Angles(math.rad(68), 0, 0))
+		setT(
+			joints.LeftShoulder,
+			CFrame.Angles(
+				math.rad(if isActive then -110 + 28 * b else -38 + 10 * b),
+				0,
+				math.rad(-16)
+			)
+		)
+		setT(joints.LeftElbow, CFrame.Angles(math.rad(28), 0, 0))
+	elseif mode == "Studio" then
+		local nod = math.sin(t * 4.2)
+		local slide = math.sin(t * 2.3)
+		setT(joints.Neck, CFrame.Angles(math.rad(12 * nod), 0, 0))
+		setT(joints.Waist, CFrame.Angles(math.rad(8), math.rad(5 * slide), 0))
+		setT(joints.LeftShoulder, CFrame.Angles(math.rad(-68), math.rad(12 * slide), 0))
+		setT(joints.RightShoulder, CFrame.Angles(math.rad(-68), math.rad(-12 * slide), 0))
+		setT(joints.LeftElbow, CFrame.Angles(math.rad(48), 0, 0))
+		setT(joints.RightElbow, CFrame.Angles(math.rad(48), 0, 0))
+	end
+end
+
+local function ensureAnimLoop()
+	if animConn then
+		return
+	end
+	local lastArtistScan = 0
+	animConn = RunService.Heartbeat:Connect(function(dt: number)
+		local t = os.clock()
+		if fxJumpBoost > 0 then
+			fxJumpBoost = math.max(0, fxJumpBoost - dt * 2.4)
+		end
+
+		if t - lastArtistScan >= 0.6 then
+			lastArtistScan = t
+			refreshArtistRigs()
+		end
+
+		-- Анимируем R15 артистов (на сцене и внутри студии!)
+		for _, rig in artistRigs do
+			if rig.Model.Parent and rig.Model:GetAttribute("VisibleOnStage") == true then
+				if rig.Mode == "OnStage" then
+					local amp = if isActive then 0.36 + fxJumpBoost * 0.35 else 0.08
+					local bob = math.abs(math.sin(t * (if isActive then 5.6 else 2.6))) * amp
+					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, 0))
+					animateRig(rig.Joints, t, 0, "OnStage", fxJumpBoost)
+				elseif rig.Mode == "Studio" then
+					animateRig(rig.Joints, t, 0, "Studio", 0)
+				end
+			end
+		end
+	end)
+end
+
+function ConcertController.PulseCrowdFx()
+	fxJumpBoost = 1.0
+	CrowdController.PulseFxBurst()
 end
 
 function ConcertController.IsActive(): boolean
@@ -301,7 +206,7 @@ function ConcertController.Init(
 	screenGui: ScreenGui,
 	remotesFolder: Folder,
 	getLang: () -> Localization.Lang,
-	getPromoLevel: () -> number,
+	_getPromoLevel: () -> number,
 	onToast: (text: string, color: Color3) -> ()
 )
 	local concertEvent = remotesFolder:WaitForChild(Remotes.S2C.ConcertEvent) :: RemoteEvent
@@ -309,7 +214,10 @@ function ConcertController.Init(
 	local TweenService = game:GetService("TweenService")
 
 	task.delay(1.5, function()
-		startAmbientVisitors()
+		CrowdController.Start(findMyPlot)
+		layoutCrowd(false)
+		refreshArtistRigs()
+		ensureAnimLoop()
 	end)
 
 	-- Bottom-center glossy Concert FX Cue (PC wide pill / Mobile circular badge)
@@ -484,9 +392,11 @@ function ConcertController.Init(
 			isActive = true
 			activeConcertId = payload.ConcertId or 0
 			currentCueId = 0
-			endsAt = payload.EndsAt or (os.time() + 30)
+			endsAt = payload.EndsAt or (os.time() + 25)
 			AudioController.SetConcertActive(true, payload.CelebId)
-			spawnLocalCrowd(getPromoLevel())
+			layoutCrowd(true)
+			refreshArtistRigs()
+			ensureAnimLoop()
 			onToast(Localization.Get(lang, "BTN_CONCERT") .. "!", Color3.fromHex("#16A34A"))
 		elseif eventType == "SpawnCue" then
 			if payload.ConcertId ~= activeConcertId then
@@ -544,10 +454,9 @@ function ConcertController.Init(
 		elseif eventType == "CueResult" then
 			if payload.Success then
 				AudioController.PlaySfx("CueHit")
-				onToast(
-					string.format("FX %d!", payload.SuccessfulTaps or 0),
-					Color3.fromHex("#F5A623")
-				)
+				ConcertController.PulseCrowdFx()
+				local hype = payload.ShowHype or (1 + (payload.SuccessfulTaps or 0) * 0.25)
+				onToast(string.format("FX • x%.2f!", hype), Color3.fromHex("#F5A623"))
 			end
 		elseif eventType == "Ended" then
 			isActive = false
@@ -561,13 +470,15 @@ function ConcertController.Init(
 			cueContainer.Visible = false
 			AudioController.SetConcertActive(false, nil)
 			AudioController.PlaySfx("CrowdCheer")
-			clearCrowd()
+			layoutCrowd(false)
 			local payout = EconomyMath.formatNumber(payload.Payout or 0)
 			local xp = payload.XpGain or 0
+			local hype = payload.ShowHype or 1
 			onToast(
 				string.format(
-					"+$%s  •  +%d XP (%d/%d)",
+					"+$%s • x%.2f • +%d XP (%d/%d)",
 					payout,
+					hype,
 					xp,
 					payload.SuccessfulTaps or 0,
 					payload.TotalCues or 0

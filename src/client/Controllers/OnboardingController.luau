@@ -78,7 +78,7 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 	end
 
 	local step = state.OnboardingStep or 0
-	if step == 0 then
+	if step < 2 then
 		for _, id in EconomyConfig.TrashIds do
 			if state.TrashCleared[id] ~= true then
 				local tp = plot:FindFirstChild(id)
@@ -89,10 +89,10 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 				end
 			end
 		end
-	elseif step == 1 then
-		local stage = plot:FindFirstChild("Stage")
-		if stage then
-			highlight.Adornee = stage
+	elseif step == 3 or (state.ActiveStageCeleb ~= nil and step < 4) then
+		local desk = plot:FindFirstChild("DJDesk")
+		if desk then
+			highlight.Adornee = desk
 			highlight.Parent = plot
 			return
 		end
