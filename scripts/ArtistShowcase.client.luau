@@ -5,11 +5,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterFactory = require(Shared.Systems.CharacterFactory)
 local StagePerformance = require(Shared.Systems.StagePerformance)
 local rigs = workspace:WaitForChild("ArtistShowcase")
-local camera = workspace.CurrentCamera
-if camera then
-	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 9, -38), Vector3.new(0, 3, 0))
-end
+RunService:BindToRenderStep("ArtistShowcaseCamera", Enum.RenderPriority.Camera.Value + 1, function()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 7, -32), Vector3.new(0, 3, 0))
+	end
+end)
 local known: { [Model]: { base: CFrame, joints: CharacterFactory.RigJoints, tier: number } } = {}
 local started = os.clock()
 RunService.Heartbeat:Connect(function()
