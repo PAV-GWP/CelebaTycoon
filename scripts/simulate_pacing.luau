@@ -1,7 +1,8 @@
 --!strict
--- Lune pacing simulation & unit checks for CelebaTycoon P0 economy.
+-- Lune pacing simulation & unit checks for CelebaTycoon royalties economy.
 -- Run: lune run scripts/simulate_pacing.luau
 
+local Streaming = require("../src/server/Services/Streaming")
 local CelebConfig = require("../src/shared/Config/CelebConfig")
 local EconomyConfig = require("../src/shared/Config/EconomyConfig")
 local LevelConfig = require("../src/shared/Config/LevelConfig")
@@ -38,13 +39,16 @@ end
 
 local function simulate(label: string, taps: number, concertInterval: number, usePrBoost: boolean)
 	local cash = 150 -- 3 trash piles cleared
-	local xp = 30
+	local xp = 60
 	local level = 1
 	local upgrades = { Stage = 1, MicSound = 0, LightsFX = 0, Promo = 0, Cars = 0 }
 	local owned: {
 		[string]: {
 			state: "OnStage" | "Ads" | "Studio",
 			tracks: number,
+			dates: { number },
+			last: number,
+			boost: number,
 			listeners: number,
 			studioLeft: number,
 		},
@@ -52,39 +56,37 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 		{}
 	local activeStage: string? = nil
 	local t = 15 -- seconds after clearing trash
-	local concertReadyAt = 32
+	local concertReadyAt = 16 + EconomyConfig.TutorialConcertDurationSec
 	local prReadyAt = 0
 	local milestones: { [string]: string } = {}
 
+	local levels = { Distribution = 0, Marketing = 0, Recommendations = 0, Monetization = 0 }
 	local function totalPassive(): number
 		local lvl = LevelConfig.List[level]
 		local total = 0
-		for id, data in owned do
+		for id, d in owned do
 			local def = CelebConfig.ById[id]
-			local role = CelebConfig.RoleBonuses[def.Role]
-			total += EconomyMath.passivePerSec({
-				BasePassivePerSec = def.BasePassivePerSec,
-				State = data.state,
-				StudioPassiveFactor = CelebConfig.StudioPassiveFactor,
-				RoleAdsPassiveMult = role.AdsPassiveMult,
-				MicBonus = bonusAt("MicSound", upgrades.MicSound),
-				CarBonus = bonusAt("Cars", upgrades.Cars),
-				StudioTrackBonus = data.tracks * CelebConfig.StudioTrackBonusPerTrack,
-				LevelPassiveBonus = lvl.PassiveBonus,
-				LevelGlobalBonus = lvl.GlobalBonus,
-				ListenerBonus = EconomyMath.listenerBonus(
-					data.listeners,
-					CelebConfig.ListenersLogScale,
-					CelebConfig.ListenersHalfPoint,
-					CelebConfig.ListenersCapBonus
-				),
-				VipBonus = 0,
-				ExternalMult = 1,
-			})
+			for i = 1, d.tracks do
+				local plays, royalty = Streaming.rate(
+					def.BasePassivePerSec,
+					i,
+					lvl.PassiveBonus
+						+ lvl.GlobalBonus
+						+ bonusAt("MicSound", upgrades.MicSound)
+						+ bonusAt("Cars", upgrades.Cars),
+					d.listeners,
+					levels,
+					0,
+					math.max(0, 1 - (t - d.dates[i]) / 600),
+					if t < d.boost then 1 else 0
+				)
+				total += plays * royalty * (if d.state == "Ads"
+					then CelebConfig.RoleBonuses[def.Role].AdsPassiveMult
+					else 1)
+			end
 		end
 		return total
 	end
-
 	local function checkLevelUp()
 		while level < LevelConfig.MaxLevel and xp >= LevelConfig.List[level + 1].XpRequired do
 			level += 1
@@ -126,8 +128,16 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 				data.studioLeft -= 1
 				if data.studioLeft <= 0 then
 					data.tracks += 1
+					data.dates[data.tracks] = t
+					data.listeners += CelebConfig.ById[id].BaseConcertListeners
+					if not milestones.Drop then
+						milestones.Drop = tostring(t) .. "s"
+					end
 					xp += EconomyConfig.XpPerTrackBase + EconomyConfig.XpPerTrackTier * CelebConfig.ById[id].Tier
-					if data.tracks >= CelebConfig.MaxTracksPerCeleb then
+					if id == activeStage then
+						data.state = "OnStage"
+						concertReadyAt = t + EconomyConfig.ConcertDurationSec
+					elseif data.tracks >= CelebConfig.MaxTracksPerCeleb then
 						data.state = "Ads"
 					else
 						local lvl = LevelConfig.List[level]
@@ -187,8 +197,15 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 						prev.state = "Ads"
 					end
 				end
-				owned[nextCeleb.Id] =
-					{ state = "OnStage", tracks = 0, listeners = 0, studioLeft = 0 }
+				owned[nextCeleb.Id] = {
+					state = "OnStage",
+					tracks = 0,
+					dates = {},
+					last = 0,
+					boost = 0,
+					listeners = 0,
+					studioLeft = 0,
+				}
 				activeStage = nextCeleb.Id
 				xp += EconomyConfig.XpPerCelebTier * nextCeleb.Tier
 				milestones[nextCeleb.Id] = string.format(
@@ -222,7 +239,7 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 		end
 
 		-- Concert cycle
-		if activeStage and t >= concertReadyAt then
+		if activeStage and owned[activeStage].state == "OnStage" and t >= concertReadyAt then
 			local def = CelebConfig.ById[activeStage]
 			local data = owned[activeStage]
 			local lvl = LevelConfig.List[level]
@@ -248,7 +265,9 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 					CelebConfig.ListenersCapBonus
 				),
 				VipBonus = 0,
-				SuccessfulTaps = if isTut then 3 else taps,
+				SuccessfulTaps = if isTut
+					then math.min(taps, EconomyConfig.TutorialConcertCueCount)
+					else taps,
 				TapBonusPerCue = bonusAt("LightsFX", upgrades.LightsFX),
 				MaxCues = if isTut
 					then EconomyConfig.TutorialConcertCueCount
@@ -257,10 +276,31 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 				RoleConcertMult = role.ConcertPayoutMult,
 				ExternalMult = 1,
 			})
-			cash += pay
-			data.listeners += math.floor(
-				def.BaseConcertListeners * program.ListenersMult * role.ListenersMult
+			local maxCues = if isTut
+				then EconomyConfig.TutorialConcertCueCount
+				else EconomyConfig.ConcertCueCount
+			local quality = math.min(taps, maxCues) / maxCues
+			local attendance, capacity = Streaming.book(
+				upgrades.Stage,
+				data.listeners,
+				def.BaseConcertListeners,
+				data.last,
+				t - EconomyConfig.ConcertDurationSec,
+				isTut
 			)
+			local tickets, gain = Streaming.show(
+				attendance,
+				capacity,
+				quality,
+				data.listeners,
+				def.BaseConcertListeners,
+				program.ListenersMult * role.ListenersMult
+			)
+			data.last = t
+			data.boost = t + math.floor(quality * 120)
+			pay = math.floor(pay * tickets)
+			cash += pay
+			data.listeners += gain
 			local baseXp = if isTut
 				then EconomyConfig.TutorialConcertXp
 				else EconomyConfig.XpPerConcertBase + EconomyConfig.XpPerConcertTier * def.Tier
@@ -269,7 +309,18 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 				milestones["1stConcert"] = string.format("%ds (pay=$%d, xp=%d)", t, pay, xp)
 			end
 			concertReadyAt = t
-				+ (if isTut then EconomyConfig.TutorialConcertDurationSec + 20 else concertInterval)
+				+ math.max(
+					concertInterval,
+					EconomyConfig.ConcertDurationSec + EconomyConfig.ConcertCooldownAfterEndSec
+				)
+			if isTut then
+				data.state = "Studio"
+				data.studioLeft = EconomyMath.studioDurationSec(
+					def.StudioDurationSec,
+					role.StudioDurationMult,
+					lvl.StudioSpeedBonus
+				)
+			end
 		end
 
 		checkLevelUp()
@@ -279,6 +330,7 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 	for _, key in
 		{
 			"1stConcert",
+			"Drop",
 			"Lv2",
 			"gloom_lord",
 			"crazy_k1d",
@@ -294,16 +346,7 @@ local function simulate(label: string, taps: number, concertInterval: number, us
 	print(`  Final leftover cash: ${EconomyMath.formatNumber(cash)} | XP: {xp} | Lv: {level}`)
 end
 
-simulate("Active (5/5 taps, 42s cycle, PR Boost ON)", 5, 42, true)
-simulate("Normal (3/5 taps, 60s cycle, PR Boost ON)", 3, 60, true)
-simulate("Normal (3/5 taps, 60s cycle, NO PR Boost)", 3, 60, false)
-simulate("Offline Check (12:12, 1h away vs Gloom Lord)", 0, 9999, false)
-print(
-	"\n[Offline Sample] 12:12 1h away (capped by 40% of $1200): $"
-		.. EconomyMath.offlineCashDynamic(3600, 5, 1, 0.35, 1200, 0.40, 100)
-)
-print(
-	"[Offline Sample] All 5 celebs 6h away (capped by 40% of $450K): $"
-		.. EconomyMath.offlineCashDynamic(6 * 3600, 1228, 6, 0.35, 450000, 0.40, 100)
-)
-print("\nAll P0 economy assertions PASSED!")
+simulate("Active (4/4 taps, 43s cycle, PR Boost ON)", 4, 43, true)
+simulate("Normal (3/4 taps, 60s cycle, PR Boost ON)", 3, 60, true)
+simulate("Normal (3/4 taps, 60s cycle, NO PR Boost)", 3, 60, false)
+simulate("One show + passive catalogue", 0, 9999, false)

@@ -18,3 +18,5 @@ DevPackages/
 .DS_Store
 Thumbs.db
 .vscode/
+
+!assets/CustomAssets/**/*.rbxmx

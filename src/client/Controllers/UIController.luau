@@ -170,6 +170,7 @@ function UIController.Init()
 		SignCeleb = remotesFolder:WaitForChild(Remotes.C2S.SignCeleb) :: RemoteEvent,
 		SetCelebState = remotesFolder:WaitForChild(Remotes.C2S.SetCelebState) :: RemoteEvent,
 		ClaimLevelReward = remotesFolder:WaitForChild(Remotes.C2S.ClaimLevelReward) :: RemoteEvent,
+		MusicAction = remotesFolder:WaitForChild(Remotes.C2S.MusicAction) :: RemoteEvent,
 		ClaimCodexReward = remotesFolder:WaitForChild(Remotes.C2S.ClaimCodexReward) :: RemoteEvent,
 		ClaimOfflineCash = remotesFolder:WaitForChild(Remotes.C2S.ClaimOfflineCash) :: RemoteEvent,
 		BuyPrBoost = remotesFolder:WaitForChild(Remotes.C2S.BuyPrBoost) :: RemoteEvent,
@@ -567,7 +568,20 @@ function UIController.Init()
 	cashLabel.Font = Enum.Font.GothamBlack
 	cashLabel.TextSize = 20
 	cashLabel.Text = "$0"
+	cashLabel.Size = UDim2.new(1, -148, 0, 26)
+	cashLabel.Position = UDim2.fromOffset(54, 4)
 	cashLabel.Parent = cashCard
+	local fans = cashLabel:Clone()
+	fans.Name = "Audience"
+	fans.TextSize = 12
+	fans.TextScaled = true
+	local fanLimit = Instance.new("UITextSizeConstraint")
+	fanLimit.MaxTextSize = 12
+	fanLimit.Parent = fans
+	fans.Size = UDim2.new(1, -145, 0, 18)
+	fans.Position = UDim2.fromOffset(54, 29)
+	fans.Text = ""
+	fans.Parent = cashCard
 
 	local ratePill = Instance.new("TextLabel")
 	ratePill.Size = UDim2.fromOffset(82, 26)
@@ -604,12 +618,13 @@ function UIController.Init()
 	lvlBadge.Parent = lvlCard
 
 	local levelLabel = Instance.new("TextLabel")
-	levelLabel.Size = UDim2.new(1, -142, 0, 22)
+	levelLabel.Size = UDim2.new(1, -155, 0, 22)
 	levelLabel.Position = UDim2.fromOffset(59, 9)
 	levelLabel.BackgroundTransparency = 1
 	levelLabel.TextColor3 = PALETTE.TextDark
 	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
 	levelLabel.TextScaled = true
+	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	levelLabel.Font = Enum.Font.GothamBold
 	levelLabel.Text = "Уличный промоутер"
 	local ltConstraint = Instance.new("UITextSizeConstraint")
@@ -863,10 +878,21 @@ function UIController.Init()
 	coach.Activated:Connect(toggleKit)
 
 	-- ===== Responsive PC vs Mobile Layout =====
+	local hudScales = {}
+	for _, panel in { leftHud, nowPill, rightStack } do
+		local scale = Instance.new("UIScale")
+		scale.Parent = panel
+		table.insert(hudScales, scale)
+	end
 	local function applyResponsiveLayout()
 		local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 		isMobileMode = touchOnly
 			or (screenGui.AbsoluteSize.X > 0 and screenGui.AbsoluteSize.X < 880)
+		for _, sc in hudScales do
+			sc.Scale = if isMobileMode
+				then math.clamp((screenGui.AbsoluteSize.X - 32) / 800, 0.60, 0.92)
+				else 1
+		end
 		ConcertController.SetMobileLayout(isMobileMode)
 		positionTablet()
 
@@ -903,6 +929,9 @@ function UIController.Init()
 		end,
 		ClaimLevelReward = function(level: number)
 			c2s.ClaimLevelReward:FireServer(level)
+		end,
+		MusicAction = function(op, id, i)
+			c2s.MusicAction:FireServer(op, id, i)
 		end,
 		ClaimCodexReward = function(fanId: string)
 			c2s.ClaimCodexReward:FireServer(fanId)
@@ -1112,6 +1141,10 @@ function UIController.Init()
 		currentState = state
 		lang = state.Settings.Language or lang
 
+		fans.Text = (if lang == "RU" then "Фаны " else "Fans ")
+			.. EconomyMath.formatNumber(state.Music.Fans)
+			.. "  ↑"
+			.. EconomyMath.formatNumber(state.Music.Growth)
 		cashLabel.Text = "$" .. EconomyMath.formatNumber(state.Cash)
 		ratePill.Text = string.format(
 			"+$%s/%s",
@@ -1159,6 +1192,10 @@ function UIController.Init()
 					else (if lang == "RU"
 						then "ПРОБЕЛ ВО ВРЕМЯ FX"
 						else "SPACE DURING FX")
+			elseif q.Id == "release" then
+				goalSmall.Text = if lang == "RU"
+					then "СПОТИКАЙФ → СТУДИЯ"
+					else "SPOTIKAIF → STUDIO"
 			elseif q.Id == "collect_show" then
 				goalSmall.Text = if lang == "RU"
 					then "ИДИ ПО ЛИНИИ"
@@ -1347,6 +1384,7 @@ function UIController.Init()
 		renderState(snapshot)
 	end)
 
+	local lastCashPopup = -math.huge
 	notifyEvent.OnClientEvent:Connect(function(key: unknown, params: any)
 		if type(key) ~= "string" then
 			return
@@ -1373,6 +1411,11 @@ function UIController.Init()
 			showToast(msg, col)
 			return
 		elseif key == "NOTIFY_CASH_COLLECTED" then
+			local now = os.clock()
+			if now - lastCashPopup < 4 and not (type(params) == "table" and params.firstShow) then
+				return
+			end
+			lastCashPopup = now
 			accent = PALETTE.Green
 			AudioController.PlaySfx("CashCollect")
 			local amt = if type(params) == "table" and params.amount then params.amount else 0

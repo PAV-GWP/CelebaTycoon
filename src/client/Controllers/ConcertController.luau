@@ -25,6 +25,11 @@ type ArtistRig = {
 
 local artistRigs: { [string]: ArtistRig } = {}
 local animConn: RBXScriptConnection? = nil
+local fill = 1
+local bpm = 110
+local started = 0
+local style = 1
+local CelebConfig = require(Shared.Config.CelebConfig)
 local isActive = false
 local activeConcertId = 0
 local currentCueId = 0
@@ -53,7 +58,7 @@ local function layoutCrowd(concertMode: boolean)
 		return
 	end
 	local stageLevel = (myPlot:GetAttribute("StageLevel") :: number?) or 1
-	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel)
+	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel, fill)
 end
 
 local lastLayoutLevel: number? = nil
@@ -110,43 +115,42 @@ local function animateRig(
 	boost: number
 )
 	local setT = CharacterFactory.SetJointTransform
-	if mode == "ConcertFan" then
-		local wave = math.sin(t * 7.2 + phase)
-		local armRaise = math.rad(-148 + wave * 24 - boost * 18)
-		setT(joints.LeftShoulder, CFrame.Angles(armRaise, 0, math.rad(-16 + wave * 8)))
-		setT(joints.RightShoulder, CFrame.Angles(armRaise, 0, math.rad(16 - wave * 10)))
-		setT(joints.Waist, CFrame.Angles(math.rad(6 * wave), 0, 0))
-		setT(joints.Neck, CFrame.Angles(math.rad(-8 + wave * 6), 0, 0))
-	elseif mode == "IdleFan" then
-		local sway = math.sin(t * 2.1 + phase)
-		local clap = math.abs(math.sin(t * 3.8 + phase))
-		setT(joints.LeftShoulder, CFrame.Angles(math.rad(-52), math.rad(18 * clap), math.rad(-10)))
-		setT(joints.RightShoulder, CFrame.Angles(math.rad(-52), math.rad(-18 * clap), math.rad(10)))
-		setT(joints.LeftElbow, CFrame.Angles(math.rad(55), 0, 0))
-		setT(joints.RightElbow, CFrame.Angles(math.rad(55), 0, 0))
-		setT(joints.Waist, CFrame.Angles(0, 0, math.rad(3.5 * sway)))
-		setT(joints.Neck, CFrame.Angles(math.rad(4 * sway), 0, 0))
-	elseif mode == "OnStage" then
-		local energy = if isActive then 1.0 else 0.35
-		local b = math.sin(t * (if isActive then 6.4 else 2.8))
-		local b2 = math.sin(t * (if isActive then 3.2 else 1.4))
-		setT(joints.Waist, CFrame.Angles(math.rad(6 * energy * b), math.rad(8 * energy * b2), 0))
-		setT(joints.Neck, CFrame.Angles(math.rad(10 * energy * b), math.rad(-8 * energy * b2), 0))
+	if mode == "OnStage" then
+		local beat = (t - started) * bpm / 60
+		local phrase = (math.floor(beat / 8) + style) % 3
+		local angle = beat * math.pi + phase
+		local sway = math.sin(angle)
+		local step = math.sin(angle * 2)
+		local power = if isActive then 0.75 + style * 0.065 + boost * 0.45 else 0.16
+		-- Point to the front row, sweep the crowd, then drive the downbeat.
+		local reach = if phrase == 0
+			then 87 + step * 14
+			elseif phrase == 1 then 136 + sway * 22
+			else 48 + 38 * step
+		local side = if phrase == 1 then 36 * sway else -14
+		local twist = if phrase == 2 then 21 * sway else 9 * sway
+		local rad = math.rad
 		setT(
-			joints.RightShoulder,
-			CFrame.Angles(math.rad(-82 + 12 * energy * b), math.rad(-18), math.rad(8))
-		)
-		setT(joints.RightElbow, CFrame.Angles(math.rad(68), 0, 0))
-		setT(
-			joints.LeftShoulder,
+			joints.Waist,
 			CFrame.Angles(
-				math.rad(if isActive then -110 + 28 * b else -38 + 10 * b),
-				0,
-				math.rad(-16)
+				rad((5 + step * 6) * power),
+				rad(twist * power),
+				rad(-side * 0.28 * power)
 			)
 		)
-		setT(joints.LeftElbow, CFrame.Angles(math.rad(28), 0, 0))
+		setT(joints.Neck, CFrame.Angles(rad(8 * step * power), rad(-twist * 0.6 * power), 0))
+		setT(joints.RightShoulder, CFrame.Angles(rad(-79 + 6 * step * power), rad(-15), rad(9)))
+		setT(joints.RightElbow, CFrame.Angles(rad(65 + 4 * sway), 0, 0))
+		setT(joints.LeftShoulder, CFrame.Angles(rad(-12 - reach * power), 0, rad(side * power)))
+		setT(
+			joints.LeftElbow,
+			CFrame.Angles(rad(22 + power * (if phrase == 2 then 36 else 12) * math.abs(step)), 0, 0)
+		)
+		setT(joints.LeftHip, CFrame.Angles(rad(12 * sway * power), 0, 0))
+		setT(joints.RightHip, CFrame.Angles(rad(-12 * sway * power), 0, 0))
 	elseif mode == "Studio" then
+		setT(joints.LeftHip, CFrame.identity)
+		setT(joints.RightHip, CFrame.identity)
 		local nod = math.sin(t * 4.2)
 		local slide = math.sin(t * 2.3)
 		setT(joints.Neck, CFrame.Angles(math.rad(12 * nod), 0, 0))
@@ -176,12 +180,16 @@ local function ensureAnimLoop()
 
 		-- Анимируем R15 артистов (на сцене и внутри студии!)
 		for _, rig in artistRigs do
-			if rig.Model.Parent and rig.Model:GetAttribute("VisibleOnStage") == true then
+			if
+				rig.Model.Parent
+				and rig.Mode == rig.Model:GetAttribute("ArtistMode")
+				and rig.Model:GetAttribute("VisibleOnStage") == true
+			then
 				if rig.Mode == "OnStage" then
 					local amp = if isActive then 0.36 + fxJumpBoost * 0.35 else 0.08
-					local bob = math.abs(math.sin(t * (if isActive then 5.6 else 2.6))) * amp
+					local bob = math.sin((t - started) * math.pi * bpm / 60) ^ 2 * amp
 					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, 0))
-					animateRig(rig.Joints, t, 0, "OnStage", fxJumpBoost)
+					animateRig(rig.Joints, t, style * 0.25, "OnStage", fxJumpBoost)
 				elseif rig.Mode == "Studio" then
 					animateRig(rig.Joints, t, 0, "Studio", 0)
 				end
@@ -428,10 +436,23 @@ function ConcertController.Init(
 			currentCueId = 0
 			endsAt = payload.EndsAt or (os.time() + 25)
 			AudioController.SetConcertActive(true, payload.CelebId)
+			local def = CelebConfig.ById[payload.CelebId]
+			style = def.Tier
+			bpm = math.clamp(def.BPM or (96 + style * 6), 60, 200)
+			started = os.clock()
+			CrowdController.SetTempo(started, bpm)
+			fill = payload.Attendance / payload.Capacity
 			layoutCrowd(true)
 			refreshArtistRigs()
 			ensureAnimLoop()
-			onToast(Localization.Get(lang, "BTN_CONCERT") .. "!", Color3.fromHex("#16A34A"))
+			onToast(
+				Localization.Get(lang, "BTN_CONCERT")
+					.. "  •  "
+					.. payload.Attendance
+					.. " / "
+					.. payload.Capacity,
+				Color3.fromHex("#16A34A")
+			)
 		elseif eventType == "SpawnCue" then
 			if payload.ConcertId ~= activeConcertId then
 				return
@@ -550,8 +571,13 @@ function ConcertController.Init(
 			cueContainer.Visible = false
 			AudioController.SetConcertActive(false, nil)
 			AudioController.PlaySfx("CrowdCheer")
+			fxJumpBoost = 0
 			layoutCrowd(false)
 			local payout = tostring(payload.Payout or 0)
+				.. "  •  "
+				.. payload.Attendance
+				.. "/"
+				.. payload.Capacity
 			local xp = payload.XpGain or 0
 			local hype = payload.ShowHype or 1
 			onToast(

@@ -88,11 +88,14 @@ function Yard.build(origin: CFrame): Folder
 	workLight(kit, origin * cf(-8, 0, 23))
 	workLight(kit, origin * cf(9, 0, 12))
 	-- An old cash tin on a trestle, aligned to the existing collection prompt.
+	local cash = Instance.new("Folder")
+	cash.Name = "CashStand"
+	cash.Parent = kit
 	local desk = origin * cf(-15, 0, 29.5) * rot(0, math.rad(34), 0)
 	for _, x in { -2, 2 } do
 		for _, s in { -1, 1 } do
 			part(
-				kit,
+				cash,
 				"Trestle",
 				v(0.32, 3.3, 0.34),
 				desk * cf(x, 1.55, 1.7 + s * 0.64) * rot(s * 0.3, 0, 0),
@@ -102,9 +105,9 @@ function Yard.build(origin: CFrame): Folder
 			)
 		end
 	end
-	part(kit, "Counter", v(5.2, 0.32, 2.25), desk * cf(0, 3.23, 1.7), honey, lumber, true)
+	part(cash, "Counter", v(5.2, 0.32, 2.25), desk * cf(0, 3.23, 1.7), honey, lumber, true)
 	part(
-		kit,
+		cash,
 		"CashTin",
 		v(1.8, 0.86, 1.3),
 		desk * cf(0, 3.82, 1.85),
@@ -112,7 +115,7 @@ function Yard.build(origin: CFrame): Folder
 		steel,
 		true
 	)
-	part(kit, "Clasp", v(0.28, 0.35, 0.1), desk * cf(0, 3.89, 2.55), honey, steel)
+	part(cash, "Clasp", v(0.28, 0.35, 0.1), desk * cf(0, 3.89, 2.55), honey, steel)
 	local rig = Instance.new("Folder")
 	rig.Name = "FieldRecorder"
 	rig.Parent = kit
@@ -259,7 +262,7 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 				elseif table.find(plot.MicGroup, p) then
 					shift = v(-math.sign(pos.X) * 9, 0, 17)
 				elseif string.match(name, "^Light_") ~= nil then
-					shift = v(-pos.X * 0.4, -6, 19)
+					shift = v(-pos.X * 0.4, -3.4, 19)
 				end
 				p.CFrame = origin * (if starter then original + shift else original)
 				if name == "ArtistAnchor" then
@@ -268,25 +271,5 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 			end
 		end
 	end
-	for _, p in model.TicketBooth:GetChildren() do
-		if p:IsA("BasePart") then
-			local solid = p:GetAttribute("WasSolid")
-			if solid == nil then
-				solid = p.CanCollide
-				p:SetAttribute("WasSolid", solid)
-			end
-			p.CanCollide = not starter and solid
-			p.Transparency = if starter then 1 elseif p.Name == "BoothWindow" then 0.5 else 0
-			for _, gui in p:GetChildren() do
-				if gui:IsA("SurfaceGui") then
-					gui.Enabled = not starter
-				end
-			end
-		end
-	end
-	plot.ArtistStudioCF = origin
-		* (if starter then cf(-15, 0, 9) else cf(-38, 0.8, 4))
-		* rot(0, -math.pi / 2, 0)
-	model.StudioArtistAnchor.CFrame = plot.ArtistStudioCF
 end
 return Yard

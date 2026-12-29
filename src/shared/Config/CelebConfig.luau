@@ -46,6 +46,7 @@ export type CelebDef = {
 	read BaseConcertPayout: number,
 	read BaseConcertListeners: number,
 	read StudioDurationSec: number,
+	read BPM: number?,
 	read AudioAssetId: string,
 	read ModelName: string,
 	read CustomAssetName: FallbackStyleId,
@@ -95,6 +96,7 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_TwelveTwelve",
 		CustomAssetName = "1212" :: "1212",
 		AvatarUserId = nil,
+		BPM = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 1,
 			Stage = 1,
@@ -128,6 +130,7 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_GloomLord",
 		CustomAssetName = "GloomLord" :: "GloomLord",
 		AvatarUserId = nil,
+		BPM = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 2,
 			Stage = 2,
@@ -161,6 +164,7 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_CrazyK1d",
 		CustomAssetName = "CrazyK1d" :: "CrazyK1d",
 		AvatarUserId = nil,
+		BPM = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 4,
 			Stage = 3,
@@ -197,6 +201,7 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_IgorKryp",
 		CustomAssetName = "IgorKryp" :: "IgorKryp",
 		AvatarUserId = nil,
+		BPM = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 6,
 			Stage = 4,
@@ -234,6 +239,7 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_Bratan",
 		CustomAssetName = "Bratan" :: "Bratan",
 		AvatarUserId = nil,
+		BPM = nil,
 		Requirements = table.freeze({
 			ManagerLevel = 9,
 			Stage = 5,
@@ -266,7 +272,6 @@ local CelebConfig = {
 	List = table.freeze(CELEBS),
 	ById = table.freeze(BY_ID),
 	MaxTracksPerCeleb = 5,
-	StudioPassiveFactor = 0.20,
 	StudioTrackBonusPerTrack = 0.15,
 	ListenersCapBonus = 0.50,
 	ListenersLogScale = 0.08,

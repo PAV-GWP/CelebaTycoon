@@ -1,6 +1,8 @@
 --!strict
 
--- Warm tablet surfaces shared across all tabs.
+-- Matte light tablet surfaces shared across all open tabs.
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -13,16 +15,27 @@ local CustomizationConfig =
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
 local FanCodexConfig = require(Shared:WaitForChild("Config"):WaitForChild("FanCodexConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
+local CharacterFactory = require(Shared.Systems.CharacterFactory)
 local Localization = require(Shared:WaitForChild("Config"):WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local EconomyMath = require(Shared:WaitForChild("Math"):WaitForChild("EconomyMath"))
 
 local AudioController = require(script.Parent.AudioController)
+local MusicDashboard = require(script.Parent.MusicDashboard)
 
-export type TabId = "Home" | "Artists" | "Career" | "Venue" | "Style" | "Shop" | "Settings"
+export type TabId =
+	"Home"
+	| "Artists"
+	| "Career"
+	| "Venue"
+	| "Style"
+	| "Shop"
+	| "Settings"
+	| "Music"
 
 export type Callbacks = {
+	MusicAction: (string, string, number) -> (),
 	SignCeleb: (celebId: string) -> (),
 	SetCelebState: (celebId: string, state: string) -> (),
 	BuyUpgrade: (upgradeId: string) -> (),
@@ -49,37 +62,37 @@ export type TabletHandle = {
 }
 
 local P = {
-	Bezel = Color3.fromHex("#1C1917"),
-	BgTop = Color3.fromHex("#272320"),
-	BgBottom = Color3.fromHex("#392F29"),
-	Surface = Color3.fromHex("#39332E"),
-	Soft = Color3.fromHex("#473F38"),
-	Hairline = Color3.fromHex("#60554A"),
-	Dark = Color3.fromHex("#1C1917"),
-	DarkMuted = Color3.fromHex("#292421"),
+	Bezel = Color3.fromHex("#141C29"),
+	BgTop = Color3.fromHex("#F1F4F7"),
+	BgBottom = Color3.fromHex("#E7ECF2"),
+	Surface = Color3.fromHex("#F8FAFC"),
+	Soft = Color3.fromHex("#E5EAF1"),
+	Hairline = Color3.fromHex("#D6DFE8"),
+	Dark = Color3.fromHex("#141C29"),
+	DarkMuted = Color3.fromHex("#253145"),
 
-	Text = Color3.fromHex("#F6EBDD"),
-	Muted = Color3.fromHex("#CDBFB0"),
-	Light = Color3.fromHex("#FFF1DB"),
-	LightMuted = Color3.fromHex("#C4B6A9"),
+	Text = Color3.fromHex("#192436"),
+	Muted = Color3.fromHex("#4F6174"),
+	Light = Color3.fromHex("#F4F7FA"),
+	LightMuted = Color3.fromHex("#BFCDDB"),
 
 	Blue = Color3.fromHex("#2563EB"),
-	BlueSoft = Color3.fromHex("#344354"),
-	BlueText = Color3.fromHex("#A6D1FF"),
-	Green = Color3.fromHex("#10B981"),
-	GreenSoft = Color3.fromHex("#29483F"),
-	GreenText = Color3.fromHex("#8DE2BE"),
+	BlueSoft = Color3.fromHex("#E0EBFD"),
+	BlueText = Color3.fromHex("#19458D"),
+	Green = Color3.fromHex("#08764B"),
+	GreenSoft = Color3.fromHex("#DDF2E7"),
+	GreenText = Color3.fromHex("#075D3D"),
 	Amber = Color3.fromHex("#F59E0B"),
-	AmberSoft = Color3.fromHex("#56412C"),
-	AmberText = Color3.fromHex("#FFD18F"),
+	AmberSoft = Color3.fromHex("#F6ECD4"),
+	AmberText = Color3.fromHex("#72530D"),
 	Orange = Color3.fromHex("#F97316"),
 	Rose = Color3.fromHex("#E11D48"),
-	RoseSoft = Color3.fromHex("#533339"),
-	RoseText = Color3.fromHex("#FFB2BD"),
+	RoseSoft = Color3.fromHex("#F8E4E9"),
+	RoseText = Color3.fromHex("#914054"),
 	Slate = Color3.fromHex("#475569"),
 	Alert = Color3.fromHex("#EF4444"),
-	Cyan = Color3.fromHex("#65BCE0"),
-	CyanSoft = Color3.fromHex("#294653"),
+	Cyan = Color3.fromHex("#146586"),
+	CyanSoft = Color3.fromHex("#DBEEF5"),
 }
 
 local ROLE_PILL: { [string]: { Bg: Color3, Fg: Color3 } } = {
@@ -223,7 +236,8 @@ local function makeArtistViewport(
 	celebId: string,
 	size: UDim2,
 	bgColor: Color3,
-	radius: number
+	radius: number,
+	portrait: boolean?
 ): (ViewportFrame, Model?)
 	local vf = Instance.new("ViewportFrame")
 	vf.Name = "ArtistViewport_" .. celebId
@@ -245,9 +259,9 @@ local function makeArtistViewport(
 		wm.Parent = vf
 
 		local clone = src:Clone()
+		CharacterFactory.SetModelVisible(clone, true)
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
-				d.Transparency = 0
 				d.Anchored = true
 			end
 		end
@@ -255,12 +269,19 @@ local function makeArtistViewport(
 		clone.Parent = wm
 
 		local cf, sz = clone:GetBoundingBox()
-		local center = cf.Position + Vector3.new(0, sz.Y * 0.14, 0)
+		local head = clone:FindFirstChild("Head")
+		local center = if portrait
+				and head
+				and head:IsA("BasePart")
+			then head.Position - Vector3.new(0, 0.22, 0)
+			else cf.Position + Vector3.new(0, sz.Y * 0.11, 0)
 		local look = if clone.PrimaryPart
 			then clone.PrimaryPart.CFrame.LookVector
 			else Vector3.new(0, 0, 1)
-		local camDist = math.max(sz.Y * 1.12, 5.2)
-		local camPos = center + look * camDist + Vector3.new(0.4, 0.3, 0)
+		local camDist = if portrait then math.max(sz.Y * 0.68, 2.8) else math.max(sz.Y * 1.55, 6.2)
+		local camPos = center
+			+ look * camDist
+			+ (if portrait then Vector3.new(0.20, 0.16, 0) else Vector3.new(0.4, 0.3, 0))
 
 		local cam = Instance.new("Camera")
 		cam.FieldOfView = 34
@@ -340,18 +361,31 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	root.Visible = false
 	root.Parent = screenGui
 	rc(root, 26)
-	st(root, Color3.fromHex("#645447"), 1.5, 0.35)
+	st(root, Color3.fromHex("#526276"), 1.5, 0.35)
 
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1024 / 600
-	aspect.DominantAxis = Enum.DominantAxis.Width
-	aspect.Parent = root
-
-	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MinSize = Vector2.new(520, 305)
-	sizeLimit.MaxSize = Vector2.new(1024, 600)
-	sizeLimit.Parent = root
-
+	local compact = false
+	local layoutKey = ""
+	local refreshLayout: (() -> ())? = nil
+	local function fit()
+		local camera = Workspace.CurrentCamera
+		local guiSize = screenGui.AbsoluteSize
+		local size = if guiSize.X > 10
+			then guiSize
+			else (if camera then camera.ViewportSize else Vector2.new(1024, 600))
+		local previousKey = layoutKey
+		compact = size.Y < 650 or size.X < 1080
+		root.Size = if compact then UDim2.new(1, -12, 1, -10) else UDim2.fromOffset(1024, 632)
+		root.Position = UDim2.fromScale(0.5, 0.5)
+		layoutKey = (if compact then "compact" else "desktop")
+			.. (if size.X < 520 then "2" elseif size.X < 805 then "3" else "5")
+		if previousKey ~= layoutKey and refreshLayout then
+			task.defer(refreshLayout)
+		end
+	end
+	fit()
+	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	root.ZIndex = 10
+	root.Active = true
 	local rootScale = Instance.new("UIScale")
 	rootScale.Scale = 1
 	rootScale.Parent = root
@@ -375,7 +409,15 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	bgGrad.Parent = screen
 
 	-- ===== Floating Pure-White Left Dock =====
-	local dock = makeSurface(screen, "LeftDock", UDim2.new(0, 68, 1, -24), P.Surface, 20)
+	local dock = Instance.new("ScrollingFrame")
+	dock.Name = "LeftDock"
+	dock.Size = UDim2.new(0, 68, 1, -24)
+	dock.CanvasSize = UDim2.fromOffset(0, 520)
+	dock.ScrollBarThickness = 2
+	dock.BackgroundColor3 = P.Surface
+	dock.BorderSizePixel = 0
+	dock.Parent = screen
+	rc(dock, 18)
 	dock.Position = UDim2.fromOffset(12, 12)
 	dock.ZIndex = 6
 
@@ -394,6 +436,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		{ Id = "Artists", Icon = "🎤", Bg = P.Blue, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Career", Icon = "🏆", Bg = P.Amber, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Venue", Icon = "🏟", Bg = P.Green, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Music", Icon = "♫", Bg = P.Green, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Style", Icon = "🎨", Bg = P.Orange, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Shop", Icon = "🛒", Bg = P.Rose, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Settings", Icon = "⚙", Bg = P.Soft, Fg = P.Muted },
@@ -414,7 +457,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	)
 	langPill.AnchorPoint = Vector2.new(0.5, 1)
-	langPill.Position = UDim2.new(0.5, 0, 1, -10)
+	langPill.Position = UDim2.new(0.5, 0, 0, 505)
 	langPill.TextSize = 11
 
 	-- ===== Top Bar (status + clean circular X close) =====
@@ -426,7 +469,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	topBar.Parent = screen
 
 	local clockLbl = Instance.new("TextLabel")
-	clockLbl.Size = UDim2.fromOffset(220, 28)
+	clockLbl.Size = UDim2.fromOffset(260, 28)
 	clockLbl.Position = UDim2.fromOffset(2, 5)
 	clockLbl.BackgroundTransparency = 1
 	clockLbl.Font = Enum.Font.GothamBold
@@ -435,18 +478,6 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	clockLbl.TextXAlignment = Enum.TextXAlignment.Left
 	clockLbl.Text = "19:45  •  Селеба Сити"
 	clockLbl.Parent = topBar
-
-	local battLbl = Instance.new("TextLabel")
-	battLbl.Size = UDim2.fromOffset(90, 28)
-	battLbl.AnchorPoint = Vector2.new(1, 0)
-	battLbl.Position = UDim2.new(1, -44, 0, 5)
-	battLbl.BackgroundTransparency = 1
-	battLbl.Font = Enum.Font.GothamBold
-	battLbl.TextSize = 12
-	battLbl.TextColor3 = P.Muted
-	battLbl.TextXAlignment = Enum.TextXAlignment.Right
-	battLbl.Text = "100%"
-	battLbl.Parent = topBar
 
 	local closeBtn = makeBtn(
 		topBar,
@@ -482,6 +513,8 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	end
 
 	local function moveDockIndicator(tabId: TabId)
+		activeIndicator.Visible = true
+		activeIndicator.BackgroundColor3 = if tabId == "Music" then P.Green else P.Blue
 		for idx, item in dockItems do
 			if item.Id == tabId then
 				local targetY = 12 + (idx - 1) * 58 + 10
@@ -497,7 +530,92 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 
 	local selectTab: (tab: TabId, animate: boolean?) -> ()
 
+	local page = 1
+	local selectedArtist: string? = nil
+	local streamSamples: { { T: number, P: number } } = {}
+	local musicBtn = makeBtn(
+		topBar,
+		"Music",
+		"♫  Спотикайф",
+		UDim2.fromOffset(130, 36),
+		P.GreenSoft,
+		P.GreenText,
+		14,
+		function()
+			selectTab("Music", true)
+		end
+	)
+	musicBtn.Position = UDim2.new(1, -176, 0, 0)
+	musicBtn.Visible = false
 	local function buildHome()
+		if compact then
+			local ru = currentLang == "RU"
+			local list = Instance.new("ScrollingFrame")
+			list.Name = "TabScroll"
+			list.Size = UDim2.fromScale(1, 1)
+			list.CanvasSize = UDim2.fromOffset(0, 312)
+			list.ScrollBarThickness = 3
+			list.BackgroundTransparency = 1
+			list.BorderSizePixel = 0
+			list.Parent = contentArea
+			local q = currentState.Quest
+			local info = makeBtn(
+				list,
+				"Goal",
+				if q then (if ru then q.TitleRu else q.TitleEn) else "Celeba City",
+				UDim2.new(1, -6, 0, 46),
+				P.Surface,
+				P.AmberText,
+				12,
+				function()
+					if q and q.Id == "first_concert" then
+						callbacks.StartConcert()
+					elseif q and q.ActionTab == "Music" then
+						page = 4
+						selectTab("Music", true)
+					elseif q and q.ActionTab == "Venue" then
+						selectTab("Venue", true)
+					else
+						selectTab("Artists", true)
+					end
+				end
+			)
+			info.TextSize = 15
+			local apps: { { TabId } } = {
+				{ "Artists", "Music" },
+				{ "Venue", "Career" },
+				{ "Style", "Shop" },
+				{ "Settings" },
+			}
+			local keys = {
+				Artists = "TAB_ARTISTS",
+				Music = "TAB_MUSIC",
+				Venue = "TAB_VENUE",
+				Career = "TAB_CAREER",
+				Style = "TAB_STYLE",
+				Shop = "TAB_SHOP",
+				Settings = "BTN_SETTINGS",
+			}
+			for i, pair in apps do
+				for j, tab in pair do
+					local b = makeBtn(
+						list,
+						"App_" .. tab,
+						Localization.Get(currentLang, (keys :: any)[tab]),
+						UDim2.new(if #pair == 1 then 1 else 0.5, -8, 0, 54),
+						if tab == "Music" then P.GreenSoft else P.Soft,
+						if tab == "Music" then P.GreenText else P.Text,
+						14,
+						function()
+							selectTab(tab, true)
+						end
+					)
+					b.Position = UDim2.new((j - 1) * 0.5, 0, 0, 54 + (i - 1) * 63)
+					b.TextSize = 15
+				end
+			end
+			return
+		end
 		local leftCol = Instance.new("Frame")
 		leftCol.Size = UDim2.new(0.54, -8, 1, 0)
 		leftCol.BackgroundTransparency = 1
@@ -613,7 +731,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		rc(xpFill, 4)
 		xpFill.Parent = xpBg
 
-		-- 2) Sleek Dark Stage & Studio Hero Card (#1C1917)
+		-- 2) Sleek Dark Stage & Studio Hero Card (#141C29)
 		local stageCard =
 			makeSurface(leftCol, "StageHeroCard", UDim2.new(1, 0, 0, 152), P.Dark, 18, P.Dark)
 		stageCard.LayoutOrder = 2
@@ -627,11 +745,11 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				stageCard,
 				stageDef.Id,
 				UDim2.fromOffset(68, 68),
-				Color3.fromHex("#292421"),
+				Color3.fromHex("#253145"),
 				14
 			)
 			vp.Position = UDim2.fromOffset(16, 16)
-			st(vp, Color3.fromHex("#645447"), 1)
+			st(vp, Color3.fromHex("#526276"), 1)
 			heroClone = clone
 
 			local liveTag = Instance.new("TextLabel")
@@ -705,7 +823,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			swapBtn.AnchorPoint = Vector2.new(1, 0)
 			swapBtn.Position = UDim2.new(1, -16, 0, 28)
-			st(swapBtn, Color3.fromHex("#645447"), 1)
+			st(swapBtn, Color3.fromHex("#526276"), 1)
 		else
 			local empty = Instance.new("TextLabel")
 			empty.Size = UDim2.new(1, -32, 0, 70)
@@ -723,7 +841,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		local div = Instance.new("Frame")
 		div.Size = UDim2.new(1, -32, 0, 1)
 		div.Position = UDim2.fromOffset(16, 98)
-		div.BackgroundColor3 = Color3.fromHex("#292421")
+		div.BackgroundColor3 = Color3.fromHex("#253145")
 		div.BorderSizePixel = 0
 		div.Parent = stageCard
 
@@ -863,6 +981,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			local targetTab: TabId = if q.ActionTab == "Artists"
 				then "Artists"
+				elseif q.ActionTab == "Music" then "Music"
 				elseif q.ActionTab == "Venue" then "Venue"
 				elseif q.ActionTab == "Career" then "Career"
 				else "Home"
@@ -881,6 +1000,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					if q.Id == "first_concert" then
 						callbacks.StartConcert()
 					else
+						if targetTab == "Music" then
+							page = 4
+						end
 						selectTab(targetTab, true)
 					end
 				end
@@ -917,7 +1039,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		rightCol.BackgroundTransparency = 1
 		rightCol.Parent = contentArea
 
-		local appsCard = makeSurface(rightCol, "AppsCard", UDim2.new(1, 0, 0, 298), P.Surface, 18)
+		local appsCard = makeSurface(rightCol, "AppsCard", UDim2.new(1, 0, 1, -138), P.Surface, 18)
 		local appsHdr = Instance.new("TextLabel")
 		appsHdr.Size = UDim2.new(1, -32, 0, 18)
 		appsHdr.Position = UDim2.fromOffset(18, 14)
@@ -930,14 +1052,15 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		appsHdr.Parent = appsCard
 
 		local grid = Instance.new("Frame")
-		grid.Size = UDim2.new(1, -28, 1, -44)
+		grid.Size = UDim2.new(1, -28, 1, -145)
 		grid.Position = UDim2.fromOffset(14, 38)
 		grid.BackgroundTransparency = 1
 		grid.Parent = appsCard
 
 		local gl = Instance.new("UIGridLayout")
-		gl.CellSize = UDim2.new(0.31, 0, 0, 114)
-		gl.CellPadding = UDim2.new(0.035, 0, 0, 14)
+		gl.CellSize = UDim2.new(0.308, 0, 0, 107)
+		gl.CellPadding = UDim2.new(0.035, 0, 0, 11)
+		gl.FillDirectionMaxCells = 3
 		gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		gl.SortOrder = Enum.SortOrder.LayoutOrder
 		gl.Parent = grid
@@ -998,8 +1121,141 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			cap.Font = Enum.Font.GothamBold
 			cap.TextSize = 12
 			cap.TextColor3 = P.Text
-			cap.Text = Localization.Get(currentLang, app.Key)
+			cap.Text = if app.Id == "Settings" and currentLang == "RU"
+				then "Настройки"
+				else Localization.Get(currentLang, app.Key)
 			cap.Parent = slot
+		end
+
+		local streamApp = makeBtn(
+			appsCard,
+			"App_Music",
+			"",
+			UDim2.new(1, -30, 0, 94),
+			P.GreenSoft,
+			P.GreenText,
+			15,
+			function()
+				page = 1
+				selectTab("Music", true)
+			end
+		)
+		streamApp.AnchorPoint = Vector2.new(0, 1)
+		streamApp.Position = UDim2.new(0, 15, 1, -14)
+		st(streamApp, P.Hairline, 1)
+		local function textAt(
+			parent: Instance,
+			value: string,
+			pos: UDim2,
+			size: UDim2,
+			fontSize: number,
+			color: Color3,
+			bold: boolean
+		): TextLabel
+			local l = Instance.new("TextLabel")
+			l.Text = value
+			l.Position = pos
+			l.Size = size
+			l.TextSize = fontSize
+			l.TextColor3 = color
+			l.BackgroundTransparency = 1
+			l.TextXAlignment = Enum.TextXAlignment.Left
+			l.Font = if bold then Enum.Font.GothamBold else Enum.Font.GothamMedium
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.Parent = parent
+			return l
+		end
+		local icon =
+			makeSurface(streamApp, "MusicIcon", UDim2.fromOffset(50, 50), P.Green, 13, P.Green)
+		icon.Position = UDim2.fromOffset(14, 22)
+		local note =
+			textAt(icon, "♫", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 24, P.Light, true)
+		note.TextXAlignment = Enum.TextXAlignment.Center
+		textAt(
+			streamApp,
+			Localization.Get(currentLang, "TAB_MUSIC"),
+			UDim2.fromOffset(76, 15),
+			UDim2.new(1, -103, 0, 26),
+			17,
+			P.GreenText,
+			true
+		)
+		textAt(
+			streamApp,
+			if currentLang == "RU"
+				then "Стримы, роялти и релизы"
+				else "Streams, royalties and releases",
+			UDim2.fromOffset(76, 42),
+			UDim2.new(1, -103, 0, 19),
+			11,
+			P.Muted,
+			false
+		)
+		textAt(
+			streamApp,
+			"→",
+			UDim2.new(1, -34, 0, 24),
+			UDim2.fromOffset(22, 25),
+			17,
+			P.GreenText,
+			true
+		)
+
+		local quick = makeSurface(leftCol, "LabelSummary", UDim2.new(1, 0, 1, -448), P.Surface, 18)
+		quick.LayoutOrder = 4
+		local ru = currentLang == "RU"
+		textAt(
+			quick,
+			if ru then "ТВОЙ ЛЕЙБЛ" else "YOUR LABEL",
+			UDim2.fromOffset(17, 11),
+			UDim2.new(1, -32, 0, 18),
+			10,
+			P.Muted,
+			true
+		)
+		local music = currentState.Music
+		local values = {
+			{
+				if ru then "В каталоге" else "Released",
+				tostring(if music then music.Count else 0),
+			},
+			{
+				if ru then "Слушатели" else "Listeners",
+				EconomyMath.formatNumber(if music then music.Fans else 0),
+			},
+			{
+				if ru then "В кассе" else "In register",
+				"$" .. EconomyMath.formatNumber(currentState.RegisterCash or 0),
+			},
+		}
+		for i, item in values do
+			local tile = makeSurface(
+				quick,
+				"LabelMetric" .. i,
+				UDim2.new(1 / 3, -14, 0, 57),
+				P.Soft,
+				10,
+				P.Soft
+			)
+			tile.Position = UDim2.new((i - 1) / 3, 10, 0, 36)
+			textAt(
+				tile,
+				item[1],
+				UDim2.fromOffset(9, 7),
+				UDim2.new(1, -18, 0, 16),
+				10,
+				P.Muted,
+				false
+			)
+			textAt(
+				tile,
+				item[2],
+				UDim2.fromOffset(9, 25),
+				UDim2.new(1, -18, 0, 20),
+				15,
+				P.Text,
+				true
+			)
 		end
 
 		-- Venue Upgrades Summary Card (5 tiles!)
@@ -1149,6 +1405,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			EconomyMath.formatNumber(currentState.PassivePerSec)
 		)
 		rc(cashPill, 15)
+		cashPill.Name = "Rate"
 		cashPill.Parent = hdr
 
 		local scroll = Instance.new("ScrollingFrame")
@@ -1367,15 +1624,26 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 						if act then Color3.new(1, 1, 1) else P.Muted,
 						9,
 						function()
-							callbacks.SetCelebState(celeb.Id, sItem.Id)
+							local pending =
+								currentState.Music.Artists[celeb.Id].Tracks[owned.TracksReleased + 1]
+							if sItem.Id == "Studio" and pending and pending.Status == "Ready" then
+								page = 4
+								selectTab("Music", true)
+							else
+								callbacks.SetCelebState(celeb.Id, sItem.Id)
+							end
 						end
 					)
 					btn.LayoutOrder = idx
 				end
 			else
 				-- Unhired card: chips + emerald Sign button
-				local chipRow = Instance.new("Frame")
-				chipRow.Size = UDim2.new(1, -290, 0, 26)
+				local chipRow = Instance.new("ScrollingFrame")
+				chipRow.CanvasSize = UDim2.fromOffset(0, 0)
+				chipRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+				chipRow.ScrollBarThickness = 2
+				chipRow.BorderSizePixel = 0
+				chipRow.Size = UDim2.new(1, -125, 0, 32)
 				chipRow.Position = UDim2.fromOffset(112, 70)
 				chipRow.BackgroundTransparency = 1
 				chipRow.Parent = card
@@ -1427,7 +1695,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					end
 				)
 				signBtn.AnchorPoint = Vector2.new(1, 0.5)
-				signBtn.Position = UDim2.new(1, -16, 0.5, 0)
+				signBtn.Position = UDim2.new(1, -12, 0, 34)
 			end
 		end
 	end
@@ -1904,6 +2172,342 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	end
 
+	local refreshMusic: (() -> ())? = nil
+	local function buildMusic()
+		local ru = currentLang == "RU"
+		local m = currentState.Music
+		local fmt = EconomyMath.formatNumber
+		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_MUSIC"))
+		local nav = makeSurface(contentArea, "Sections", UDim2.new(1, 0, 0, 44), P.Surface, 12)
+		nav.Position = UDim2.fromOffset(0, 56)
+		scroll.Position = UDim2.fromOffset(0, 108)
+		scroll.Size = UDim2.new(1, 0, 1, -108)
+		if compact then
+			local header = contentArea:FindFirstChild("SubHeader")
+			if header and header:IsA("Frame") then
+				header.Visible = false
+			end
+			nav.Position = UDim2.fromOffset(0, 0)
+			scroll.Position = UDim2.fromOffset(0, 50)
+			scroll.Size = UDim2.new(1, 0, 1, -50)
+		end
+		for i, title in
+			(if ru
+				then {
+					"Главная",
+					"Артисты",
+					"Треки",
+					"Студия",
+					"Апгрейды",
+				}
+				else { "Overview", "Artists", "Tracks", "Studio", "Upgrades" })
+		do
+			local b = makeBtn(
+				nav,
+				"Section" .. i,
+				title,
+				UDim2.new(0.2, -4, 1, -4),
+				if page == i then P.GreenSoft else P.Surface,
+				if page == i then P.GreenText else P.Muted,
+				10,
+				function()
+					page = i
+					selectTab("Music", true)
+				end
+			)
+			b.Position = UDim2.new(0.2 * (i - 1), 2, 0, 2)
+		end
+		if page == 1 or page == 2 then
+			local width = math.max(screenGui.AbsoluteSize.X, root.AbsoluteSize.X)
+			local dash = MusicDashboard.mount({
+				scroll = scroll,
+				tr = function(russian: string, english: string): string
+					return if ru then russian else english
+				end,
+				fmt = fmt,
+				get = function()
+					return currentState
+				end,
+				getSelected = function()
+					return selectedArtist
+				end,
+				setSelected = function(id: string)
+					selectedArtist = id
+				end,
+				artists = CelebConfig.List,
+				byId = CelebConfig.ById,
+				name = function(def: CelebConfig.CelebDef)
+					return Localization.Get(currentLang, def.NameKey)
+				end,
+				portrait = function(
+					parent: Instance,
+					id: string,
+					size: UDim2,
+					bg: Color3,
+					radius: number
+				)
+					return makeArtistViewport(parent, id, size, bg, radius, true)
+				end,
+				narrow = width < 805,
+				columns = if width < 520 then 2 elseif width < 805 then 3 else 5,
+				samples = streamSamples,
+				portraitsOnly = page == 2,
+				buy = function(key: string, level: number)
+					callbacks.MusicAction("Upgrade", key, level)
+				end,
+				onStudio = function()
+					page = 4
+					selectTab("Music", true)
+				end,
+			})
+			refreshMusic = function()
+				local head = contentArea:FindFirstChild("SubHeader")
+				local chip = head and head:FindFirstChild("Rate")
+				if chip and chip:IsA("TextLabel") then
+					chip.Text = string.format(
+						"$%s   +$%.2f/s",
+						fmt(currentState.Cash),
+						currentState.Music.Rate
+					)
+				end
+				dash()
+			end
+			local redraw = refreshMusic
+			if redraw then
+				redraw()
+			end
+			return
+		end
+		local cards: { any } = {}
+		local order = 0
+		local function row(
+			title: string,
+			details: string,
+			action: string?,
+			click: (() -> ())?,
+			art: number?,
+			cost: number?
+		)
+			order += 1
+			local cached = cards[order]
+			if cached then
+				cached.Title.Text = title
+				cached.Info.Text = details
+				return
+			end
+			local entry: any = {}
+			cards[order] = entry
+			local f = makeSurface(
+				scroll,
+				"Entry" .. order,
+				UDim2.new(1, -5, 0, if action then 132 else 88),
+				P.Surface,
+				16
+			)
+			f.LayoutOrder = order
+			local x = if art then 84 else 16
+			if art then
+				local square = makeSurface(
+					f,
+					"Sleeve",
+					UDim2.fromOffset(60, 60),
+					Color3.fromHSV(art * 0.173 % 1, 0.52, 0.76),
+					10
+				)
+				square.Position = UDim2.fromOffset(12, 12)
+				local disc = makeSurface(square, "Vinyl", UDim2.fromOffset(42, 42), P.Dark, 21)
+				disc.Position = UDim2.fromOffset(9, 9)
+				makeSurface(disc, "Label", UDim2.fromOffset(16, 16), square.BackgroundColor3, 8).Position =
+					UDim2.fromOffset(13, 13)
+				local stripe = makeSurface(square, "Band", UDim2.fromOffset(54, 4), P.Light, 2)
+				stripe.Rotation = art * 27 % 160
+				stripe.Position = UDim2.fromOffset(3, 28)
+			end
+			for i, str in { title, details } do
+				local l = Instance.new("TextLabel")
+				l.BackgroundTransparency = 1
+				l.TextXAlignment = Enum.TextXAlignment.Left
+				l.TextWrapped = true
+				l.TextColor3 = if i == 1 then P.GreenText else P.Text
+				l.Font = if i == 1 then Enum.Font.GothamBold else Enum.Font.GothamMedium
+				l.TextSize = if i == 1 then 16 else 13
+				l.Position = UDim2.fromOffset(x, if i == 1 then 7 else 30)
+				l.Size = UDim2.new(1, -x - 10, 0, if i == 1 then 24 else 50)
+				l.Text = str
+				entry[if i == 1 then "Title" else "Info"] = l
+				l.Parent = f
+			end
+			if action and click then
+				local lack = if cost then cost - currentState.Cash else 0
+				local btn = makeBtn(
+					f,
+					"Action",
+					if lack > 0
+						then action .. "   •   " .. (if ru
+							then "Не хватает $"
+							else "Need $") .. fmt(lack)
+						else action,
+					UDim2.new(1, -24, 0, 42),
+					if lack > 0 then P.Soft else P.GreenSoft,
+					P.GreenText,
+					12,
+					click
+				)
+				btn.Position = UDim2.fromOffset(12, 81)
+				btn.Interactable = lack <= 0
+			end
+		end
+		local function render()
+			m = currentState.Music
+			local head = contentArea:FindFirstChild("SubHeader")
+			local rate = head and head:FindFirstChild("Rate")
+			if rate and rate:IsA("TextLabel") then
+				rate.Text = string.format("$%s   +$%.2f/s", fmt(currentState.Cash), m.Rate)
+			end
+			order = 0
+			if page == 5 then
+				local labels = if ru
+					then {
+						"Дистрибуция • стартовый охват",
+						"Рекомендации • прослушивания",
+						"Маркетинг • эффект промо",
+						"Монетизация • ставка за стрим",
+					}
+					else {
+						"Distribution • launch reach",
+						"Recommendations • plays",
+						"Marketing • promotion impact",
+						"Monetization • royalty rate",
+					}
+				for i, u in m.Upgrades do
+					row(
+						labels[i],
+						string.format(
+							"Lv. %d / 5     +%d%%  →  +%d%%",
+							u.Level,
+							u.Current,
+							u.Next
+						),
+						if u.Cost
+							then (if ru then "Улучшить   $" else "Upgrade   $") .. fmt(
+								u.Cost
+							)
+							else nil,
+						function()
+							callbacks.MusicAction("Upgrade", u.Key, u.Level + 1)
+						end,
+						nil,
+						u.Cost
+					)
+				end
+			else
+				for _, def in CelebConfig.List do
+					local id = def.Id
+					local a = m.Artists[id]
+					if not a then
+						continue
+					end
+					local d = currentState.OwnedCelebs[id]
+					local name = Localization.Get(currentLang, def.NameKey)
+					if page == 3 then
+						for i, t in a.Tracks do
+							if t.Status ~= "Live" then
+								continue
+							end
+							row(
+								t.Title .. "   /   " .. name,
+								string.format(
+									if ru
+										then "%s стримов   •   популярность %d%%   •   промо %d/3\n$%.2f/с   •   всего $%s"
+										else "%s plays   •   popularity %d%%   •   promo %d/3\n$%.2f/s   •   earned $%s",
+									fmt(t.Plays),
+									t.Popularity,
+									t.Promo,
+									t.Rate,
+									fmt(t.Earned)
+								),
+								if t.Cost
+									then (if ru then "Продвинуть   $" else "Promote   $")
+										.. fmt(t.Cost)
+									else nil,
+								function()
+									callbacks.MusicAction("Promote", id, i)
+								end,
+								def.Tier * 5 + i,
+								t.Cost
+							)
+						end
+					else
+						local i = a.Count + 1
+						local t = a.Tracks[i]
+						if t and t.Status == "Ready" then
+							row(
+								name,
+								t.Title,
+								if ru then "Дропнуть трек" else "Drop track",
+								function()
+									callbacks.MusicAction("Drop", id, i)
+								end,
+								def.Tier * 5 + i
+							)
+						elseif d.StudioFinishTime then
+							local left = math.max(0, d.StudioFinishTime - os.time())
+							row(
+								name,
+								t.Title
+									.. "   •   REC   "
+									.. math.clamp(
+										math.floor(100 * (1 - left / def.StudioDurationSec)),
+										0,
+										100
+									)
+									.. "%   •   "
+									.. left
+									.. "s",
+								if ru then "Пауза" else "Pause",
+								function()
+									callbacks.SetCelebState(id, "Ads")
+								end
+							)
+						else
+							row(
+								name,
+								a.Count
+									.. " / 5   •   "
+									.. (
+										if t
+											then t.Title
+											else (if ru then "Каталог" else "Catalogue")
+									),
+								if i > 5
+									then nil
+									elseif t then (if ru
+										then "Продолжить"
+										else "Resume")
+									else (if ru
+										then "Записать бесплатно"
+										else "Record for free"),
+								function()
+									callbacks.SetCelebState(id, "Studio")
+								end
+							)
+						end
+					end
+				end
+				if order == 0 then
+					row(
+						if ru then "Пока пусто" else "Nothing here yet",
+						if ru
+							then "Подпиши артиста и выпусти песню в Студии"
+							else "Sign an artist and drop a song in Studio"
+					)
+				end
+			end
+		end
+
+		render()
+		refreshMusic = render
+	end
 	local function buildSettings()
 		local scroll = makeSubPage(Localization.Get(currentLang, "BTN_SETTINGS"))
 		local rows = {
@@ -1973,6 +2577,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		if not currentState then
 			return
 		end
+		refreshMusic = nil
 		clearContent()
 		moveDockIndicator(tab)
 
@@ -1994,6 +2599,8 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			buildStyle()
 		elseif tab == "Shop" then
 			buildShop()
+		elseif tab == "Music" then
+			buildMusic()
 		elseif tab == "Settings" then
 			buildSettings()
 		end
@@ -2050,11 +2657,25 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	end
 
+	refreshLayout = function()
+		if isOpen and currentState then
+			selectTab(selectedTab, false)
+		end
+	end
+
+	local restoreTouch = false
 	local function setOpen(open: boolean)
 		if isOpen == open then
 			return
 		end
 		isOpen = open
+		if open and UserInputService.TouchEnabled and GuiService.TouchControlsEnabled then
+			restoreTouch = true
+			GuiService.TouchControlsEnabled = false
+		elseif not open and restoreTouch then
+			GuiService.TouchControlsEnabled = true
+			restoreTouch = false
+		end
 		if open then
 			root.Visible = true
 			rootScale.Scale = 0.94
@@ -2087,9 +2708,17 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		while root.Parent do
 			task.wait(0.05)
 			if isOpen then
-				clockLbl.Text = os.date("%H:%M")
-					.. "  •  "
-					.. (if currentLang == "RU" then "Селеба Сити" else "Celeba City")
+				clockLbl.Text = if compact
+						and selectedTab == "Music"
+						and currentState
+					then string.format(
+						"%s   •   $%s",
+						Localization.Get(currentLang, "TAB_MUSIC"),
+						EconomyMath.formatNumber(currentState.Cash)
+					)
+					else os.date("%H:%M") .. "  •  " .. (if currentLang == "RU"
+						then "Селеба Сити"
+						else "Celeba City")
 				local hc = heroClone
 				if hc and hc.Parent then
 					local yaw = math.sin(os.clock() * 1.3) * math.rad(14)
@@ -2109,8 +2738,21 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			return isOpen
 		end,
 		UpdateState = function(state: any, lang: Localization.Lang)
+			local previous = currentState
+			local sameLanguage = currentLang == lang
 			currentState = state
+			if state.Music and type(state.Music.Plays) == "number" then
+				local n = os.clock()
+				local last = streamSamples[#streamSamples]
+				if not last or n - last.T >= 15 then
+					table.insert(streamSamples, { T = n, P = state.Music.Plays })
+				end
+				while #streamSamples > 1 and n - streamSamples[1].T > 300 do
+					table.remove(streamSamples, 1)
+				end
+			end
 			currentLang = lang
+			musicBtn.Text = "♫  " .. Localization.Get(lang, "TAB_MUSIC")
 			langPill.Text = lang
 			local cnt = countClaimableLevels(state)
 			if dockCareerBadge then
@@ -2118,7 +2760,50 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				dockCareerBadge.Text = tostring(cnt)
 			end
 			if isOpen then
+				local update = refreshMusic
+				if
+					update
+					and previous
+					and sameLanguage
+					and ((selectedTab == "Music" and page <= 2) or previous.Cash == state.Cash)
+					and previous.ManagerLevel == state.ManagerLevel
+					and previous.Music
+					and state.Music
+					and (
+						(selectedTab == "Music" and page <= 2)
+						or previous.Music.Count == state.Music.Count
+					)
+				then
+					local changed = false
+					for id, d in state.OwnedCelebs do
+						local prev = previous.OwnedCelebs[id]
+						if
+							not prev
+							or prev.State ~= d.State
+							or prev.TracksReleased ~= d.TracksReleased
+						then
+							changed = true
+							break
+						end
+					end
+					if not changed then
+						update()
+						return
+					end
+				end
+				local old = contentArea:FindFirstChild("TabScroll")
+				local pos = if old and old:IsA("ScrollingFrame")
+					then old.CanvasPosition
+					else Vector2.zero
 				selectTab(selectedTab, false)
+				local fresh = contentArea:FindFirstChild("TabScroll")
+				if fresh and fresh:IsA("ScrollingFrame") then
+					task.defer(function()
+						if fresh.Parent then
+							fresh.CanvasPosition = pos
+						end
+					end)
+				end
 			end
 		end,
 	}

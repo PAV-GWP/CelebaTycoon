@@ -27,8 +27,12 @@ type FanEntry = {
 	BaseCFrame: CFrame,
 	FootOffset: number,
 	Phase: number,
-	Speed: number,
+	Style: number,
+	Intensity: number,
 	Active: boolean,
+	Position: Vector3,
+	Route: { Vector3 },
+	Leaving: boolean,
 }
 
 local CrowdController = {}
@@ -180,8 +184,12 @@ local function createPooledFan(index: number): FanEntry
 		BaseCFrame = CFrame.new(0, -100, 0),
 		FootOffset = (model:GetAttribute("FootOffset") :: number?) or 3.0,
 		Phase = (index * 1.43) % (math.pi * 2),
-		Speed = 6.0 + (index % 5) * 0.42,
+		Style = index % 5,
+		Intensity = 0.68 + (index % 7) * 0.055,
 		Active = false,
+		Position = Vector3.new(0, -100, 0),
+		Route = {},
+		Leaving = false,
 	}
 	CharacterFactory.SetModelVisible(model, false)
 	return entry
@@ -205,17 +213,52 @@ local function setFanVisible(entry: FanEntry, visible: boolean, showStick: boole
 	end
 end
 
+local tempo = 110
+local epoch = 0
+function CrowdController.SetTempo(start: number, bpm: number)
+	epoch = start
+	tempo = bpm
+end
 local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boost: number)
 	local setT = CharacterFactory.SetJointTransform
 	local j = entry.Joints
 	if concertMode then
-		local wave = math.sin(t * 7.4 + entry.Phase)
-		local armRaise = math.rad(-148 + wave * 24 - boost * 18)
-		setT(j.LeftShoulder, CFrame.Angles(armRaise, 0, math.rad(-16 + wave * 8)))
-		setT(j.RightShoulder, CFrame.Angles(armRaise, 0, math.rad(16 - wave * 10)))
-		setT(j.Waist, CFrame.Angles(math.rad(6 * wave), 0, 0))
-		setT(j.Neck, CFrame.Angles(math.rad(-8 + wave * 6), 0, 0))
+		local theta = (t - epoch) * tempo / 60 * math.pi + entry.Phase
+		local swing = math.sin(theta)
+		local wave = math.sin(theta * 2)
+		local k = (entry.Style + math.floor((t - epoch) * tempo / 960)) % 5
+		local power = entry.Intensity
+		local clap = if k == 2 then 22 + 21 * wave else 0
+		local left = if k == 0
+			then 145 + 18 * wave
+			elseif k == 1 then 62 + 38 * swing
+			elseif k == 2 then 90
+			elseif k == 3 then 145
+			else 40
+		local right = if k == 1 then 62 - 38 * swing elseif k == 3 then 55 else left
+		local rad = math.rad
+		setT(
+			j.LeftShoulder,
+			CFrame.Angles(rad(-left * power - boost * 25), rad(clap), rad(-15 + 12 * swing))
+		)
+		setT(
+			j.RightShoulder,
+			CFrame.Angles(rad(-right * power - boost * 30), rad(-clap), rad(15 + 12 * swing))
+		)
+		setT(j.LeftElbow, CFrame.Angles(rad(12 + clap), 0, 0))
+		setT(j.RightElbow, CFrame.Angles(rad(12 + clap), 0, 0))
+		setT(
+			j.Waist,
+			CFrame.Angles(
+				rad(6 * wave),
+				rad(10 * swing),
+				rad(if k == 4 then swing * 17 else 5 * swing)
+			)
+		)
+		setT(j.Neck, CFrame.Angles(rad(-6 + wave * 8), 0, 0))
 	else
+		setT(j.LeftElbow, CFrame.identity)
+		setT(j.RightElbow, CFrame.identity)
 		local sway = math.sin(t * 2.0 + entry.Phase)
 		setT(j.LeftShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(-6 + 3 * sway)))
 		setT(j.RightShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(6 - 3 * sway)))
@@ -224,66 +267,226 @@ local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boos
 	end
 end
 
-function CrowdController.LayoutForPlot(plot: Model, concertMode: boolean, stageLevel: number)
-	lastConcertMode = concertMode
+local trackedPlot: Model? = nil
+local targetCount = 0
+local desiredLevel = 1
+local origin = CFrame.identity
+local stageTarget = Vector3.zero
+local nextArrival = 0
+local hasPlayed = false
+local creating = false
+local generation = 0
+local nextExit = 0
+
+local function floorPoint(x: number, z: number): Vector3
+	return origin:PointToWorldSpace(Vector3.new(x, 1, z))
+end
+
+local function seat(index: number): CFrame
+	local rng = Random.new(831 + index * 376)
+	local cols = if desiredLevel <= 1 then 3 else 5
+	local col = (index - 1) % cols
+	local row = math.floor((index - 1) / cols)
+	-- Centre-out placement: first guests aren't pushed to the far edge.
+	local order = if cols == 3 then { 0, -1, 1 } else { 0, -1, 1, -2, 2 }
+	local x = order[col + 1] * (if desiredLevel == 1 then 3.65 else 4.30)
+		+ rng:NextNumber(-0.45, 0.45)
+	local z = (if desiredLevel == 1 then 5.2 else -0.5) + row * 4.0 + rng:NextNumber(-0.75, 0.65)
+	local p = floorPoint(x, z)
+	return CFrame.lookAt(p, Vector3.new(stageTarget.X, p.Y, stageTarget.Z))
+		* CFrame.Angles(0, math.rad(rng:NextNumber(-8, 8)), 0)
+end
+
+local function curb(index: number): Vector3
+	local side = if index % 2 == 0 then -1 else 1
+	return floorPoint(side * (15.5 + index % 4), 45 + index % 3)
+end
+
+local function lane(index: number): number
+	return if index % 2 == 0 then -2.35 else 2.35
+end
+
+local function settleRender(entry: FanEntry, index: number, set: CFrame)
+	entry.BaseCFrame = set * CFrame.new(0, entry.FootOffset, 0)
+	entry.Position = set.Position
+	entry.Model:PivotTo(entry.BaseCFrame)
+	CharacterFactory.SetJointTransform(entry.Joints.LeftHip, CFrame.identity)
+	CharacterFactory.SetJointTransform(entry.Joints.RightHip, CFrame.identity)
+	setFanVisible(entry, true, lastConcertMode and not entry.Leaving and index <= targetCount)
+end
+
+function CrowdController.LayoutForPlot(
+	plot: Model,
+	concertMode: boolean,
+	stageLevel: number,
+	fill: number?
+)
 	if not plot.PrimaryPart then
 		return
 	end
-	local originAttr = plot:GetAttribute("YardOrigin")
-	local origin: CFrame = if typeof(originAttr) == "CFrame"
-		then originAttr
-		else plot.PrimaryPart.CFrame
-	local anchorPart = plot:FindFirstChild("ArtistAnchor")
-	local stageTarget = if anchorPart and anchorPart:IsA("BasePart")
-		then anchorPart.Position
-		else (origin * CFrame.new(0, 2.2, -16.5)).Position
-
-	local rng = Random.new(if concertMode then math.floor(os.clock() * 100) else 42)
-	-- Бриф: на Lv.1 в спокойном режиме только 2–3 случайных прохожих с улицы!
-	local idleCount = if stageLevel <= 1
-		then 2
-		elseif stageLevel == 2 then 4
-		elseif stageLevel == 3 then 6
-		else 8
-	local concertCount = math.clamp(8 + stageLevel * 2 + 2, 10, CrowdConfig.MaxFansLv5)
-	local targetCount = if concertMode then concertCount else idleCount
-
-	for i = 1, math.max(#fanPool, targetCount) do
-		local entry = getOrCreateFan(i)
-		if i <= targetCount then
-			-- Естественный разброс (не солдатская сетка!) + случайный разворот взгляда ±12°
-			local cols = if concertMode then 5 else 3
-			local row = math.floor((i - 1) / cols)
-			local col = (i - 1) % cols
-			local spreadX = if stageLevel == 1 then 3.3 elseif concertMode then 5.2 else 8.0
-			local fx = (col - (cols - 1) * 0.5) * spreadX + rng:NextNumber(-1.6, 1.6)
-			local fz = (
-				if stageLevel == 1
-					then (if concertMode then 3.5 else 11)
-					elseif concertMode then -2.6
-					else 3.5
-			)
-				+ row * 4.1
-				+ rng:NextNumber(-1.2, 1.2)
-			local worldPos = (origin * CFrame.new(fx, 1, fz)).Position
-			local yawJitter = math.rad(rng:NextNumber(-12, 12))
-			local lookCF = CFrame.lookAt(
-				worldPos,
-				Vector3.new(stageTarget.X, worldPos.Y, stageTarget.Z)
-			) * CFrame.Angles(0, yawJitter, 0)
-			entry.BaseCFrame = lookCF * CFrame.new(0, entry.FootOffset, 0)
-			entry.Model:PivotTo(entry.BaseCFrame)
-			setFanVisible(entry, true, concertMode)
-		else
+	local previous = lastConcertMode
+	if trackedPlot ~= plot then
+		trackedPlot = plot
+		hasPlayed = false
+		generation += 1
+		nextArrival = 0
+		nextExit = 0
+		for _, entry in fanPool do
+			table.clear(entry.Route)
+			entry.Leaving = false
 			setFanVisible(entry, false, false)
+		end
+	end
+	lastConcertMode = concertMode
+	hasPlayed = hasPlayed or concertMode
+	desiredLevel = math.clamp(math.floor(stageLevel), 1, 5)
+	local a = plot:GetAttribute("YardOrigin")
+	origin = if typeof(a) == "CFrame" then a else plot.PrimaryPart.CFrame
+	local anchor = plot:FindFirstChild("ArtistAnchor")
+	stageTarget = if anchor and anchor:IsA("BasePart") then anchor.Position else floorPoint(0, -16)
+	local cap = ({ 4, 6, 9, 13, 16 })[desiredLevel]
+	local idle = ({ if hasPlayed then 1 else 0, 1, 2, 3, 4 })[desiredLevel]
+	targetCount = if concertMode
+		then math.clamp(
+			math.ceil(cap * math.clamp(fill or 1, 0, 1)),
+			1,
+			math.min(cap, CrowdConfig.MaxFansLv5)
+		)
+		else idle
+	if concertMode and not previous then
+		nextArrival = os.clock() + 0.55
+	end
+	if not concertMode and previous then
+		nextExit = os.clock() + 0.8
+	end
+	for i, entry in fanPool do
+		if entry.Active and entry.Lightstick then
+			entry.Lightstick.Transparency = if concertMode
+					and #entry.Route == 0
+					and i <= targetCount
+				then 0
+				else 1
+		end
+		if entry.Active and not entry.Leaving and i <= targetCount then
+			local goal = seat(i)
+			if
+				(entry.BaseCFrame.Position - (goal.Position + Vector3.new(
+						0,
+						entry.FootOffset,
+						0
+					))).Magnitude
+					> 3.0
+				and #entry.Route == 0
+			then
+				entry.Route = { floorPoint(lane(i), 18), goal.Position }
+			end
 		end
 	end
 end
 
+local function admit(t: number)
+	if creating or t < nextArrival or not trackedPlot then
+		return
+	end
+	local index: number? = nil
+	for i = 1, targetCount do
+		local candidate = fanPool[i]
+		if not candidate or not candidate.Active then
+			index = i
+			break
+		end
+	end
+	if not index then
+		return
+	end
+	local slot = index :: number
+	local id = generation
+	nextArrival = t + (if lastConcertMode then (if desiredLevel <= 1 then 2.15 else 1.3) else 5.0)
+	creating = true
+	task.spawn(function()
+		local ok, entry = pcall(getOrCreateFan, slot)
+		creating = false
+		if not ok then
+			warn("Fan model could not enter:", entry)
+			return
+		end
+		if id ~= generation or slot > targetCount then
+			return
+		end
+		entry.Position = curb(slot)
+		entry.Leaving = false
+		local goal = seat(slot)
+		entry.Route = { floorPoint(lane(slot), 37.7), floorPoint(lane(slot), 20), goal.Position }
+		local nextPoint = entry.Route[1]
+		local face =
+			CFrame.lookAt(entry.Position, Vector3.new(nextPoint.X, entry.Position.Y, nextPoint.Z))
+		entry.BaseCFrame = face * CFrame.new(0, entry.FootOffset, 0)
+		entry.Model:PivotTo(entry.BaseCFrame)
+		setFanVisible(entry, true, false)
+	end)
+end
+
+local function makeExit(t: number)
+	if t < nextExit then
+		return
+	end
+	for i = #fanPool, targetCount + 1, -1 do
+		local entry = fanPool[i]
+		if entry.Active and not entry.Leaving then
+			entry.Leaving = true
+			entry.Route = { floorPoint(lane(i), 21), floorPoint(lane(i), 37.7), curb(i) }
+			if entry.Lightstick then
+				entry.Lightstick.Transparency = 1
+			end
+			nextExit = t + 0.85
+			return
+		end
+	end
+end
+
+local function walk(entry: FanEntry, index: number, elapsed: number, t: number): boolean
+	local goal = entry.Route[1]
+	if not goal then
+		return false
+	end
+	local p = entry.Position
+	local delta = goal - p
+	local len = delta.Magnitude
+	if len < 0.15 then
+		entry.Position = goal
+		table.remove(entry.Route, 1)
+		if #entry.Route == 0 then
+			if entry.Leaving then
+				setFanVisible(entry, false, false)
+				entry.Leaving = false
+			else
+				settleRender(entry, index, seat(index))
+			end
+		end
+		return true
+	end
+	local movement = delta.Unit * math.min(elapsed * (5.6 + (index % 4) * 0.37), len)
+	local pos = p + movement
+	entry.Position = pos
+	entry.Model:PivotTo(
+		CFrame.lookAt(pos, pos + Vector3.new(delta.X, 0, delta.Z))
+			* CFrame.new(0, entry.FootOffset + math.abs(math.sin(t * 7.9 + entry.Phase)) * 0.055, 0)
+	)
+	local stride = math.sin(t * 8.6 + entry.Phase) * 0.33
+	local j = entry.Joints
+	local set = CharacterFactory.SetJointTransform
+	set(j.LeftHip, CFrame.Angles(stride, 0, 0))
+	set(j.RightHip, CFrame.Angles(-stride, 0, 0))
+	set(j.LeftShoulder, CFrame.Angles(-stride * 0.65, 0, 0))
+	set(j.RightShoulder, CFrame.Angles(stride * 0.65, 0, 0))
+	set(j.Waist, CFrame.identity)
+	set(j.Neck, CFrame.identity)
+	return true
+end
 function CrowdController.PulseFxBurst()
 	fxJumpBoost = 1.0
 	for _, entry in fanPool do
-		if entry.Active and entry.BurstEmitter then
+		if entry.Active and #entry.Route == 0 and entry.BurstEmitter then
 			entry.BurstEmitter:Emit(14)
 		end
 	end
@@ -294,7 +497,9 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 	if animConn then
 		return
 	end
+	local elapsed = 0
 	animConn = RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
 		local t = os.clock()
 		if fxJumpBoost > 0 then
 			fxJumpBoost = math.max(0, fxJumpBoost - dt * 2.4)
@@ -305,19 +510,31 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 		local char = Players.LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if myPlot and myPlot.PrimaryPart and root and root:IsA("BasePart") then
+			local distance = (root.Position - myPlot.PrimaryPart.Position).Magnitude
 			if
-				(root.Position - myPlot.PrimaryPart.Position).Magnitude
-				> CrowdConfig.MaxAnimDistanceStuds
+				distance > CrowdConfig.MaxAnimDistanceStuds
+				or elapsed < (if distance > 65 then 0.10 else 1 / 30)
 			then
 				return
 			end
 		end
 
-		for _, entry in fanPool do
+		local travelDt = math.min(elapsed, 0.15)
+		elapsed = 0
+		admit(t)
+		makeExit(t)
+		for index, entry in fanPool do
 			if entry.Active and entry.Model.Parent then
+				if walk(entry, index, travelDt, t) then
+					continue
+				end
 				if lastConcertMode then
-					local jump = math.abs(math.sin(t * entry.Speed + entry.Phase))
-						* (0.85 + fxJumpBoost * 1.45)
+					local phase = ((t - epoch) * tempo / 60 + entry.Phase / math.pi) % 1
+					local jump = 4
+						* phase
+						* (1 - phase)
+						* entry.Intensity
+						* ((if entry.Style == 0 then 0.88 else 0.19) + fxJumpBoost * 1.1)
 					entry.Model:PivotTo(entry.BaseCFrame * CFrame.new(0, jump, 0))
 				else
 					local bob = math.abs(math.sin(t * 2.0 + entry.Phase)) * 0.12

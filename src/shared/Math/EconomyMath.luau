@@ -153,41 +153,6 @@ function EconomyMath.studioDurationSec(
 	return math.max(15, math.floor(reduced + 0.5))
 end
 
-export type PassiveInput = {
-	BasePassivePerSec: number,
-	State: "OnStage" | "Ads" | "Studio",
-	StudioPassiveFactor: number,
-	RoleAdsPassiveMult: number,
-	MicBonus: number,
-	CarBonus: number,
-	StudioTrackBonus: number,
-	LevelPassiveBonus: number,
-	LevelGlobalBonus: number,
-	ListenerBonus: number,
-	VipBonus: number,
-	ExternalMult: number,
-}
-
-function EconomyMath.passivePerSec(input: PassiveInput): number
-	local modeFactor = 1.0
-	if input.State == "Studio" then
-		modeFactor = input.StudioPassiveFactor
-	elseif input.State == "Ads" then
-		modeFactor = input.RoleAdsPassiveMult
-	end
-
-	local additiveBucket = 1.0
-		+ input.MicBonus
-		+ input.CarBonus
-		+ input.StudioTrackBonus
-		+ input.LevelPassiveBonus
-		+ input.LevelGlobalBonus
-		+ input.ListenerBonus
-		+ input.VipBonus
-
-	return input.BasePassivePerSec * modeFactor * additiveBucket * input.ExternalMult
-end
-
 export type ConcertInput = {
 	BaseConcertPayout: number,
 	StageBonus: number,

@@ -36,7 +36,7 @@ function AssetHelper.TryCloneCustomAsset(
 
 	-- Срезаем любые сторонние скрипты ради безопасности (защита от бэкдоров из Toolbox)
 	for _, d in wrapper:GetDescendants() do
-		if d:IsA("BaseScript") then
+		if d:IsA("LuaSourceContainer") then
 			d:Destroy()
 		elseif d:IsA("BasePart") then
 			d.Anchored = true

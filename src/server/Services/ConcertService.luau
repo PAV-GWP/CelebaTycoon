@@ -14,6 +14,7 @@ local EconomyService = require(script.Parent.EconomyService)
 local FanCodexService = require(script.Parent.FanCodexService)
 local LevelService = require(script.Parent.LevelService)
 local MonetizationService = require(script.Parent.MonetizationService)
+local Streaming = require(script.Parent.Streaming)
 local PlotService = require(script.Parent.PlotService)
 
 type ActiveCue = {
@@ -24,6 +25,8 @@ type ActiveCue = {
 }
 
 type ActiveConcert = {
+	Attendance: number,
+	Capacity: number,
 	ConcertId: number,
 	CelebId: string,
 	ProgramId: EconomyConfig.ConcertProgramId,
@@ -42,7 +45,7 @@ local CUE_KINDS = { "LIGHTS", "SMOKE", "FIRE", "ENCORE" }
 
 local ConcertService = {}
 local activeConcerts: { [Player]: ActiveConcert } = {}
-local cooldownEndsAt: { [Player]: number } = {}
+
 local concertEventRemote: RemoteEvent? = nil
 local nextConcertId = 1
 
@@ -55,7 +58,8 @@ function ConcertService.IsPlayerInConcert(player: Player): boolean
 end
 
 function ConcertService.GetCooldownEndsAt(player: Player): number
-	return cooldownEndsAt[player] or 0
+	local session = DataService.GetSession(player)
+	return if session then session.Profile.Music.Cooldown else 0
 end
 
 local function emit(player: Player, eventType: string, payload: { [string]: any })
@@ -69,13 +73,13 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	activeConcerts[player] = nil
 	local now = os.time()
 	-- Кулдаун стартует строго ПОСЛЕ окончания концерта
-	cooldownEndsAt[player] = now + EconomyConfig.ConcertCooldownAfterEndSec
 
 	local session = DataService.GetSession(player)
 	if not session then
 		return
 	end
 	local profile = session.Profile
+	profile.Music.Cooldown = now + EconomyConfig.ConcertCooldownAfterEndSec
 	local def = CelebConfig.ById[concert.CelebId]
 	local celebData = profile.OwnedCelebs[concert.CelebId]
 	if not def or not celebData then
@@ -109,8 +113,28 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		ExternalMult = EconomyService.GetExternalMult(),
 	})
 
-	local listenersGain =
-		math.floor(def.BaseConcertListeners * program.ListenersMult * role.ListenersMult)
+	local quality = concert.SuccessfulTaps / concert.TotalCues
+	local tickets, listenersGain = Streaming.show(
+		concert.Attendance,
+		concert.Capacity,
+		quality,
+		celebData.Listeners,
+		def.BaseConcertListeners,
+		program.ListenersMult * role.ListenersMult
+	)
+	payout = math.floor(payout * tickets)
+	local artist = Streaming.artist(profile, concert.CelebId, now)
+	artist.LastShow = now
+	local shows = player:GetAttribute("ShowsThisServer")
+	player:SetAttribute("ShowsThisServer", (if typeof(shows) == "number" then shows else 0) + 1)
+	local best = player:GetAttribute("BestAttendanceThisServer")
+	player:SetAttribute(
+		"BestAttendanceThisServer",
+		math.max(if typeof(best) == "number" then best else 0, concert.Attendance)
+	)
+	if quality > 0 then
+		artist.BoostUntil = now + math.floor(120 * quality)
+	end
 	local baseXp = if concert.IsTutorial
 		then EconomyConfig.TutorialConcertXp
 		else EconomyConfig.XpPerConcertBase + EconomyConfig.XpPerConcertTier * def.Tier
@@ -155,12 +179,14 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	emit(player, "Ended", {
 		ConcertId = concert.ConcertId,
 		Payout = payout,
+		Attendance = concert.Attendance,
+		Capacity = concert.Capacity,
 		ShowHype = 1 + concert.SuccessfulTaps * 0.25,
 		ListenersGain = listenersGain,
 		XpGain = xpGain,
 		SuccessfulTaps = concert.SuccessfulTaps,
 		TotalCues = concert.TotalCues,
-		CooldownEndsAt = cooldownEndsAt[player],
+		CooldownEndsAt = profile.Music.Cooldown,
 	})
 
 	if leveled then
@@ -201,8 +227,8 @@ function ConcertService.StartConcert(
 
 	local isTutorial = profile.OnboardingStep < 4
 	local nowTime = os.time()
-	if not isTutorial and nowTime < (cooldownEndsAt[player] or 0) then
-		emit(player, "Cooldown", { Remaining = (cooldownEndsAt[player] or nowTime) - nowTime })
+	if not isTutorial and nowTime < profile.Music.Cooldown then
+		emit(player, "Cooldown", { Remaining = (profile.Music.Cooldown or nowTime) - nowTime })
 		return false, "cooldown"
 	end
 
@@ -217,7 +243,19 @@ function ConcertService.StartConcert(
 	local concertId = nextConcertId
 	nextConcertId += 1
 
+	local def = CelebConfig.ById[activeCelebId]
+	local artist = Streaming.artist(profile, activeCelebId, nowTime)
+	local attendance, capacity = Streaming.book(
+		profile.Upgrades.Stage,
+		profile.OwnedCelebs[activeCelebId].Listeners,
+		def.BaseConcertListeners,
+		artist.LastShow,
+		nowTime,
+		isTutorial
+	)
 	local concert: ActiveConcert = {
+		Attendance = attendance,
+		Capacity = capacity,
 		ConcertId = concertId,
 		CelebId = activeCelebId,
 		ProgramId = if isTutorial then "Cash" else programId,
@@ -243,6 +281,8 @@ function ConcertService.StartConcert(
 		ProgramId = concert.ProgramId,
 		IsTutorial = isTutorial,
 		DurationSec = duration,
+		Attendance = attendance,
+		Capacity = capacity,
 		EndsAt = nowTime + duration,
 		TotalCues = cueCount,
 	})
@@ -294,7 +334,6 @@ function ConcertService.ClearPlayer(player: Player)
 		PlotService.SetConcertActive(player, false, 0)
 	end
 	activeConcerts[player] = nil
-	cooldownEndsAt[player] = nil
 end
 
 function ConcertService.StartLoop()

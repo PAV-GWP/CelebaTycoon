@@ -9,6 +9,9 @@
       },
       "Remotes": {
         "$className": "Folder"
+      },
+      "CustomAssets": {
+        "$path": "assets/CustomAssets"
       }
     },
     "ServerScriptService": {
@@ -24,6 +27,12 @@
         "Client": {
           "$path": "src/client"
         }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "CelebaCityDecor": {
+        "$path": "assets/CelebaCityDecor.rbxmx"
       }
     }
   }

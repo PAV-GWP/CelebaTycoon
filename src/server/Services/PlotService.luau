@@ -483,6 +483,36 @@ local function buildStudioBuildings(
 				false
 			)
 		)
+		local panel = scf * CFrame.new(-0.5, 3.15, 0) * CFrame.Angles(0, 0, math.rad(-14))
+		for ch = 1, 8 do
+			local z = (ch - 4.5) * 0.78
+			table.insert(
+				deskParts,
+				makePart(
+					"Channel",
+					Vector3.new(1.15, 0.04, 0.12),
+					panel * CFrame.new(-0.48, 0.21, z),
+					Color3.fromHex("7C8593"),
+					parent,
+					Enum.Material.Metal,
+					false,
+					false
+				)
+			)
+			table.insert(
+				deskParts,
+				makePart(
+					"Fader",
+					Vector3.new(0.21, 0.1, 0.4),
+					panel * CFrame.new(-0.48 + 0.39 * math.sin(ch * 2), 0.28, z),
+					Color3.fromHex(if ch % 4 == 0 then "FF7955" else "FFE6CB"),
+					parent,
+					Enum.Material.SmoothPlastic,
+					false,
+					false
+				)
+			)
+		end
 		table.insert(
 			deskParts,
 			makePart(
@@ -548,6 +578,48 @@ local function buildCarModel(
 		Vector3.new(6.9, 0.22, length * 0.88),
 		CFrame.new(0, 1.15, 0),
 		Color3.fromRGB(196, 200, 208),
+		m,
+		Enum.Material.Metal,
+		false,
+		false
+	)
+	makePart(
+		"Roof",
+		Vector3.new(5.86, 0.16, length * 0.53),
+		CFrame.new(0, 3.91, -0.4),
+		bodyColor,
+		m,
+		Enum.Material.Metal,
+		false,
+		false
+	)
+	for _, side in { -1, 1 } do
+		makePart(
+			"Pillar",
+			Vector3.new(0.16, 1.44, 0.32),
+			CFrame.new(side * 2.9, 3.16, -0.65),
+			bodyColor,
+			m,
+			Enum.Material.Metal,
+			false,
+			false
+		)
+		makePart(
+			"Mirror",
+			Vector3.new(0.72, 0.36, 0.4),
+			CFrame.new(side * 3.16, 2.78, length * 0.17),
+			bodyColor,
+			m,
+			Enum.Material.Metal,
+			false,
+			false
+		)
+	end
+	makePart(
+		"Intake",
+		Vector3.new(2.7, 0.57, 0.12),
+		CFrame.new(0, 1.54, length * 0.5),
+		Color3.fromHex("241F29"),
 		m,
 		Enum.Material.Metal,
 		false,
@@ -771,6 +843,25 @@ local function buildTicketBooth(
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = windowAnchor
 
+	local assets = ReplicatedStorage:FindFirstChild("CustomAssets")
+	local original = assets and assets:FindFirstChild("WalnutBooth")
+	if original and original:IsA("Model") then
+		for _, child in booth:GetDescendants() do
+			if child:IsA("BasePart") then
+				child.Transparency = 1
+				child.CanCollide = false
+			elseif child:IsA("SurfaceGui") then
+				child:SetAttribute("LegacyBoothSign", true)
+			end
+		end
+		local casing = original:Clone()
+		for _, part in casing:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.CFrame = bcf * part.CFrame
+			end
+		end
+		casing.Parent = booth
+	end
 	booth.Parent = parent
 	return windowAnchor, label, gui, cashBurst
 end
@@ -1598,18 +1689,71 @@ local function applyVisualLevels(
 	promoLvl: number,
 	carsLvl: number,
 	accentColor: Color3,
-	forceLoft: boolean,
+	hasStudioArtist: boolean,
+	releasedTracks: number,
 	animateCars: boolean
 )
 	local upgraded = stageLvl >= 2
 	Yard.resize(plot, stageLvl, promoLvl, carsLvl)
-	local showLoft = stageLvl >= 3 or (upgraded and forceLoft)
-	local showShed = upgraded and not showLoft
-	local rig = plot.StarterYard:FindFirstChild("FieldRecorder")
+	-- The stage sets the footprint. Recording milestones set studio tier; Promo unlocks the booth.
+	local studioTier = if upgraded and releasedTracks >= 3
+		then 2
+		elseif upgraded and releasedTracks > 0 then 1
+		else 0
+	local showLoft = studioTier == 2
+	local showShed = studioTier == 1
+	plot.Model:SetAttribute("StudioArtTier", studioTier)
+	local rig = plot.Model:FindFirstChild("FieldRecorder")
 	if rig then
 		for _, part in rig:GetChildren() do
 			if part:IsA("BasePart") then
-				part.Transparency = if forceLoft then 0 else 1
+				part.Transparency = if hasStudioArtist and studioTier == 0 then 0 else 1
+			end
+		end
+	end
+	plot.ArtistStudioCF = plot.Origin
+		* (if studioTier == 0 then CFrame.new(-15, 0, 9) else CFrame.new(-38, 0.8, 4))
+		* CFrame.Angles(0, -math.pi / 2, 0)
+	local studioAnchor = plot.Model:FindFirstChild("StudioArtistAnchor")
+	if studioAnchor and studioAnchor:IsA("BasePart") then
+		studioAnchor.CFrame = plot.ArtistStudioCF
+	end
+	local fullBooth = promoLvl >= 1
+	plot.Model:SetAttribute("BoxOfficeOpen", fullBooth)
+	local cash = plot.Model:FindFirstChild("CashStand")
+	if cash then
+		for _, part in cash:GetChildren() do
+			if part:IsA("BasePart") then
+				local solid = part:GetAttribute("WasSolid")
+				if solid == nil then
+					solid = part.CanCollide
+					part:SetAttribute("WasSolid", solid)
+				end
+				part.Transparency = if fullBooth then 1 else 0
+				part.CanCollide = not fullBooth and solid == true
+			end
+		end
+	end
+	local booth = plot.Model:FindFirstChild("TicketBooth")
+	if booth then
+		for _, part in booth:GetDescendants() do
+			if part:IsA("BasePart") then
+				local styleAlpha = part:GetAttribute("StyleAlpha")
+				if styleAlpha == nil then
+					styleAlpha = part.Transparency
+					part:SetAttribute("StyleAlpha", styleAlpha)
+				end
+				local solid = part:GetAttribute("WasSolid")
+				if solid == nil then
+					solid = part.CanCollide
+					part:SetAttribute("WasSolid", solid)
+				end
+				part.CanCollide = fullBooth and solid == true
+				part.Transparency = if fullBooth and typeof(styleAlpha) == "number"
+					then styleAlpha
+					else 1
+			elseif part:IsA("SurfaceGui") then
+				part.Enabled = fullBooth and part:GetAttribute("LegacyBoothSign") ~= true
 			end
 		end
 	end
@@ -1711,7 +1855,7 @@ end
 
 local function resetPlotToEmpty(plot: PlotHandle)
 	plot.LastCarsLvl = 0
-	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, false)
+	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, 0, false)
 	if plot.OwnerLabel then
 		plot.OwnerLabel.Text = "Свободная площадка — Занять"
 	end
@@ -1755,6 +1899,12 @@ function PlotService.Init()
 		local slot = layout[i]
 		local plotCF = CFrame.new(slot.X, 0, slot.Z) * CFrame.Angles(0, math.rad(slot.Yaw), 0)
 		local p = buildPlot(i, plotCF, plotsFolder)
+		for _, name in { "CashStand", "FieldRecorder" } do
+			local asset = p.StarterYard:FindFirstChild(name)
+			if asset then
+				asset.Parent = p.Model
+			end
+		end
 		resetPlotToEmpty(p)
 		table.insert(plots, p)
 	end
@@ -1834,11 +1984,10 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 	local accentColor = Color3.fromRGB(preset.Color[1], preset.Color[2], preset.Color[3])
 
 	local hasStudioArtist = false
+	local releasedTracks = 0
 	for _, owned in profile.OwnedCelebs do
-		if owned.State == "Studio" then
-			hasStudioArtist = true
-			break
-		end
+		hasStudioArtist = hasStudioArtist or owned.State == "Studio"
+		releasedTracks += owned.TracksReleased
 	end
 
 	applyVisualLevels(
@@ -1850,6 +1999,7 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		profile.Upgrades.Cars or 0,
 		accentColor,
 		hasStudioArtist,
+		releasedTracks,
 		true
 	)
 

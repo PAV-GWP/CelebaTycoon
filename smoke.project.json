@@ -1,0 +1,39 @@
+{
+  "name": "CelebaTycoon",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder"
+      },
+      "CustomAssets": {
+        "$path": "assets/CustomAssets"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      },
+      "SaveSpec": {
+        "$path": "scripts/StudioSave.server.luau"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        },
+        "Smoke": {
+          "$path": "scripts/StudioSmoke.client.luau"
+        }
+      }
+    }
+  }
+}

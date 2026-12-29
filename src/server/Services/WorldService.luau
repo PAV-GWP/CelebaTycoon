@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local AssetHelper = require(ReplicatedStorage.Shared.Systems.AssetHelper)
 
+local CityArt = require(script.Parent.CityArt)
 local WorldService = {}
 
 local function makePart(
@@ -40,6 +41,9 @@ local function makePart(
 end
 
 local function makeStreetLamp(pos: Vector3, faceDir: Vector3, parent: Instance)
+	if AssetHelper.TryCloneCustomAsset("Lamp", CFrame.new(pos), parent) then
+		return
+	end
 	local model = Instance.new("Model")
 	model.Name = "StreetLamp"
 	makePart(
@@ -595,7 +599,7 @@ local function makeSpawnPlaza(parent: Instance)
 			Vector3.new(4.2, 4.4, 0.35),
 			side,
 			Color3.fromRGB(255, 214, 128),
-			Enum.Material.Neon,
+			Enum.Material.Metal,
 			plaza,
 			false,
 			false
@@ -612,33 +616,24 @@ local function makeSpawnPlaza(parent: Instance)
 		false
 	)
 
-	local starCenter = CFrame.new(0, 14.0, 0)
-	local starCore = makePart(
-		"StarCore",
-		Vector3.new(3.4, 3.4, 1.6),
-		starCenter,
-		Color3.fromRGB(255, 206, 72),
-		Enum.Material.Neon,
-		plaza,
-		false,
-		false
-	)
-	for i = 0, 4 do
-		local ang = math.rad(i * 72)
+	for i = 0, 15 do
+		local angle = i * math.pi / 8
 		makePart(
-			"StarRay_" .. i,
-			Vector3.new(1.5, 4.6, 1.1),
-			starCenter * CFrame.Angles(0, 0, ang) * CFrame.new(0, 2.2, 0),
-			Color3.fromRGB(255, 218, 96),
-			Enum.Material.Neon,
+			"BrassInlay",
+			Vector3.new(0.42, 0.12, 3),
+			CFrame.Angles(0, angle, 0) * CFrame.new(0, 0.55, 17),
+			Color3.fromHex("EFBA78"),
+			Enum.Material.Metal,
 			plaza,
 			false,
 			false
 		)
 	end
+	local starCenter = CFrame.new(0, 14.0, 0)
+	local starCore = require(script.Parent.Parent.Systems.SessionKit).award(plaza, starCenter)
 	local glow = Instance.new("PointLight")
 	glow.Color = Color3.fromRGB(255, 210, 145)
-	glow.Brightness = 2.2
+	glow.Brightness = 0.85
 	glow.Range = 36
 	glow.Shadows = false
 	glow.Parent = starCore
@@ -772,7 +767,7 @@ local function makeBrickFacade(
 			makePart(
 				"WinGlass",
 				Vector3.new(4.1, 4.9, 0.25),
-				cf * CFrame.new(wx, wy, size.Z * 0.5 + 0.22),
+				cf * CFrame.new(wx, wy, size.Z * 0.5 + 0.42),
 				if lit then Color3.fromRGB(224, 186, 128) else Color3.fromRGB(48, 56, 72),
 				Enum.Material.SmoothPlastic,
 				b,
@@ -805,7 +800,7 @@ local function makeBrickFacade(
 		makePart(
 			"ShopGlass",
 			Vector3.new(size.X * 0.30, 4.6, 0.25),
-			cf * CFrame.new(sx, 3.6, size.Z * 0.5 + 0.40),
+			cf * CFrame.new(sx, 3.6, size.Z * 0.5 + 0.55),
 			Color3.fromRGB(232, 198, 146),
 			Enum.Material.SmoothPlastic,
 			b,
@@ -915,6 +910,9 @@ end
 
 function WorldService.Init()
 	setupLighting()
+	if CityArt.start() then
+		return
+	end
 
 	-- Сплошная земля 760×760 (верх Y = 0) + дальний горизонт 1300×1300 — НОЛЬ дыр!
 	local baseplate = Workspace:FindFirstChild("Baseplate")
@@ -1047,6 +1045,10 @@ function WorldService.Init()
 	makeCrosswalk(Vector3.new(126, 0, 0), true, decor)
 
 	makeSpawnPlaza(decor)
+	require(script.Parent.Parent.Systems.SessionKit).street(
+		decor,
+		CFrame.new(-19, 0.34, -137) * CFrame.Angles(0, math.rad(38), 0)
+	)
 
 	-- 2 проработанных фудтрака и столики для пикника
 	makeFoodTruck(Vector3.new(0, 0.16, -108), 18, Color3.fromRGB(204, 118, 62), decor)
