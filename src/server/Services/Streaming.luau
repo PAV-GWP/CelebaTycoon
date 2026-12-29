@@ -297,4 +297,31 @@ function S.evaluate(
 	result.Paid = paid
 	return result
 end
+-- Lock attendance at booking. Repeating the same bill in under 90 s reduces demand.
+function S.book(
+	level: number,
+	fans: number,
+	base: number,
+	last: number,
+	now: number,
+	tutorial: boolean
+): (number, number)
+	local capacity = ({ 40, 100, 240, 500, 1000 })[level]
+	local fatigue = if last == 0 then 1 else math.clamp((now - last) / 90, 0.65, 1)
+	local demand = math.floor((base * 1.25 + fans * 0.65) * fatigue)
+	return if tutorial then capacity else math.min(demand, capacity), capacity
+end
+function S.show(
+	attendance: number,
+	capacity: number,
+	quality: number,
+	fans: number,
+	base: number,
+	listenerMult: number
+): (number, number)
+	local ratio = attendance / capacity
+	local conversion = (0.35 + 0.65 * quality) * math.sqrt(ratio)
+	local gain = math.floor(base * listenerMult * conversion / (1 + fans / (base * 30)))
+	return 0.55 + 0.45 * ratio, gain
+end
 return S

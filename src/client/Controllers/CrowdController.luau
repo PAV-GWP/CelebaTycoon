@@ -224,7 +224,12 @@ local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boos
 	end
 end
 
-function CrowdController.LayoutForPlot(plot: Model, concertMode: boolean, stageLevel: number)
+function CrowdController.LayoutForPlot(
+	plot: Model,
+	concertMode: boolean,
+	stageLevel: number,
+	fill: number?
+)
 	lastConcertMode = concertMode
 	if not plot.PrimaryPart then
 		return
@@ -245,7 +250,8 @@ function CrowdController.LayoutForPlot(plot: Model, concertMode: boolean, stageL
 		elseif stageLevel == 2 then 4
 		elseif stageLevel == 3 then 6
 		else 8
-	local concertCount = math.clamp(8 + stageLevel * 2 + 2, 10, CrowdConfig.MaxFansLv5)
+	local concertCount =
+		math.clamp(math.round((10 + stageLevel * 2) * (fill or 1)), 2, CrowdConfig.MaxFansLv5)
 	local targetCount = if concertMode then concertCount else idleCount
 
 	for i = 1, math.max(#fanPool, targetCount) do

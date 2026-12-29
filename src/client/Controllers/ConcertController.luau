@@ -25,6 +25,7 @@ type ArtistRig = {
 
 local artistRigs: { [string]: ArtistRig } = {}
 local animConn: RBXScriptConnection? = nil
+local fill = 1
 local isActive = false
 local activeConcertId = 0
 local currentCueId = 0
@@ -53,7 +54,7 @@ local function layoutCrowd(concertMode: boolean)
 		return
 	end
 	local stageLevel = (myPlot:GetAttribute("StageLevel") :: number?) or 1
-	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel)
+	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel, fill)
 end
 
 local lastLayoutLevel: number? = nil
@@ -428,10 +429,18 @@ function ConcertController.Init(
 			currentCueId = 0
 			endsAt = payload.EndsAt or (os.time() + 25)
 			AudioController.SetConcertActive(true, payload.CelebId)
+			fill = payload.Attendance / payload.Capacity
 			layoutCrowd(true)
 			refreshArtistRigs()
 			ensureAnimLoop()
-			onToast(Localization.Get(lang, "BTN_CONCERT") .. "!", Color3.fromHex("#16A34A"))
+			onToast(
+				Localization.Get(lang, "BTN_CONCERT")
+					.. "  •  "
+					.. payload.Attendance
+					.. " / "
+					.. payload.Capacity,
+				Color3.fromHex("#16A34A")
+			)
 		elseif eventType == "SpawnCue" then
 			if payload.ConcertId ~= activeConcertId then
 				return
@@ -552,6 +561,10 @@ function ConcertController.Init(
 			AudioController.PlaySfx("CrowdCheer")
 			layoutCrowd(false)
 			local payout = tostring(payload.Payout or 0)
+				.. "  •  "
+				.. payload.Attendance
+				.. "/"
+				.. payload.Capacity
 			local xp = payload.XpGain or 0
 			local hype = payload.ShowHype or 1
 			onToast(
