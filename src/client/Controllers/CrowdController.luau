@@ -27,7 +27,8 @@ type FanEntry = {
 	BaseCFrame: CFrame,
 	FootOffset: number,
 	Phase: number,
-	Speed: number,
+	Style: number,
+	Intensity: number,
 	Active: boolean,
 }
 
@@ -180,7 +181,8 @@ local function createPooledFan(index: number): FanEntry
 		BaseCFrame = CFrame.new(0, -100, 0),
 		FootOffset = (model:GetAttribute("FootOffset") :: number?) or 3.0,
 		Phase = (index * 1.43) % (math.pi * 2),
-		Speed = 6.0 + (index % 5) * 0.42,
+		Style = index % 5,
+		Intensity = 0.68 + (index % 7) * 0.055,
 		Active = false,
 	}
 	CharacterFactory.SetModelVisible(model, false)
@@ -205,17 +207,52 @@ local function setFanVisible(entry: FanEntry, visible: boolean, showStick: boole
 	end
 end
 
+local tempo = 110
+local epoch = 0
+function CrowdController.SetTempo(start: number, bpm: number)
+	epoch = start
+	tempo = bpm
+end
 local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boost: number)
 	local setT = CharacterFactory.SetJointTransform
 	local j = entry.Joints
 	if concertMode then
-		local wave = math.sin(t * 7.4 + entry.Phase)
-		local armRaise = math.rad(-148 + wave * 24 - boost * 18)
-		setT(j.LeftShoulder, CFrame.Angles(armRaise, 0, math.rad(-16 + wave * 8)))
-		setT(j.RightShoulder, CFrame.Angles(armRaise, 0, math.rad(16 - wave * 10)))
-		setT(j.Waist, CFrame.Angles(math.rad(6 * wave), 0, 0))
-		setT(j.Neck, CFrame.Angles(math.rad(-8 + wave * 6), 0, 0))
+		local theta = (t - epoch) * tempo / 60 * math.pi + entry.Phase
+		local swing = math.sin(theta)
+		local wave = math.sin(theta * 2)
+		local k = (entry.Style + math.floor((t - epoch) * tempo / 960)) % 5
+		local power = entry.Intensity
+		local clap = if k == 2 then 22 + 21 * wave else 0
+		local left = if k == 0
+			then 145 + 18 * wave
+			elseif k == 1 then 62 + 38 * swing
+			elseif k == 2 then 90
+			elseif k == 3 then 145
+			else 40
+		local right = if k == 1 then 62 - 38 * swing elseif k == 3 then 55 else left
+		local rad = math.rad
+		setT(
+			j.LeftShoulder,
+			CFrame.Angles(rad(-left * power - boost * 25), rad(clap), rad(-15 + 12 * swing))
+		)
+		setT(
+			j.RightShoulder,
+			CFrame.Angles(rad(-right * power - boost * 30), rad(-clap), rad(15 + 12 * swing))
+		)
+		setT(j.LeftElbow, CFrame.Angles(rad(12 + clap), 0, 0))
+		setT(j.RightElbow, CFrame.Angles(rad(12 + clap), 0, 0))
+		setT(
+			j.Waist,
+			CFrame.Angles(
+				rad(6 * wave),
+				rad(10 * swing),
+				rad(if k == 4 then swing * 17 else 5 * swing)
+			)
+		)
+		setT(j.Neck, CFrame.Angles(rad(-6 + wave * 8), 0, 0))
 	else
+		setT(j.LeftElbow, CFrame.identity)
+		setT(j.RightElbow, CFrame.identity)
 		local sway = math.sin(t * 2.0 + entry.Phase)
 		setT(j.LeftShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(-6 + 3 * sway)))
 		setT(j.RightShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(6 - 3 * sway)))
@@ -300,7 +337,9 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 	if animConn then
 		return
 	end
+	local elapsed = 0
 	animConn = RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
 		local t = os.clock()
 		if fxJumpBoost > 0 then
 			fxJumpBoost = math.max(0, fxJumpBoost - dt * 2.4)
@@ -311,19 +350,25 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 		local char = Players.LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if myPlot and myPlot.PrimaryPart and root and root:IsA("BasePart") then
+			local distance = (root.Position - myPlot.PrimaryPart.Position).Magnitude
 			if
-				(root.Position - myPlot.PrimaryPart.Position).Magnitude
-				> CrowdConfig.MaxAnimDistanceStuds
+				distance > CrowdConfig.MaxAnimDistanceStuds
+				or elapsed < (if distance > 65 then 0.10 else 1 / 30)
 			then
 				return
 			end
 		end
 
+		elapsed = 0
 		for _, entry in fanPool do
 			if entry.Active and entry.Model.Parent then
 				if lastConcertMode then
-					local jump = math.abs(math.sin(t * entry.Speed + entry.Phase))
-						* (0.85 + fxJumpBoost * 1.45)
+					local phase = ((t - epoch) * tempo / 60 + entry.Phase / math.pi) % 1
+					local jump = 4
+						* phase
+						* (1 - phase)
+						* entry.Intensity
+						* ((if entry.Style == 0 then 0.88 else 0.19) + fxJumpBoost * 1.1)
 					entry.Model:PivotTo(entry.BaseCFrame * CFrame.new(0, jump, 0))
 				else
 					local bob = math.abs(math.sin(t * 2.0 + entry.Phase)) * 0.12

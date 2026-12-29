@@ -123,3 +123,6 @@ ConcertService, Streaming, ConcertController и CrowdController. Вместим�
 
 ## 04 Rojo CustomAssets and R15 validation
 Пакеты Fitting02.rbxm и Celeba_Casting_01.rbxm не найдены на доступных дисках. Нет импорта 1212, GloomLord, CrazyK1d, IgorKryp, Bratan и проверки конкретных моделей. В assets/CustomAssets/Artists ожидаются очищенные одноимённые .rbxmx, для встроенного микрофона HasMicrophone=true. Настроены Rojo и Git, CharacterFactory проверяет R15 и суставы, Viewport восстанавливает прозрачность. StyLua, Selene, LSP, Rojo, Lune прошли. Далее движения.
+
+## 05 R15 show choreography
+ConcertController и CrowdController используют три восьмидольные фразы с фазой и амплитудой по артисту, пять движений толпы, общий BPM (при nil — условный темп по тиру), FX и спокойные режимы. До 30/10 Гц и пауза за 120 studs для толпы. Аудио не менялось. StyLua, Selene, LSP, Rojo, Lune прошли. Визуальный QA впереди. Далее пилот Plot_1.
