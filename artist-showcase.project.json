@@ -1,0 +1,30 @@
+{
+  "name": "ArtistShowcase",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "CustomAssets": {
+        "$path": "assets/CustomAssets"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "ArtistShowcase": {
+        "$path": "scripts/ArtistShowcase.server.luau"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "ArtistShowcase": {
+          "$path": "scripts/ArtistShowcase.client.luau"
+        }
+      }
+    }
+  }
+}

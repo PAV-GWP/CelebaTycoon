@@ -10,6 +10,7 @@ local Localization = require(Shared.Config.Localization)
 
 local Remotes = require(Shared.Net.Remotes)
 local CharacterFactory = require(Shared.Systems.CharacterFactory)
+local StagePerformance = require(Shared.Systems.StagePerformance)
 
 local AudioController = require(script.Parent.AudioController)
 local CrowdController = require(script.Parent.CrowdController)
@@ -21,6 +22,7 @@ type ArtistRig = {
 	Joints: CharacterFactory.RigJoints,
 	BaseCFrame: CFrame,
 	Mode: string,
+	Tier: number,
 }
 
 local artistRigs: { [string]: ArtistRig } = {}
@@ -86,11 +88,16 @@ local function refreshArtistRigs()
 			local mode = (m:GetAttribute("ArtistMode") :: string?) or "Hidden"
 			local rig = artistRigs[m.Name]
 			if not rig or rig.Model ~= m then
+				local artistId = m:GetAttribute("CelebId")
+				local artistDef = if typeof(artistId) == "string"
+					then CelebConfig.ById[artistId]
+					else nil
 				rig = {
 					Model = m,
 					Joints = CharacterFactory.GetRigJoints(m),
 					BaseCFrame = m:GetPivot(),
 					Mode = mode,
+					Tier = if artistDef then artistDef.Tier else 1,
 				}
 				artistRigs[m.Name] = rig
 			else
@@ -110,44 +117,13 @@ end
 local function animateRig(
 	joints: CharacterFactory.RigJoints,
 	t: number,
-	phase: number,
+	rigTier: number,
 	mode: string,
 	boost: number
 )
 	local setT = CharacterFactory.SetJointTransform
 	if mode == "OnStage" then
-		local beat = (t - started) * bpm / 60
-		local phrase = (math.floor(beat / 8) + style) % 3
-		local angle = beat * math.pi + phase
-		local sway = math.sin(angle)
-		local step = math.sin(angle * 2)
-		local power = if isActive then 0.75 + style * 0.065 + boost * 0.45 else 0.16
-		-- Point to the front row, sweep the crowd, then drive the downbeat.
-		local reach = if phrase == 0
-			then 87 + step * 14
-			elseif phrase == 1 then 136 + sway * 22
-			else 48 + 38 * step
-		local side = if phrase == 1 then 36 * sway else -14
-		local twist = if phrase == 2 then 21 * sway else 9 * sway
-		local rad = math.rad
-		setT(
-			joints.Waist,
-			CFrame.Angles(
-				rad((5 + step * 6) * power),
-				rad(twist * power),
-				rad(-side * 0.28 * power)
-			)
-		)
-		setT(joints.Neck, CFrame.Angles(rad(8 * step * power), rad(-twist * 0.6 * power), 0))
-		setT(joints.RightShoulder, CFrame.Angles(rad(-79 + 6 * step * power), rad(-15), rad(9)))
-		setT(joints.RightElbow, CFrame.Angles(rad(65 + 4 * sway), 0, 0))
-		setT(joints.LeftShoulder, CFrame.Angles(rad(-12 - reach * power), 0, rad(side * power)))
-		setT(
-			joints.LeftElbow,
-			CFrame.Angles(rad(22 + power * (if phrase == 2 then 36 else 12) * math.abs(step)), 0, 0)
-		)
-		setT(joints.LeftHip, CFrame.Angles(rad(12 * sway * power), 0, 0))
-		setT(joints.RightHip, CFrame.Angles(rad(-12 * sway * power), 0, 0))
+		StagePerformance.Apply(joints, (t - started) * bpm / 60, rigTier, isActive, boost)
 	elseif mode == "Studio" then
 		setT(joints.LeftHip, CFrame.identity)
 		setT(joints.RightHip, CFrame.identity)
@@ -186,12 +162,16 @@ local function ensureAnimLoop()
 				and rig.Model:GetAttribute("VisibleOnStage") == true
 			then
 				if rig.Mode == "OnStage" then
-					local amp = if isActive then 0.36 + fxJumpBoost * 0.35 else 0.08
-					local bob = math.sin((t - started) * math.pi * bpm / 60) ^ 2 * amp
+					local bob = StagePerformance.Bob(
+						(t - started) * bpm / 60,
+						rig.Tier,
+						isActive,
+						fxJumpBoost
+					)
 					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, 0))
-					animateRig(rig.Joints, t, style * 0.25, "OnStage", fxJumpBoost)
+					animateRig(rig.Joints, t, rig.Tier, "OnStage", fxJumpBoost)
 				elseif rig.Mode == "Studio" then
-					animateRig(rig.Joints, t, 0, "Studio", 0)
+					animateRig(rig.Joints, t, rig.Tier, "Studio", 0)
 				end
 			end
 		end

@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebConfig"))
 local CrowdConfig = require(Shared:WaitForChild("Config"):WaitForChild("CrowdConfig"))
+local ArtistWardrobe = require(script.Parent.ArtistWardrobe)
 
 export type RigJoint = Motor6D | AnimationConstraint
 
@@ -644,6 +645,10 @@ function CharacterFactory.CreateArtist(
 	end
 
 	-- Приоритет 2: AvatarUserId / Catalog IDs из CelebConfig (в безопасном pcall)
+	if not model and def then
+		model = ArtistWardrobe.Create(celebId)
+	end
+
 	if not model and def and def.AvatarUserId and def.AvatarUserId > 0 then
 		local ok, loaded = pcall(function()
 			local desc = Players:GetHumanoidDescriptionFromUserIdAsync(def.AvatarUserId)
