@@ -170,6 +170,7 @@ function UIController.Init()
 		SignCeleb = remotesFolder:WaitForChild(Remotes.C2S.SignCeleb) :: RemoteEvent,
 		SetCelebState = remotesFolder:WaitForChild(Remotes.C2S.SetCelebState) :: RemoteEvent,
 		ClaimLevelReward = remotesFolder:WaitForChild(Remotes.C2S.ClaimLevelReward) :: RemoteEvent,
+		MusicAction = remotesFolder:WaitForChild(Remotes.C2S.MusicAction) :: RemoteEvent,
 		ClaimCodexReward = remotesFolder:WaitForChild(Remotes.C2S.ClaimCodexReward) :: RemoteEvent,
 		ClaimOfflineCash = remotesFolder:WaitForChild(Remotes.C2S.ClaimOfflineCash) :: RemoteEvent,
 		BuyPrBoost = remotesFolder:WaitForChild(Remotes.C2S.BuyPrBoost) :: RemoteEvent,
@@ -567,7 +568,16 @@ function UIController.Init()
 	cashLabel.Font = Enum.Font.GothamBlack
 	cashLabel.TextSize = 20
 	cashLabel.Text = "$0"
+	cashLabel.Size = UDim2.new(1, -148, 0, 26)
+	cashLabel.Position = UDim2.fromOffset(54, 4)
 	cashLabel.Parent = cashCard
+	local fans = cashLabel:Clone()
+	fans.Name = "Audience"
+	fans.TextSize = 11
+	fans.Size = UDim2.new(1, -145, 0, 18)
+	fans.Position = UDim2.fromOffset(54, 29)
+	fans.Text = ""
+	fans.Parent = cashCard
 
 	local ratePill = Instance.new("TextLabel")
 	ratePill.Size = UDim2.fromOffset(82, 26)
@@ -904,6 +914,9 @@ function UIController.Init()
 		ClaimLevelReward = function(level: number)
 			c2s.ClaimLevelReward:FireServer(level)
 		end,
+		MusicAction = function(op, id, i)
+			c2s.MusicAction:FireServer(op, id, i)
+		end,
 		ClaimCodexReward = function(fanId: string)
 			c2s.ClaimCodexReward:FireServer(fanId)
 		end,
@@ -1112,6 +1125,10 @@ function UIController.Init()
 		currentState = state
 		lang = state.Settings.Language or lang
 
+		fans.Text = (if lang == "RU" then "Фаны " else "Fans ")
+			.. EconomyMath.formatNumber(state.Music.Fans)
+			.. "  ↑"
+			.. EconomyMath.formatNumber(state.Music.Growth)
 		cashLabel.Text = "$" .. EconomyMath.formatNumber(state.Cash)
 		ratePill.Text = string.format(
 			"+$%s/%s",

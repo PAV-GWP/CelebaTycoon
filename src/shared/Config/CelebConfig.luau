@@ -266,7 +266,6 @@ local CelebConfig = {
 	List = table.freeze(CELEBS),
 	ById = table.freeze(BY_ID),
 	MaxTracksPerCeleb = 5,
-	StudioPassiveFactor = 0.20,
 	StudioTrackBonusPerTrack = 0.15,
 	ListenersCapBonus = 0.50,
 	ListenersLogScale = 0.08,

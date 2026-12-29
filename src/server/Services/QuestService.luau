@@ -155,34 +155,22 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 			Ready = true,
 		}
 	end
-	-- Шаг 4: улучши Сцену до Lv.2 ИЛИ отправь артиста в Студию
-	local hasStudio = false
-	for _, owned in profile.OwnedCelebs do
-		if owned.State == "Studio" or (owned.TracksReleased or 0) > 0 then
-			hasStudio = true
-			break
-		end
-	end
-	if (profile.Upgrades.Stage or 1) < 2 and not hasStudio then
-		local stageDef = UpgradeConfig.ById.Stage
-		local stagePrice = stageDef.Prices[2] or 250
+	local debut = profile.OwnedCelebs.twelve_twelve
+	if debut and debut.TracksReleased == 0 then
 		return {
-			Id = "upgrade_or_studio",
-			TitleRu = "Расширь двор или запиши трек",
-			TitleEn = "Expand or record a track",
-			SubRu = "Сцена Lv.2 откроет больше места и студию",
-			SubEn = "Stage Lv.2 opens more space and studio",
+			Id = "release",
+			TitleRu = "Выпусти первый трек",
+			TitleEn = "Drop your first song",
+			SubRu = "Спотикайф → Студия • запись бесплатна",
+			SubEn = "Spotikaif → Studio • recording is free",
 			Progress = 0,
 			Target = 1,
-			StatusRu = "Прогресс",
-			StatusEn = "Next step",
-			ActionTab = "Venue",
-			Price = stagePrice,
-			Ready = profile.Cash >= stagePrice,
-			CelebId = nil,
+			StatusRu = "Студия",
+			StatusEn = "Studio",
+			ActionTab = "Music",
+			Ready = true,
 		}
 	end
-
 	-- Шаг 5+: подписываем следующего артиста по прогрессии
 	for _, celeb in CelebConfig.List do
 		if not profile.OwnedCelebs[celeb.Id] then

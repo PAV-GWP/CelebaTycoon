@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Streaming = require(script.Parent.Streaming)
 local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
@@ -26,6 +27,7 @@ export type OwnedCelebData = {
 
 export type PlayerProfile = {
 	SchemaVersion: number,
+	Music: any,
 	Cash: number,
 	TotalEarned: number,
 	RegisterCash: number,
@@ -91,6 +93,7 @@ end
 local function createDefaultProfile(): PlayerProfile
 	return {
 		SchemaVersion = EconomyConfig.SchemaVersion,
+		Music = Streaming.restore(nil, {}, os.time()),
 		Cash = 0,
 		TotalEarned = 0,
 		RegisterCash = 0,
@@ -277,6 +280,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		clean.LastLogoutTime = math.min(math.floor(raw.LastLogoutTime), now)
 	end
 
+	clean.Music = Streaming.restore(raw.Music, clean.OwnedCelebs, now)
 	clean.PendingOfflineCash = EconomyMath.sanitizeAmount(raw.PendingOfflineCash)
 
 	if type(raw.ProcessedReceipts) == "table" then

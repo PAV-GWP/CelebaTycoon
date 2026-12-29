@@ -23,6 +23,7 @@ local Remotes = {
 		-- P1 concert remotes (reserved names so client/server contract stays unified)
 		StartConcert = "StartConcert",
 		TapConcertCue = "TapConcertCue",
+		MusicAction = "MusicAction",
 		ClaimCodexReward = "ClaimCodexReward",
 	}),
 
@@ -47,6 +48,7 @@ local Remotes = {
 		UpdateSettings = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		StartConcert = table.freeze({ Capacity = 3, RefillPerSec = 1 } :: RateSpec),
 		TapConcertCue = table.freeze({ Capacity = 8, RefillPerSec = 4 } :: RateSpec),
+		MusicAction = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		ClaimCodexReward = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 	}),
 }

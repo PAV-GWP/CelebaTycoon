@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Streaming = require(script.Parent.Streaming)
 local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
@@ -63,11 +64,7 @@ function CelebService.ResolveOfflineStudio(player: Player)
 	for celebId, data in profile.OwnedCelebs do
 		if data.State == "Studio" and data.StudioFinishTime and now >= data.StudioFinishTime then
 			local def = CelebConfig.ById[celebId]
-			if def and data.TracksReleased < CelebConfig.MaxTracksPerCeleb then
-				data.TracksReleased += 1
-				data.StudioFinishTime = nil
-				data.StudioRemainingSec = nil
-				data.State = "Ads"
+			if def and Streaming.finish(profile, celebId, now) then
 				LevelService.AddXp(
 					player,
 					profile,
@@ -80,6 +77,7 @@ function CelebService.ResolveOfflineStudio(player: Player)
 	end
 
 	if changed then
+		require(script.Parent.PlotService).ApplyProfileVisuals(player, profile)
 		EconomyService.PushState(player, true)
 	end
 end
@@ -156,7 +154,7 @@ function CelebService.SetCelebState(
 	then
 		return false
 	end
-	if newState == "Studio" and data.TracksReleased >= CelebConfig.MaxTracksPerCeleb then
+	if newState == "Studio" and not Streaming.record(profile, celebId, os.time()) then
 		return false
 	end
 
@@ -215,16 +213,7 @@ function CelebService.StartStudioLoop()
 							and now >= data.StudioFinishTime
 						then
 							local def = CelebConfig.ById[celebId]
-							if def then
-								data.TracksReleased =
-									math.min(CelebConfig.MaxTracksPerCeleb, data.TracksReleased + 1)
-								data.StudioFinishTime = nil
-								data.StudioRemainingSec = nil
-								if data.TracksReleased >= CelebConfig.MaxTracksPerCeleb then
-									data.State = "Ads"
-								else
-									data.StudioFinishTime = now + fullStudioDuration(profile, def)
-								end
+							if def and Streaming.finish(profile, celebId, now) then
 								local leveled = LevelService.AddXp(
 									player,
 									profile,
@@ -244,6 +233,7 @@ function CelebService.StartStudioLoop()
 						end
 					end
 					if changed then
+						require(script.Parent.PlotService).ApplyProfileVisuals(player, profile)
 						EconomyService.PushState(player, true)
 					end
 				end

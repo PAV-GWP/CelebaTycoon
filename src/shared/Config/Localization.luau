@@ -48,6 +48,7 @@ local DICT: { [string]: Entry } = {
 	LEVEL_10 = { RU = "Божественный менеджер", EN = "Godlike Manager" },
 
 	-- UI вкладки и кнопки
+	TAB_MUSIC = { RU = "Спотикайф", EN = "Spotikaif" },
 	TAB_ARTISTS = { RU = "Артисты", EN = "Artists" },
 	TAB_CAREER = { RU = "Карьера", EN = "Career" },
 	TAB_VENUE = { RU = "Площадка", EN = "Venue" },
@@ -143,7 +144,10 @@ local DICT: { [string]: Entry } = {
 	SHOP_SECTION_BOOSTS = { RU = "РАЗОВЫЕ БУСТЫ", EN = "BOOSTS & DROPS" },
 
 	-- Уведомления
-	NOTIFY_TRACK_READY = { RU = "Новый трек вышел!", EN = "New track dropped!" },
+	NOTIFY_TRACK_READY = {
+		RU = "Запись готова! Спотикайф → Студия",
+		EN = "Ready! Spotikaif → Studio",
+	},
 	NOTIFY_LEVEL_UP = {
 		RU = "Доступна награда уровня!",
 		EN = "Level reward ready!",

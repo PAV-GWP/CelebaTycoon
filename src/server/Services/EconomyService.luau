@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Streaming = require(script.Parent.Streaming)
 local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
@@ -69,51 +70,48 @@ function EconomyService.GetNextGoalCost(profile: DataService.PlayerProfile): num
 	return 100000
 end
 
-function EconomyService.ComputeTotalPassivePerSec(profile: DataService.PlayerProfile): number
-	local lvlDef = LevelService.GetLevelDef(profile)
-	local micBonus = EconomyService.GetUpgradeBonus(profile, "MicSound")
-	local carBonus = EconomyService.GetUpgradeBonus(profile, "Cars")
-	local external =
-		EconomyMath.externalMult(false, os.time() < serverHypeEndsAt, EconomyConfig.ExternalMultCap)
-
-	local total = 0
-	for celebId, data in profile.OwnedCelebs do
-		local def = CelebConfig.ById[celebId]
-		if def then
-			local role = CelebConfig.RoleBonuses[def.Role]
-			total += EconomyMath.passivePerSec({
-				BasePassivePerSec = def.BasePassivePerSec,
-				State = data.State,
-				StudioPassiveFactor = CelebConfig.StudioPassiveFactor,
-				RoleAdsPassiveMult = role.AdsPassiveMult,
-				MicBonus = micBonus,
-				CarBonus = carBonus,
-				StudioTrackBonus = data.TracksReleased * CelebConfig.StudioTrackBonusPerTrack,
-				LevelPassiveBonus = lvlDef.PassiveBonus,
-				LevelGlobalBonus = lvlDef.GlobalBonus,
-				ListenerBonus = EconomyMath.listenerBonus(
-					data.Listeners,
-					CelebConfig.ListenersLogScale,
-					CelebConfig.ListenersHalfPoint,
-					CelebConfig.ListenersCapBonus
-				),
-				VipBonus = 0,
-				ExternalMult = external,
-			})
-		end
+local function music(
+	profile: DataService.PlayerProfile,
+	span: number,
+	offline: boolean,
+	cap: number
+): any
+	local level = LevelService.GetLevelDef(profile)
+	local bonus = level.PassiveBonus
+		+ level.GlobalBonus
+		+ EconomyService.GetUpgradeBonus(profile, "MicSound")
+		+ EconomyService.GetUpgradeBonus(profile, "Cars")
+	return Streaming.evaluate(
+		profile,
+		CelebConfig,
+		bonus,
+		if offline then 1 else EconomyService.GetExternalMult(),
+		os.time(),
+		span,
+		if offline then EconomyConfig.OfflineEfficiency else 1,
+		cap
+	)
+end
+function EconomyService.MusicAction(player: Player, op: string, id: string, index: number)
+	local session = DataService.GetSession(player)
+	if
+		session and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time())
+	then
+		EconomyService.PushState(player, true)
 	end
-	return total
 end
 
 function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
 	local profile = session.Profile
+	local stats = music(profile, 0, false, 0)
 	local nextGoal = EconomyService.GetNextGoalCost(profile)
 	return {
 		Version = session.SyncVersion,
+		Music = stats,
 		Cash = math.floor(profile.Cash),
 		TotalEarned = math.floor(profile.TotalEarned),
 		RegisterCash = math.floor(profile.RegisterCash),
-		PassivePerSec = math.floor(EconomyService.ComputeTotalPassivePerSec(profile) * 10) / 10,
+		PassivePerSec = math.floor(stats.Rate * 10) / 10,
 		XP = profile.XP,
 		ManagerLevel = profile.ManagerLevel,
 		ClaimedLevels = profile.ClaimedLevels,
@@ -174,28 +172,19 @@ function EconomyService.ApplyOfflineIncomeOnJoin(player: Player)
 		return
 	end
 	local elapsed = os.time() - profile.LastLogoutTime
+	profile.LastLogoutTime = 0
 	if elapsed <= 0 then
 		return
 	end
-
-	local lvlDef = LevelService.GetLevelDef(profile)
-	local passive = EconomyService.ComputeTotalPassivePerSec(profile)
-	local nextGoal = EconomyService.GetNextGoalCost(profile)
-	local gained = EconomyMath.offlineCashDynamic(
-		elapsed,
-		passive,
-		lvlDef.OfflineCapHours,
-		EconomyConfig.OfflineEfficiency,
-		nextGoal,
-		EconomyConfig.OfflineGoalCapFraction,
-		EconomyConfig.OfflineMinCapCash
+	local duration = math.min(elapsed, LevelService.GetLevelDef(profile).OfflineCapHours * 3600)
+	local cap = math.max(
+		EconomyConfig.OfflineMinCapCash,
+		math.floor(EconomyService.GetNextGoalCost(profile) * EconomyConfig.OfflineGoalCapFraction)
 	)
+	local gained =
+		music(profile, duration, true, math.max(0, cap - profile.PendingOfflineCash)).Paid
 	if gained > 0 then
-		local cap = math.max(
-			EconomyConfig.OfflineMinCapCash,
-			math.floor(nextGoal * EconomyConfig.OfflineGoalCapFraction)
-		)
-		profile.PendingOfflineCash = math.min(cap, profile.PendingOfflineCash + gained)
+		profile.PendingOfflineCash += gained
 		if profile.PendingOfflineCash >= EconomyConfig.OfflineMinNotifyCash then
 			EconomyService.Notify(
 				player,
@@ -466,7 +455,7 @@ function EconomyService.StartPassiveLoop()
 				local session = DataService.GetSession(player)
 				if session then
 					local profile = session.Profile
-					local passive = EconomyService.ComputeTotalPassivePerSec(profile)
+					local passive = music(profile, 1, false, math.huge).Paid
 					if passive > 0 then
 						-- Храним точное дробное значение в кассе; округляем только для показа.
 						profile.RegisterCash += passive
