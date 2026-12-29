@@ -97,6 +97,7 @@ function EconomyService.MusicAction(player: Player, op: string, id: string, inde
 	if
 		session and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time())
 	then
+		LevelService.SyncLeaderstats(player, session.Profile)
 		EconomyService.PushState(player, true)
 	end
 end

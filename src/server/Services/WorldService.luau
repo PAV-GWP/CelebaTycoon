@@ -40,6 +40,9 @@ local function makePart(
 end
 
 local function makeStreetLamp(pos: Vector3, faceDir: Vector3, parent: Instance)
+	if AssetHelper.TryCloneCustomAsset("Lamp", CFrame.new(pos), parent) then
+		return
+	end
 	local model = Instance.new("Model")
 	model.Name = "StreetLamp"
 	makePart(
@@ -612,6 +615,19 @@ local function makeSpawnPlaza(parent: Instance)
 		false
 	)
 
+	for i = 0, 15 do
+		local angle = i * math.pi / 8
+		makePart(
+			"BrassInlay",
+			Vector3.new(0.42, 0.12, 3),
+			CFrame.Angles(0, angle, 0) * CFrame.new(0, 0.55, 17),
+			Color3.fromHex("EFBA78"),
+			Enum.Material.Metal,
+			plaza,
+			false,
+			false
+		)
+	end
 	local starCenter = CFrame.new(0, 14.0, 0)
 	local starCore = makePart(
 		"StarCore",
@@ -772,7 +788,7 @@ local function makeBrickFacade(
 			makePart(
 				"WinGlass",
 				Vector3.new(4.1, 4.9, 0.25),
-				cf * CFrame.new(wx, wy, size.Z * 0.5 + 0.22),
+				cf * CFrame.new(wx, wy, size.Z * 0.5 + 0.42),
 				if lit then Color3.fromRGB(224, 186, 128) else Color3.fromRGB(48, 56, 72),
 				Enum.Material.SmoothPlastic,
 				b,
@@ -805,7 +821,7 @@ local function makeBrickFacade(
 		makePart(
 			"ShopGlass",
 			Vector3.new(size.X * 0.30, 4.6, 0.25),
-			cf * CFrame.new(sx, 3.6, size.Z * 0.5 + 0.40),
+			cf * CFrame.new(sx, 3.6, size.Z * 0.5 + 0.55),
 			Color3.fromRGB(232, 198, 146),
 			Enum.Material.SmoothPlastic,
 			b,
@@ -1047,6 +1063,10 @@ function WorldService.Init()
 	makeCrosswalk(Vector3.new(126, 0, 0), true, decor)
 
 	makeSpawnPlaza(decor)
+	require(script.Parent.Parent.Systems.SessionKit).street(
+		decor,
+		CFrame.new(-19, 0.34, -137) * CFrame.Angles(0, math.rad(38), 0)
+	)
 
 	-- 2 проработанных фудтрака и столики для пикника
 	makeFoodTruck(Vector3.new(0, 0.16, -108), 18, Color3.fromRGB(204, 118, 62), decor)

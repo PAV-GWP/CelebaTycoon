@@ -126,3 +126,6 @@ ConcertService, Streaming, ConcertController и CrowdController. Вместим�
 
 ## 05 R15 show choreography
 ConcertController и CrowdController используют три восьмидольные фразы с фазой и амплитудой по артисту, пять движений толпы, общий BPM (при nil — условный темп по тиру), FX и спокойные режимы. До 30/10 Гц и пауза за 120 studs для толпы. Аудио не менялось. StyLua, Selene, LSP, Rojo, Lune прошли. Визуальный QA впереди. Далее пилот Plot_1.
+
+## 06 Side A yard, street kit and Studio smoke place
+В Play Solo пилот Plot_1 прошёл подбор, контракт, шоу 40/40, 4 FX, кассу, запись, выпуск, повтор, апгрейд и промо (SpotQA PASS, XP 245, аудитория 60). После осмотра подняты источники света и гирлянда, добавлены постеры, подключены все 6 через SessionKit, клубная стена и киоск. В CustomAssets три собственных .rbxmx из scripts/build_street.luau, 48 объектов вместе, проверены классы. Авто, микрофоны и студийная техника используют заготовки v6. Устранено отставание leaderstats после покупок. StyLua, Selene, LSP, Rojo, Lune прошли. smoke.project.json только для отдельного теста. Далее мобильный экран и Server & Clients.

@@ -259,7 +259,7 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 				elseif table.find(plot.MicGroup, p) then
 					shift = v(-math.sign(pos.X) * 9, 0, 17)
 				elseif string.match(name, "^Light_") ~= nil then
-					shift = v(-pos.X * 0.4, -6, 19)
+					shift = v(-pos.X * 0.4, -3.4, 19)
 				end
 				p.CFrame = origin * (if starter then original + shift else original)
 				if name == "ArtistAnchor" then

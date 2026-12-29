@@ -14,6 +14,7 @@ local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
 local AssetHelper = require(Shared.Systems.AssetHelper)
 
+local Kit = require(script.Parent.Parent.Systems.SessionKit)
 local Yard = require(script.Parent.Parent.Systems.StarterYard)
 local CharacterFactory = require(script.Parent.Parent.Systems.CharacterFactory)
 
@@ -1602,6 +1603,15 @@ local function applyVisualLevels(
 	animateCars: boolean
 )
 	local upgraded = stageLvl >= 2
+	local club = plot.Model:FindFirstChild("ClubArt")
+	if upgraded and not club then
+		local folder = Instance.new("Folder")
+		folder.Name = "ClubArt"
+		Kit.club(folder, plot.Origin)
+		folder.Parent = plot.Model
+	elseif not upgraded and club then
+		club:Destroy()
+	end
 	Yard.resize(plot, stageLvl, promoLvl, carsLvl)
 	local showLoft = stageLvl >= 3 or (upgraded and forceLoft)
 	local showShed = upgraded and not showLoft
@@ -1755,6 +1765,7 @@ function PlotService.Init()
 		local slot = layout[i]
 		local plotCF = CFrame.new(slot.X, 0, slot.Z) * CFrame.Angles(0, math.rad(slot.Yaw), 0)
 		local p = buildPlot(i, plotCF, plotsFolder)
+		Kit.yard(p.StarterYard, plotCF, i)
 		resetPlotToEmpty(p)
 		table.insert(plots, p)
 	end
