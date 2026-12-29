@@ -1384,6 +1384,7 @@ function UIController.Init()
 		renderState(snapshot)
 	end)
 
+	local lastCashPopup = -math.huge
 	notifyEvent.OnClientEvent:Connect(function(key: unknown, params: any)
 		if type(key) ~= "string" then
 			return
@@ -1410,6 +1411,11 @@ function UIController.Init()
 			showToast(msg, col)
 			return
 		elseif key == "NOTIFY_CASH_COLLECTED" then
+			local now = os.clock()
+			if now - lastCashPopup < 4 and not (type(params) == "table" and params.firstShow) then
+				return
+			end
+			lastCashPopup = now
 			accent = PALETTE.Green
 			AudioController.PlaySfx("CashCollect")
 			local amt = if type(params) == "table" and params.amount then params.amount else 0

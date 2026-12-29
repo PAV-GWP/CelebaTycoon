@@ -188,4 +188,27 @@ function Kit.street(parent: Instance, at: CFrame)
 		piece(shop, "Tube", at * cf(x, 3.7, 0.3), v(0.11, 5.8, 0.11), cream, Enum.Material.Neon)
 	end
 end
+function Kit.award(parent: Instance, at: CFrame)
+	local stand =
+		piece(parent, "Spindle", at * cf(0, -3.5, 0), v(1.1, 1.5, 0.8), copper, Enum.Material.Metal)
+	disc(parent, at, 7.8, "D59956")
+	for _, dir in { 0, math.pi } do
+		local face = at * rot(0, dir, 0)
+		disc(parent, face * cf(0, 0, 0.08), 7.42, ink)
+		disc(parent, face * cf(0, 0, 0.15), 6.48, "44384B")
+		disc(parent, face * cf(0, 0, 0.22), 6.29, ink)
+		disc(parent, face * cf(0, 0, 0.29), 3, coral)
+		disc(parent, face * cf(0, 0, 0.36), 0.64, cream)
+	end
+	for i = 0, 3 do
+		sign(
+			parent,
+			at * rot(0, i * math.pi / 2, 0) * cf(0, -8.6, 4.04),
+			5.6,
+			1.6,
+			"GOLD   •   01"
+		)
+	end
+	return stand
+end
 return Kit

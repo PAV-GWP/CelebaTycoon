@@ -127,12 +127,25 @@ local function attachStageMic(model: Model, accentColor: Color3)
 	end
 	weldProp(
 		"StageMicHandle",
-		Vector3.new(0.18, 0.92, 0.18),
+		Vector3.new(0.92, 0.18, 0.18),
 		Color3.fromRGB(28, 30, 36),
 		Enum.Material.Metal,
 		rightHand,
-		CFrame.new(0, -0.18, -0.26) * CFrame.Angles(math.rad(-75), 0, 0),
-		model
+		CFrame.new(0, -0.18, -0.26) * CFrame.Angles(math.rad(-65), 0, math.pi / 2),
+		model,
+		Enum.PartType.Cylinder
+	)
+	weldProp(
+		"MicBand",
+		Vector3.new(0.09, 0.22, 0.22),
+		Color3.fromHex("FF7955"),
+		Enum.Material.Metal,
+		rightHand,
+		CFrame.new(0, -0.18, -0.26)
+			* CFrame.Angles(math.rad(-65), 0, math.pi / 2)
+			* CFrame.new(0.32, 0, 0),
+		model,
+		Enum.PartType.Cylinder
 	)
 	weldProp(
 		"StageMicCap",

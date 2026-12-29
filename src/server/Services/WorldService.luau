@@ -598,7 +598,7 @@ local function makeSpawnPlaza(parent: Instance)
 			Vector3.new(4.2, 4.4, 0.35),
 			side,
 			Color3.fromRGB(255, 214, 128),
-			Enum.Material.Neon,
+			Enum.Material.Metal,
 			plaza,
 			false,
 			false
@@ -629,32 +629,10 @@ local function makeSpawnPlaza(parent: Instance)
 		)
 	end
 	local starCenter = CFrame.new(0, 14.0, 0)
-	local starCore = makePart(
-		"StarCore",
-		Vector3.new(3.4, 3.4, 1.6),
-		starCenter,
-		Color3.fromRGB(255, 206, 72),
-		Enum.Material.Neon,
-		plaza,
-		false,
-		false
-	)
-	for i = 0, 4 do
-		local ang = math.rad(i * 72)
-		makePart(
-			"StarRay_" .. i,
-			Vector3.new(1.5, 4.6, 1.1),
-			starCenter * CFrame.Angles(0, 0, ang) * CFrame.new(0, 2.2, 0),
-			Color3.fromRGB(255, 218, 96),
-			Enum.Material.Neon,
-			plaza,
-			false,
-			false
-		)
-	end
+	local starCore = require(script.Parent.Parent.Systems.SessionKit).award(plaza, starCenter)
 	local glow = Instance.new("PointLight")
 	glow.Color = Color3.fromRGB(255, 210, 145)
-	glow.Brightness = 2.2
+	glow.Brightness = 0.85
 	glow.Range = 36
 	glow.Shadows = false
 	glow.Parent = starCore

@@ -484,6 +484,36 @@ local function buildStudioBuildings(
 				false
 			)
 		)
+		local panel = scf * CFrame.new(-0.5, 3.15, 0) * CFrame.Angles(0, 0, math.rad(-14))
+		for ch = 1, 8 do
+			local z = (ch - 4.5) * 0.78
+			table.insert(
+				deskParts,
+				makePart(
+					"Channel",
+					Vector3.new(1.15, 0.04, 0.12),
+					panel * CFrame.new(-0.48, 0.21, z),
+					Color3.fromHex("7C8593"),
+					parent,
+					Enum.Material.Metal,
+					false,
+					false
+				)
+			)
+			table.insert(
+				deskParts,
+				makePart(
+					"Fader",
+					Vector3.new(0.21, 0.1, 0.4),
+					panel * CFrame.new(-0.48 + 0.39 * math.sin(ch * 2), 0.28, z),
+					Color3.fromHex(if ch % 4 == 0 then "FF7955" else "FFE6CB"),
+					parent,
+					Enum.Material.SmoothPlastic,
+					false,
+					false
+				)
+			)
+		end
 		table.insert(
 			deskParts,
 			makePart(
@@ -549,6 +579,48 @@ local function buildCarModel(
 		Vector3.new(6.9, 0.22, length * 0.88),
 		CFrame.new(0, 1.15, 0),
 		Color3.fromRGB(196, 200, 208),
+		m,
+		Enum.Material.Metal,
+		false,
+		false
+	)
+	makePart(
+		"Roof",
+		Vector3.new(5.86, 0.16, length * 0.53),
+		CFrame.new(0, 3.91, -0.4),
+		bodyColor,
+		m,
+		Enum.Material.Metal,
+		false,
+		false
+	)
+	for _, side in { -1, 1 } do
+		makePart(
+			"Pillar",
+			Vector3.new(0.16, 1.44, 0.32),
+			CFrame.new(side * 2.9, 3.16, -0.65),
+			bodyColor,
+			m,
+			Enum.Material.Metal,
+			false,
+			false
+		)
+		makePart(
+			"Mirror",
+			Vector3.new(0.72, 0.36, 0.4),
+			CFrame.new(side * 3.16, 2.78, length * 0.17),
+			bodyColor,
+			m,
+			Enum.Material.Metal,
+			false,
+			false
+		)
+	end
+	makePart(
+		"Intake",
+		Vector3.new(2.7, 0.57, 0.12),
+		CFrame.new(0, 1.54, length * 0.5),
+		Color3.fromHex("241F29"),
 		m,
 		Enum.Material.Metal,
 		false,
