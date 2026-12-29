@@ -13,6 +13,7 @@ local CustomizationConfig =
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
 local FanCodexConfig = require(Shared:WaitForChild("Config"):WaitForChild("FanCodexConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
+local CharacterFactory = require(Shared.Systems.CharacterFactory)
 local Localization = require(Shared:WaitForChild("Config"):WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
@@ -254,9 +255,9 @@ local function makeArtistViewport(
 		wm.Parent = vf
 
 		local clone = src:Clone()
+		CharacterFactory.SetModelVisible(clone, true)
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
-				d.Transparency = 0
 				d.Anchored = true
 			end
 		end

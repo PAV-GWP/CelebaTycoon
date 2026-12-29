@@ -9,6 +9,9 @@
       },
       "Remotes": {
         "$className": "Folder"
+      },
+      "CustomAssets": {
+        "$path": "assets/CustomAssets"
       }
     },
     "ServerScriptService": {

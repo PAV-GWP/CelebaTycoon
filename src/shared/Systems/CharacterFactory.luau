@@ -93,7 +93,7 @@ function CharacterFactory.OptimizeNpcHumanoid(model: Model, castShadow: boolean)
 	end
 
 	for _, d in model:GetDescendants() do
-		if d:IsA("BaseScript") then
+		if d:IsA("LuaSourceContainer") then
 			d:Destroy()
 		elseif d:IsA("BasePart") then
 			d.CanCollide = false
@@ -584,7 +584,50 @@ function CharacterFactory.CreateArtist(
 	local artistsAssets = customAssets and customAssets:FindFirstChild("Artists")
 	local customSrc = artistsAssets and artistsAssets:FindFirstChild(customName)
 	if customSrc and customSrc:IsA("Model") then
-		model = customSrc:Clone()
+		local hum = customSrc:FindFirstChildOfClass("Humanoid")
+		local valid = hum ~= nil and hum.RigType == Enum.HumanoidRigType.R15
+		for _, partName in
+			{
+				"HumanoidRootPart",
+				"Head",
+				"UpperTorso",
+				"LowerTorso",
+				"LeftHand",
+				"RightHand",
+				"LeftFoot",
+				"RightFoot",
+			}
+		do
+			local limb = customSrc:FindFirstChild(partName)
+			if not limb or not limb:IsA("BasePart") then
+				valid = false
+			end
+		end
+		for _, item in customSrc:GetDescendants() do
+			if item:IsA("LuaSourceContainer") then
+				valid = false
+			end
+		end
+		local joints = CharacterFactory.GetRigJoints(customSrc)
+		if
+			valid
+			and joints.Neck
+			and joints.Waist
+			and joints.LeftShoulder
+			and joints.RightShoulder
+			and joints.RightElbow
+			and joints.LeftElbow
+		then
+			local rig = customSrc:Clone()
+			for _, part in rig:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.Anchored = part.Name == "HumanoidRootPart"
+				end
+			end
+			model = rig
+		else
+			warn("Invalid custom R15, using catalogue fallback", customName)
+		end
 	end
 
 	-- Приоритет 2: AvatarUserId / Catalog IDs из CelebConfig (в безопасном pcall)
@@ -649,7 +692,12 @@ function CharacterFactory.CreateArtist(
 			toColor3(app.Accent),
 			toColor3(app.Torso)
 		)
-	elseif not usedFallback then
+	elseif
+		not usedFallback
+		and not finalModel:GetAttribute("HasMicrophone")
+		and not finalModel:FindFirstChild("StageMicHandle", true)
+		and not finalModel:FindFirstChild("Microphone", true)
+	then
 		attachStageMic(finalModel, Color3.fromRGB(196, 200, 208))
 	end
 
@@ -969,14 +1017,15 @@ end
 
 function CharacterFactory.SetModelVisible(model: Model, visible: boolean)
 	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			if d.Name == "HumanoidRootPart" then
-				d.Transparency = 1
-			else
-				d.Transparency = if visible then 0 else 1
+		if d:IsA("BasePart") or d:IsA("Decal") then
+			local original = d:GetAttribute("RestTransparency")
+			if typeof(original) ~= "number" then
+				original = d.Transparency
+				d:SetAttribute("RestTransparency", original)
 			end
-		elseif d:IsA("Decal") then
-			d.Transparency = if visible then 0 else 1
+			d.Transparency = if visible and d.Name ~= "HumanoidRootPart"
+				then original :: number
+				else 1
 		end
 	end
 end

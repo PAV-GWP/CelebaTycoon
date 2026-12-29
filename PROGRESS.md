@@ -120,3 +120,6 @@
 
 ## 03 Concert attendance and ticket yield
 ConcertService, Streaming, ConcertController и CrowdController. Вместимость 40/100/240/500/1000, спрос по артисту, убывающий прирост, усталость одинаковой афиши до 90 с, сохранённый КД, FX-буст каталога до 120 с. NPC ограничены конфигом. StyLua/Selene/LSP/Rojo/Lune прошли, включая спрос, вместимость, усталость и FX. Модельный Active 3:46/14:02/59:55, Normal 4:01/17:52/79:41. Далее CustomAssets и движения.
+
+## 04 Rojo CustomAssets and R15 validation
+Пакеты Fitting02.rbxm и Celeba_Casting_01.rbxm не найдены на доступных дисках. Нет импорта 1212, GloomLord, CrazyK1d, IgorKryp, Bratan и проверки конкретных моделей. В assets/CustomAssets/Artists ожидаются очищенные одноимённые .rbxmx, для встроенного микрофона HasMicrophone=true. Настроены Rojo и Git, CharacterFactory проверяет R15 и суставы, Viewport восстанавливает прозрачность. StyLua, Selene, LSP, Rojo, Lune прошли. Далее движения.
