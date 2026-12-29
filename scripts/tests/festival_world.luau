@@ -61,3 +61,32 @@ assert(folder:FindFirstChild("ENCORE CAFE") and folder:FindFirstChild("SODA CLUB
 local ground = assert(folder:FindFirstChild("Foundation"))
 assert(ground.Size.X == 800 and ground.Size.Z == 800 and ground.CanCollide)
 print("Festival builder instantiated: 4 spawns, 8 shadowless lights, 2 trucks, 800×800 ground")
+for _, title in { "ENCORE CAFE", "SODA CLUB" } do
+	local truck = assert(folder:FindFirstChild(title))
+	local low = math.huge
+	local sill = truck.Counter
+	local shade = truck.Valance
+	assert(shade.CFrame.Y - shade.Size.Y / 2 - sill.CFrame.Y - sill.Size.Y / 2 > 1.8)
+	assert(truck["Menu name"].CFrame.Y - truck["Menu name"].Size.Y / 2 > shade.CFrame.Y + 0.6)
+	local faces, blocks, doors = {}, 0, 0
+	for _, item in truck:GetDescendants() do
+		if item:IsA("Part") then
+			assert(item.Shape == R.Enum.PartType.Block and item.Anchored and not item.CanCollide)
+			local cf, size = item.CFrame, item.Size
+			local height = math.abs(cf.RightVector.Y) * size.X
+				+ math.abs(cf.UpVector.Y) * size.Y
+				+ math.abs(cf.LookVector.Y) * size.Z
+			low = math.min(low, cf.Y - height / 2)
+			blocks += 1
+			if item.Name == "Rear door" then
+				doors += 1
+			end
+		elseif item:IsA("SurfaceGui") and item.Parent.Name == "Menu name" then
+			assert(item.TextLabel.Text == title and item.TextLabel.TextScaled)
+			faces[item.Face.Name] = true
+		end
+	end
+	assert(math.abs(low) < 0.001)
+	assert(faces.Front and faces.Back and doors == 2 and blocks * 12 < 2500)
+	print(title, blocks, blocks * 12)
+end
