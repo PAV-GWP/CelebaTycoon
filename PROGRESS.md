@@ -111,3 +111,6 @@
 - [ ] Особые концерты после 10 ур. (репутация лейбла) + `OrderedDataStore` лидерборд (раз в 60–120 сек).
 - [ ] Безопасная монетизация (`MarketplaceService:GetProductInfo`, `ProcessReceipt` с журналом чеков и `PromptGamePassPurchaseFinished`).
 - [ ] Включить `API Services` в Studio → проверить сохранения, `Server & Clients` (2+ игрока) и мобильный экран.
+
+## 01 Audit v6 / Spotikaif
+Проверены AGENTS, PROGRESS, p2-mary (чистая), origin/main 6f15879. Работа в отдельном клоне feature/spotikaif, резерв backup-v6. v1 хранит счётчик и таймеры, Studio автоматически завершает и повторяет запись. CustomAssets отсутствует в Rojo и локальном rbxlx. Пакеты Fitting02 и Celeba_Casting_01 не найдены. StyLua, Selene, LSP (ASCII-копия), Rojo, Lune прошли. Старый симулятор Active 3:24 / 11:21 до второго и третьего, ошибочно допускает цикл 42 с. Далее моделирование роялти и миграция без смены ключа хранилища.
