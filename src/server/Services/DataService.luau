@@ -62,6 +62,7 @@ export type SessionRecord = {
 	Loaded: boolean,
 	SessionLost: boolean,
 	UseMock: boolean,
+	ProfileStoreSession: any?,
 	SyncVersion: number,
 	LastSyncAt: number,
 }
@@ -84,6 +85,7 @@ local mockStore: { [string]: PlayerProfile } = {}
 local dataStore: GlobalDataStore? = nil
 local storeInitAttempted = false
 local globalMockMode = false
+local studioStore: any = nil
 local lastLogoutByUserId: { [number]: number } = {}
 
 local function getKey(userId: number): string
@@ -306,6 +308,33 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		end
 	end
 
+	-- Merge retired entries into current cards so existing discoveries and claims survive.
+	local retired: { [string]: string } =
+		{ evening_walker = "passerby_guest", star_guest = "golden_fan" }
+	for old, replacement in retired do
+		if clean.UnlockedFans[old] then
+			clean.UnlockedFans[replacement] = true
+		end
+		if clean.ClaimedCodexRewards[old] then
+			clean.ClaimedCodexRewards[replacement] = true
+			clean.UnlockedFans[replacement] = true
+		end
+	end
+
+	-- Legacy saves could spend the starter grant before hiring the first artist.
+	if
+		(tonumber(raw.SchemaVersion) or 0) < EconomyConfig.SchemaVersion
+		and not clean.OwnedCelebs.twelve_twelve
+	then
+		local allGear = true
+		for _, id in EconomyConfig.TrashIds do
+			allGear = allGear and clean.TrashCleared[id] == true
+		end
+		if allGear then
+			clean.Cash = math.max(clean.Cash, CelebConfig.ById.twelve_twelve.ContractPrice)
+		end
+	end
+
 	return clean
 end
 
@@ -315,9 +344,10 @@ local function ensureDataStore(): GlobalDataStore?
 	end
 	storeInitAttempted = true
 
-	if RunService:IsStudio() and game.GameId == 0 and EconomyConfig.StudioUseMockIfNoApi then
+	if RunService:IsStudio() and EconomyConfig.StudioUseMockIfNoApi then
+		local vendor = require(script.Parent.Parent.Vendor.ProfileStore)
+		studioStore = vendor.New("CelebaTycoonFestivalStudio", createDefaultProfile() :: any).Mock
 		globalMockMode = true
-		warn("[DataService] Unpublished Studio place detected: using in-memory mock DataStore.")
 		return nil
 	end
 
@@ -370,6 +400,45 @@ function DataService.LoadPlayer(player: Player): SessionRecord?
 	local lockId = HttpService:GenerateGUID(false)
 	local store = ensureDataStore()
 
+	if studioStore then
+		local lease = studioStore:StartSessionAsync(key)
+		if not lease then
+			return nil
+		end
+		if not player:IsDescendantOf(Players) then
+			lease:EndSession()
+			return nil
+		end
+		lease:AddUserId(player.UserId)
+		lease.Data = sanitizeProfile(lease.Data)
+		local record: SessionRecord = {
+			Player = player,
+			Profile = lease.Data,
+			LockId = lockId,
+			Loaded = true,
+			SessionLost = false,
+			UseMock = true,
+			ProfileStoreSession = lease,
+			SyncVersion = 1,
+			LastSyncAt = 0,
+		}
+		sessions[player] = record
+		lease.OnSessionEnd:Connect(function()
+			if sessions[player] == record then
+				record.SessionLost = true
+				sessions[player] = nil
+				if player:IsDescendantOf(Players) then
+					player:SetAttribute("DataLoaded", false)
+				end
+			end
+		end)
+		player:SetAttribute("DataLoaded", true)
+		return record
+	end
+	if not store and not globalMockMode then
+		player:SetAttribute("DataLoaded", false)
+		return nil
+	end
 	if globalMockMode or not store then
 		local existing = mockStore[key]
 		local profile = sanitizeProfile(existing)
@@ -500,6 +569,20 @@ function DataService.SavePlayer(player: Player, releaseLock: boolean): boolean
 	if releaseLock then
 		session.Profile.LastLogoutTime = now
 	end
+	local lease = session.ProfileStoreSession
+	if lease then
+		if not lease:IsActive() then
+			return false
+		end
+		if releaseLock then
+			lastLogoutByUserId[player.UserId] = os.clock()
+			sessions[player] = nil
+			lease:EndSession()
+		else
+			lease:Save()
+		end
+		return true -- Studio Mock only; live receipts retain the synchronous legacy save.
+	end
 	local snapshot = deepCopy(session.Profile)
 	local key = getKey(player.UserId)
 
@@ -561,7 +644,7 @@ function DataService.StartAutoSave()
 		while true do
 			task.wait(EconomyConfig.AutoSaveIntervalSec)
 			for _, player in Players:GetPlayers() do
-				if DataService.CanMutate(player) then
+				if DataService.CanMutate(player) and not studioStore then
 					task.spawn(DataService.SavePlayer, player, false)
 				end
 			end

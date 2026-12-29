@@ -18,84 +18,89 @@ local LevelService = require(script.Parent.LevelService)
 local FanCodexService = {}
 local rng = Random.new()
 
-local function pickRarity(): FanCodexConfig.FanRarity
-	local r = rng:NextInteger(1, 100)
-	if r <= 60 then
-		return "Common"
-	elseif r <= 85 then
-		return "Rare"
-	elseif r <= 97 then
-		return "Epic"
-	end
-	return "Legendary"
-end
-
-local function pickFanForContext(
-	stageLevel: number,
-	activeCelebId: string?
+function FanCodexService.Pick(
+	profile: DataService.PlayerProfile,
+	hype: number,
+	rareOnly: boolean?
 ): FanCodexConfig.FanCodexDef?
-	local assetKey: string? = nil
-	if activeCelebId and CelebConfig.ById[activeCelebId] then
-		assetKey = CelebConfig.ById[activeCelebId].CustomAssetName
-	end
-
-	local targetRarity = pickRarity()
-	local exactPool: { FanCodexConfig.FanCodexDef } = {}
-	local rarityPool: { FanCodexConfig.FanCodexDef } = {}
-	local fallbackPool: { FanCodexConfig.FanCodexDef } = {}
-
+	local stage = profile.Upgrades.Stage or 1
+	local celeb = profile.ActiveStageCeleb and CelebConfig.ById[profile.ActiveStageCeleb]
+	local assetKey = if celeb then celeb.CustomAssetName else ""
+	local pool: { { Def: FanCodexConfig.FanCodexDef, Weight: number } } = {}
+	local total = 0
 	for _, def in FanCodexConfig.List do
-		if stageLevel >= def.MinVenueLevel then
-			table.insert(fallbackPool, def)
-			if def.Rarity == targetRarity then
-				table.insert(rarityPool, def)
-				local fav: string = def.FavoriteArtistId
-				if fav == "Any" or fav == assetKey then
-					table.insert(exactPool, def)
-				end
-			end
+		local favorite = def.FavoriteArtistId == "Any" or def.FavoriteArtistId == assetKey
+		local vip = def.Id ~= "golden_fan" or (profile.Upgrades.Cars or 0) >= 1
+		if
+			not profile.UnlockedFans[def.Id]
+			and def.MinVenueLevel <= stage
+			and vip
+			and hype + 1e-6 >= FanCodexConfig.MinimumHype[def.Rarity]
+			and (not rareOnly or def.Rarity ~= "Common")
+			and (def.Rarity == "Common" or favorite)
+		then
+			local banner = profile.Music.Levels.Marketing or 0
+			local factor = if def.Rarity == "Common"
+				then 1
+				elseif def.Rarity == "Rare" then 1 + 0.25 * banner
+				else 1 + 0.4 * banner
+			local weight = math.max(
+				1,
+				math.floor(
+					FanCodexConfig.RarityWeights[def.Rarity] * (if favorite then 2 else 1) * factor
+				)
+			)
+			total += weight
+			table.insert(pool, { Def = def, Weight = weight })
 		end
 	end
-
-	local chosenPool = if #exactPool > 0
-		then exactPool
-		elseif #rarityPool > 0 then rarityPool
-		else fallbackPool
-	if #chosenPool == 0 then
+	if total == 0 then
 		return nil
 	end
-	return chosenPool[rng:NextInteger(1, #chosenPool)]
-end
-
-function FanCodexService.RollArrivals(player: Player, count: number)
-	local session = DataService.GetSession(player)
-	if not session then
-		return
-	end
-	local profile = session.Profile
-	local stageLevel = profile.Upgrades.Stage or 1
-	local unlockedAny = false
-
-	for _ = 1, count do
-		local def = pickFanForContext(stageLevel, profile.ActiveStageCeleb)
-		if def and not profile.UnlockedFans[def.Id] then
-			profile.UnlockedFans[def.Id] = true
-			unlockedAny = true
-			EconomyService.Notify(player, "NOTIFY_CODEX_UNLOCKED", {
-				fanId = def.Id,
-				nameRu = def.NameRu,
-				nameEn = def.NameEn,
-				rarity = def.Rarity,
-				rarityRu = FanCodexConfig.RarityLabelsRu[def.Rarity],
-				rarityEn = FanCodexConfig.RarityLabelsEn[def.Rarity],
-				reward = def.RewardCash,
-			})
+	local needle = rng:NextInteger(1, total)
+	for _, row in pool do
+		needle -= row.Weight
+		if needle <= 0 then
+			return row.Def
 		end
 	end
+	return nil
+end
 
-	if unlockedAny then
-		EconomyService.PushState(player, true)
+function FanCodexService.Grant(player: Player, fanId: string): boolean
+	local session = DataService.GetSession(player)
+	local def = FanCodexConfig.ById[fanId]
+	if not session or not def or session.Profile.UnlockedFans[fanId] then
+		return false
 	end
+	session.Profile.UnlockedFans[fanId] = true
+	EconomyService.Notify(player, "NOTIFY_CODEX_UNLOCKED", {
+		fanId = def.Id,
+		nameRu = def.NameRu,
+		nameEn = def.NameEn,
+		rarity = def.Rarity,
+		rarityRu = FanCodexConfig.RarityLabelsRu[def.Rarity],
+		rarityEn = FanCodexConfig.RarityLabelsEn[def.Rarity],
+		reward = def.RewardCash,
+	})
+	EconomyService.PushState(player, true)
+	return true
+end
+
+function FanCodexService.RollArrivals(player: Player, count: number, hype: number?): boolean
+	local session = DataService.GetSession(player)
+	if not session then
+		return false
+	end
+	local got = false
+	for _ = 1, count do
+		local def = FanCodexService.Pick(session.Profile, hype or 1)
+		if not def then
+			break
+		end
+		got = FanCodexService.Grant(player, def.Id) or got
+	end
+	return got
 end
 
 function FanCodexService.ClaimReward(player: Player, fanId: string): boolean

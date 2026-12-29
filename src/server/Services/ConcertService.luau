@@ -2,11 +2,13 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
+local Timing = require(Shared.Systems.ShowTiming)
 
 local Analytics = require(script.Parent.Analytics)
 local DataService = require(script.Parent.DataService)
@@ -16,13 +18,6 @@ local LevelService = require(script.Parent.LevelService)
 local MonetizationService = require(script.Parent.MonetizationService)
 local Streaming = require(script.Parent.Streaming)
 local PlotService = require(script.Parent.PlotService)
-
-type ActiveCue = {
-	CueId: number,
-	Kind: string,
-	ExpiresAt: number,
-	Used: boolean,
-}
 
 type ActiveConcert = {
 	Attendance: number,
@@ -35,14 +30,15 @@ type ActiveConcert = {
 	EndsAt: number,
 	TotalCues: number,
 	SuccessfulTaps: number,
-	NextCueId: number,
-	ActiveCue: ActiveCue?,
-	CueSchedule: { number },
-	NextCueIndex: number,
+	Hype: number,
+	MicCap: number,
+	Lights: number,
+	LastHit: number,
+	Perfects: number,
+	HitAttempts: number,
+	RareFanId: string?,
+	RareArrivedAt: number,
 }
-
-local CUE_KINDS = { "LIGHTS", "SMOKE", "FIRE", "ENCORE" }
-
 local ConcertService = {}
 local activeConcerts: { [Player]: ActiveConcert } = {}
 
@@ -70,7 +66,11 @@ local function emit(player: Player, eventType: string, payload: { [string]: any 
 end
 
 local function finishConcert(player: Player, concert: ActiveConcert)
+	if activeConcerts[player] ~= concert then
+		return
+	end
 	activeConcerts[player] = nil
+	PlotService.SetConcertActive(player, false, 0)
 	local now = os.time()
 	-- Кулдаун стартует строго ПОСЛЕ окончания концерта
 
@@ -105,15 +105,23 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 			CelebConfig.ListenersCapBonus
 		),
 		VipBonus = 0,
-		SuccessfulTaps = concert.SuccessfulTaps,
-		TapBonusPerCue = EconomyService.GetUpgradeBonus(profile, "LightsFX"),
+		SuccessfulTaps = 0,
+		TapBonusPerCue = 0,
 		MaxCues = concert.TotalCues,
 		ProgramCashMult = program.CashMult,
 		RoleConcertMult = role.ConcertPayoutMult,
 		ExternalMult = EconomyService.GetExternalMult(),
 	})
 
-	local quality = concert.SuccessfulTaps / concert.TotalCues
+	local quality = math.clamp((concert.Hype - 1) / math.max(0.6, concert.MicCap - 1), 0, 1)
+	if concert.RareFanId and concert.Hype >= 2 then
+		FanCodexService.Grant(player, concert.RareFanId)
+	elseif not concert.RareFanId and concert.Hype >= 1.6 then
+		local fan = FanCodexService.Pick(profile, concert.Hype, true)
+		if fan then
+			FanCodexService.Grant(player, fan.Id)
+		end
+	end
 	local tickets, listenersGain = Streaming.show(
 		concert.Attendance,
 		concert.Capacity,
@@ -122,7 +130,12 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		def.BaseConcertListeners,
 		program.ListenersMult * role.ListenersMult
 	)
-	payout = math.floor(payout * tickets)
+	payout = math.floor(
+		payout
+			* tickets
+			* concert.Hype
+			* (if def.Role == "Concert" then 1 + concert.Perfects * 0.20 else 1)
+	)
 	local artist = Streaming.artist(profile, concert.CelebId, now)
 	artist.LastShow = now
 	local shows = player:GetAttribute("ShowsThisServer")
@@ -154,7 +167,6 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	end
 
 	local leveled = LevelService.AddXp(player, profile, xpGain)
-	PlotService.SetConcertActive(player, false, 0)
 	PlotService.ApplyProfileVisuals(player, profile)
 
 	if wasTutorial then
@@ -181,11 +193,11 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		Payout = payout,
 		Attendance = concert.Attendance,
 		Capacity = concert.Capacity,
-		ShowHype = 1 + concert.SuccessfulTaps * 0.25,
+		ShowHype = concert.Hype,
 		ListenersGain = listenersGain,
 		XpGain = xpGain,
 		SuccessfulTaps = concert.SuccessfulTaps,
-		TotalCues = concert.TotalCues,
+		TotalCues = concert.HitAttempts,
 		CooldownEndsAt = profile.Music.Cooldown,
 	})
 
@@ -193,17 +205,6 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		EconomyService.Notify(player, "NOTIFY_LEVEL_UP")
 	end
 	EconomyService.PushState(player, true)
-end
-
-local function buildCueSchedule(durationSec: number, cueCount: number): { number }
-	local schedule: { number } = {}
-	local usable = math.max(3, durationSec - 3)
-	local step = usable / cueCount
-	for i = 1, cueCount do
-		local t = 1.0 + (i - 1) * step
-		table.insert(schedule, t)
-	end
-	return schedule
 end
 
 function ConcertService.StartConcert(
@@ -232,13 +233,8 @@ function ConcertService.StartConcert(
 		return false, "cooldown"
 	end
 
-	local duration = if isTutorial
-		then EconomyConfig.TutorialConcertDurationSec
-		else EconomyConfig.ConcertDurationSec
-	local cueCount = if isTutorial
-		then EconomyConfig.TutorialConcertCueCount
-		else EconomyConfig.ConcertCueCount
-
+	local duration = Timing.Duration
+	local cueCount = math.ceil(duration / Timing.Cooldown)
 	local nowClock = os.clock()
 	local concertId = nextConcertId
 	nextConcertId += 1
@@ -264,69 +260,111 @@ function ConcertService.StartConcert(
 		EndsAt = nowClock + duration,
 		TotalCues = cueCount,
 		SuccessfulTaps = 0,
-		NextCueId = 1,
-		ActiveCue = nil,
-		CueSchedule = buildCueSchedule(duration, cueCount),
-		NextCueIndex = 1,
+		Hype = 1,
+		MicCap = Timing.cap(profile.Upgrades.MicSound or 0),
+		Lights = profile.Upgrades.LightsFX or 0,
+		LastHit = -math.huge,
+		Perfects = 0,
+		HitAttempts = 0,
+		RareFanId = nil,
+		RareArrivedAt = math.huge,
 	}
 	activeConcerts[player] = concert
 
-	PlotService.SetConcertActive(player, true, nowTime + duration, activeCelebId)
+	local deadline = Workspace:GetServerTimeNow() + duration
+	PlotService.SetConcertActive(player, true, deadline, activeCelebId)
+	task.delay(duration, finishConcert, player, concert)
 	-- Кодекс фанатов: на каждом концерте приходят 1–3 фаната (выше на высоких тирах сцены)
 	local arrivals = math.clamp(1 + math.floor((profile.Upgrades.Stage or 1) * 0.5), 1, 3)
-	FanCodexService.RollArrivals(player, arrivals)
+	task.delay(8, function()
+		if activeConcerts[player] == concert then
+			FanCodexService.RollArrivals(player, arrivals)
+		end
+	end)
 	emit(player, "Started", {
 		ConcertId = concertId,
 		CelebId = activeCelebId,
 		ProgramId = concert.ProgramId,
 		IsTutorial = isTutorial,
 		DurationSec = duration,
+		StartsAt = deadline - duration,
+		Lights = concert.Lights,
+		MicCap = concert.MicCap,
 		Attendance = attendance,
 		Capacity = capacity,
-		EndsAt = nowTime + duration,
+		EndsAt = deadline,
 		TotalCues = cueCount,
 	})
 	EconomyService.PushState(player, true)
 	return true, nil
 end
 
-function ConcertService.TapCue(player: Player, concertId: number, cueId: number): boolean
+function ConcertService.Hit(player: Player, concertId: number): boolean
 	local concert = activeConcerts[player]
-	if not concert or concert.ConcertId ~= concertId then
+	local session = DataService.GetSession(player)
+	if not concert or concert.ConcertId ~= concertId or not session then
 		return false
 	end
-	local cue = concert.ActiveCue
-	if not cue or cue.CueId ~= cueId then
-		return false
-	end
-	if cue.Used then
-		return false
-	end
-
 	local now = os.clock()
-	if now > cue.ExpiresAt then
-		cue.Used = true
-		emit(player, "CueResult", {
-			ConcertId = concert.ConcertId,
-			CueId = cue.CueId,
-			Success = false,
-			SuccessfulTaps = concert.SuccessfulTaps,
-		})
+	if now >= concert.EndsAt or now - concert.LastHit < Timing.Cooldown then
 		return false
 	end
+	concert.LastHit = now
+	concert.HitAttempts += 1
+	local elapsed =
+		math.max(0, now - concert.StartedAt - math.clamp(player:GetNetworkPing(), 0, 0.12))
+	local result, hype =
+		Timing.resolve(elapsed, concert.Lights, concertId, concert.Hype, concert.MicCap)
+	concert.Hype = hype
+	local profile = session.Profile
+	local def = CelebConfig.ById[concert.CelebId]
+	if result ~= "Miss" then
+		concert.SuccessfulTaps += 1
+		PlotService.PulseConcertLights(player, if result == "Perfect" then "FIRE" else "LIGHTS")
+		if result == "Perfect" then
+			concert.Perfects += 1
+			if def.Role == "Streaming" then
+				profile.OwnedCelebs[concert.CelebId].Listeners += math.clamp(2 + def.Tier, 3, 8)
+			elseif def.Role == "Studio" then
+				for _, artist in profile.OwnedCelebs do
+					if artist.State == "Studio" and artist.StudioFinishTime then
+						artist.StudioFinishTime = math.max(os.time(), artist.StudioFinishTime - 3)
+					end
+				end
+			end
+		end
+	end
+	if hype >= 2 and not concert.RareFanId then
+		local fan = FanCodexService.Pick(profile, hype, true)
+		if fan then
+			concert.RareFanId = fan.Id
+			concert.RareArrivedAt = now + 2.8
+			emit(player, "RareArrival", { ConcertId = concertId, FanId = fan.Id })
+		end
+	end
+	emit(player, "TimingResult", { ConcertId = concertId, Result = result, ShowHype = hype })
+	return result ~= "Miss"
+end
 
-	cue.Used = true
-	concert.SuccessfulTaps += 1
-	PlotService.PulseConcertLights(player, cue.Kind)
-	emit(player, "CueResult", {
-		ConcertId = concert.ConcertId,
-		CueId = cue.CueId,
-		Kind = cue.Kind,
-		Success = true,
-		ShowHype = 1 + concert.SuccessfulTaps * 0.25,
-		SuccessfulTaps = concert.SuccessfulTaps,
-	})
-	return true
+function ConcertService.ClaimGuest(player: Player, concertId: number): boolean
+	local concert = activeConcerts[player]
+	if
+		not concert
+		or concert.ConcertId ~= concertId
+		or not concert.RareFanId
+		or os.clock() < concert.RareArrivedAt
+	then
+		return false
+	end
+	local plot = PlotService.GetPlot(player)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not plot or not root or not root:IsA("BasePart") then
+		return false
+	end
+	if (plot.Model:GetPivot().Position - root.Position).Magnitude > 62 then
+		return false
+	end
+	return FanCodexService.Grant(player, concert.RareFanId)
 end
 
 function ConcertService.ClearPlayer(player: Player)
@@ -343,38 +381,9 @@ function ConcertService.StartLoop()
 			local now = os.clock()
 			for player, concert in activeConcerts do
 				if not player:IsDescendantOf(Players) then
-					activeConcerts[player] = nil
-				else
-					local elapsed = now - concert.StartedAt
-					-- Спавним триггеры FX по серверному расписанию
-					local nextIdx = concert.NextCueIndex
-					if
-						nextIdx <= #concert.CueSchedule
-						and elapsed >= concert.CueSchedule[nextIdx]
-					then
-						concert.NextCueIndex = nextIdx + 1
-						local cueId = concert.NextCueId
-						concert.NextCueId += 1
-						local kind = CUE_KINDS[((nextIdx - 1) % #CUE_KINDS) + 1]
-						local window = EconomyConfig.ConcertCueWindowSec
-							+ EconomyConfig.ConcertCuePingGraceSec
-						concert.ActiveCue = {
-							CueId = cueId,
-							Kind = kind,
-							ExpiresAt = now + window,
-							Used = false,
-						}
-						emit(player, "SpawnCue", {
-							ConcertId = concert.ConcertId,
-							CueId = cueId,
-							Kind = kind,
-							WindowSec = EconomyConfig.ConcertCueWindowSec,
-						})
-					end
-
-					if now >= concert.EndsAt then
-						finishConcert(player, concert)
-					end
+					ConcertService.ClearPlayer(player)
+				elseif now >= concert.EndsAt then
+					finishConcert(player, concert)
 				end
 			end
 		end

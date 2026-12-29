@@ -1,5 +1,24 @@
 --!nonstrict
 -- Streaming metrics come from the server. Chart samples are local to the current session.
+local CelebConfig = require(game:GetService("ReplicatedStorage").Shared.Config.CelebConfig)
+type Options = {
+	scroll: ScrollingFrame,
+	tr: (string, string) -> string,
+	fmt: (number, number?) -> string,
+	get: () -> any,
+	getSelected: () -> string?,
+	setSelected: (string) -> (),
+	artists: { CelebConfig.CelebDef },
+	byId: { [string]: CelebConfig.CelebDef },
+	name: (CelebConfig.CelebDef) -> string,
+	portrait: (Instance, string, UDim2, Color3, number) -> (ViewportFrame, Model?),
+	narrow: boolean,
+	columns: number,
+	portraitsOnly: boolean,
+	samples: { { T: number, P: number } },
+	buy: (string, number) -> (),
+	onStudio: () -> (),
+}
 local Dashboard = {}
 local function hex(s)
 	return Color3.fromHex(s)
@@ -229,7 +248,7 @@ local function graph(p, fmt, tr)
 	return render
 end
 
-function Dashboard.mount(o)
+function Dashboard.mount(o: Options)
 	local scroll, tr, fmt = o.scroll, o.tr, o.fmt
 	local state = o.get()
 	local money = function(n)
@@ -294,7 +313,7 @@ function Dashboard.mount(o)
 		label(
 			kpi,
 			"LifetimeCaption",
-			tr("Прослушивания за всё время", "All-time plays"),
+			tr("Прослушиваний / час", "Plays / hour"),
 			18,
 			64,
 			UDim2.new(0.51, -15, 0, 17),
@@ -334,20 +353,32 @@ function Dashboard.mount(o)
 		foot.TextWrapped = true
 		watch(function(s)
 			local m = s.Music
-			plays.Text = fmt(m.Plays)
+			plays.Text = fmt(m.PlaysPerHour or 0)
 			royalties.Text = rate(m.Rate)
-			local earned = 0
-			for _, a in m.Artists do
-				earned += moneyTotal(a)
-			end
-			foot.Text = tr("Релизы: ", "Releases: ")
+			foot.Text = tr("Треки: ", "Tracks: ")
 				.. m.Count
-				.. "    •    "
+				.. "/25"
+				.. "  •  "
 				.. tr("Слушатели: ", "Listeners: ")
 				.. fmt(m.Fans)
-				.. "    •    "
-				.. tr("Начислено: ", "Earned: ")
-				.. money(earned)
+				.. "  •  "
+				.. tr("Роялти: ", "Royalties: ")
+				.. string.format("×%.2f", m.RoyaltyMultiplier or 1)
+			local samples = o.samples
+			local n = #samples
+			local caption = kpi:FindFirstChild("LifetimeCaption")
+			if caption and caption:IsA("TextLabel") then
+				local change = ""
+				if n >= 3 then
+					local a, b, c = samples[n - 2], samples[n - 1], samples[n]
+					local prior = (b.P - a.P) / math.max(1, b.T - a.T)
+					local recent = (c.P - b.P) / math.max(1, c.T - b.T)
+					if prior > 0 then
+						change = string.format("  %+d%%", math.round((recent / prior - 1) * 100))
+					end
+				end
+				caption.Text = tr("Прослушиваний / час", "Plays / hour") .. change
+			end
 			chart(o.samples)
 		end)
 		local upgrades = panel(
@@ -372,21 +403,17 @@ function Dashboard.mount(o)
 			true
 		)
 		local names = {
-			Distribution = {
-				tr("Дистрибуция", "Distribution"),
-				tr("Стартовый охват", "Launch reach"),
-			},
 			Recommendations = {
-				tr("Рекомендации", "Recommendations"),
+				tr("Алгоритм волна", "Wave algorithm"),
 				tr("Прослушивания", "Plays"),
 			},
-			Marketing = {
-				tr("Маркетинг", "Marketing"),
-				tr("Эффект промо", "Promo impact"),
-			},
 			Monetization = {
-				tr("Монетизация", "Monetization"),
-				tr("Ставка роялти", "Royalty rate"),
+				tr("Топ-плейлисты", "Top playlists"),
+				tr("Роялти", "Royalties"),
+			},
+			Marketing = {
+				tr("Баннер главной", "Home banner"),
+				tr("Слушатели и редкие фанаты", "Listeners and rare fans"),
 			},
 		}
 		for i, u in state.Music.Upgrades do
@@ -395,7 +422,7 @@ function Dashboard.mount(o)
 			if not copy then
 				continue
 			end
-			local y = 36 + (i - 1) * 47
+			local y = 36 + (i - 1) * 59
 			local item = frame(upgrades, key, UDim2.new(1, -32, 0, 44), 0, 16, y)
 			local title =
 				label(item, "Title", "", 0, 0, UDim2.new(1, -83, 0, 18), 18, 13, C.ink, true)
@@ -513,6 +540,30 @@ function Dashboard.mount(o)
 			label(card, "Plays", "", 8, 107, UDim2.new(1, -16, 0, 16), 16, 10, C.muted, false)
 		local r =
 			label(card, "Royalties", "", 8, 125, UDim2.new(1, -16, 0, 17), 17, 11, C.green, true)
+		local lock =
+			label(card, "Lock", "🔒", 4, 4, UDim2.fromOffset(23, 23), 23, 11, C.ink, true)
+		local bars: { Frame } = {}
+		for i = 1, 4 do
+			local bar = frame(card, "Equalizer" .. i, UDim2.fromOffset(2, 4), 0, 0, 0, C.green, 1)
+			bar.AnchorPoint, bar.Position =
+				Vector2.new(1, 1), UDim2.new(1, -8 - (4 - i) * 4, 0, 123)
+			bars[i] = bar
+		end
+		task.spawn(function()
+			while card.Parent do
+				local enabled = card:GetAttribute("Equalizer") == true
+				for i, bar in bars do
+					bar.Size = UDim2.fromOffset(
+						2,
+						if enabled
+							then 3 + math.floor(math.abs(math.sin(os.clock() * 6 + i * 1.6)) * 8)
+							else 2
+					)
+					bar.BackgroundTransparency = if enabled then 0 else 0.7
+				end
+				task.wait(0.13)
+			end
+		end)
 		local hit = Instance.new("TextButton")
 		hit.Name = "SelectArtist"
 		hit.Text = ""
@@ -543,6 +594,12 @@ function Dashboard.mount(o)
 		end)
 		watch(function(s)
 			local a = s.Music.Artists[id]
+			local artist = s.OwnedCelebs[id]
+			lock.Visible = artist == nil
+			card:SetAttribute(
+				"Equalizer",
+				artist ~= nil and (artist.State == "OnStage" or a ~= nil and a.Rate > 0)
+			)
 			plays.Text = if a
 				then fmt(a.Plays) .. tr(" просл.", " plays")
 				else tr("Нет контракта", "Not signed")
@@ -571,10 +628,9 @@ function Dashboard.mount(o)
 				a.Rate
 			) .. "   •   " .. tr("Начислено: ", "Earned: ") .. money(moneyTotal(a)) .. "   •   " .. fmt(
 				a.Count
-			) .. tr(" релизов", " releases") .. "   •   " .. fmt(d and d.Listeners or 0) .. tr(
-				" слушателей",
-				" listeners"
-			)
+			) .. "/5" .. tr(" релизов", " releases") .. "   •   " .. fmt(
+				d and d.Listeners or 0
+			) .. tr(" слушателей", " listeners")
 			else tr(
 				"Подпиши артиста, чтобы открыть его статистику.",
 				"Sign this artist to unlock their statistics."

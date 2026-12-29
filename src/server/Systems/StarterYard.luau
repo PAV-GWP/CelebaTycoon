@@ -1,6 +1,7 @@
 --!strict
 -- Local +Z faces the boulevard. Never move the gate or adjacent plots.
 local Yard = {}
+local Dusk = require(game:GetService("ReplicatedStorage").Shared.Systems.DuskLighting)
 local v, cf, rot = Vector3.new, CFrame.new, CFrame.Angles
 local lumber = Enum.Material.Wood
 local steel = Enum.Material.Metal
@@ -23,6 +24,10 @@ local function part(
 	p.CFrame = frame
 	p.Color = color
 	p.Material = material
+	p.CastShadow = solid == true
+	if material == Enum.Material.Neon then
+		p.Color = Dusk.neon(color)
+	end
 	p.Anchored = true
 	p.CanCollide = solid == true
 	p.CanTouch = false
@@ -45,7 +50,7 @@ local function workLight(parent: Instance, at: CFrame)
 	globe.Shape = Enum.PartType.Ball
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromHex("FFDCAB")
-	light.Brightness = 1.3
+	light.Brightness = 0.95
 	light.Range = 18
 	light.Shadows = false
 	light.Parent = globe
@@ -75,11 +80,14 @@ end
 function Yard.build(origin: CFrame): Folder
 	local kit = Instance.new("Folder")
 	kit.Name = "FirstGig"
+	local pallets = Instance.new("Folder")
+	pallets.Name = "Pallets"
+	pallets.Parent = kit
 	for i = 1, 2 do
 		for j = 1, 2 do
 			local at = origin * cf((i - 1.5) * 6.15, 0, -4 + (j - 1.5) * 4.72)
-			pallet(kit, at, i + j)
-			pallet(kit, at * cf(0.04, 0.71, 0.02) * rot(0, math.rad(i - j), 0), i * 2 + j)
+			pallet(pallets, at, i + j)
+			pallet(pallets, at * cf(0.04, 0.71, 0.02) * rot(0, math.rad(i - j), 0), i * 2 + j)
 		end
 	end
 	for _, x in { -7.2, 7.2 } do
@@ -147,6 +155,46 @@ local function fence(parent: Instance, origin: CFrame, a: Vector3, b: Vector3)
 	local w = (b - a).Magnitude / n
 	local frame = origin * CFrame.lookAt(a, b) * rot(0, math.pi / 2, 0)
 	local height = 6.1
+	if parent:GetAttribute("Iron") then
+		for i = 0, n - 1 do
+			local center = frame * cf((i + 0.5) * w, 0, 0)
+			part(
+				parent,
+				"BrickPier",
+				v(0.8, 6.35, 0.8),
+				center * cf(-w / 2, 3.175, 0),
+				brown,
+				Enum.Material.Brick,
+				true
+			)
+			part(parent, "Cap", v(0.94, 0.23, 0.94), center * cf(-w / 2, 6.42, 0), iron, steel)
+			local panel = part(
+				parent,
+				"IronFence",
+				v(w, 5.8, 0.22),
+				center * cf(0, 2.9, 0),
+				iron,
+				steel,
+				true
+			)
+			panel.Transparency = 1
+			panel.CastShadow = false
+			for _, y in { 0.45, 5.25 } do
+				part(parent, "Rail", v(w, 0.21, 0.23), center * cf(0, y, 0), iron, steel)
+			end
+			for j = 1, 5 do
+				part(
+					parent,
+					"IronBar",
+					v(0.14, 5.6, 0.15),
+					center * cf(w * (j / 6 - 0.5), 2.95, 0),
+					iron,
+					steel
+				)
+			end
+		end
+		return
+	end
 	for i = 0, n - 1 do
 		local center = frame * cf((i + 0.5) * w, 0, 0)
 		part(
@@ -205,6 +253,7 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 	if level < 5 then
 		local panels = Instance.new("Folder")
 		panels.Name = "TemporaryFence"
+		panels:SetAttribute("Iron", level >= 2)
 		local l, r, z = 0.36 - left, right - 0.36, 0.36 - rear
 		fence(panels, origin, v(l, 0, z), v(r, 0, z))
 		fence(panels, origin, v(l, 0, z), v(l, 0, 35.6))

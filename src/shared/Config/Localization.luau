@@ -51,6 +51,7 @@ local DICT: { [string]: Entry } = {
 	TAB_MUSIC = { RU = "Спотикайф", EN = "Spotikaif" },
 	TAB_ARTISTS = { RU = "Артисты", EN = "Artists" },
 	TAB_CAREER = { RU = "Карьера", EN = "Career" },
+	TAB_CODEX = { RU = "Кодекс фанатов", EN = "Fan Codex" },
 	TAB_VENUE = { RU = "Площадка", EN = "Venue" },
 	TAB_STYLE = { RU = "Стиль", EN = "Style" },
 	TAB_SHOP = { RU = "Магазин", EN = "Shop" },

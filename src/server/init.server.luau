@@ -184,14 +184,18 @@ bind(Remotes.C2S.StartConcert, function(player: Player, rawProgram: unknown)
 	ConcertService.StartConcert(player, program)
 end)
 
-bind(Remotes.C2S.TapConcertCue, function(player: Player, rawConcertId: unknown, rawCueId: unknown)
-	local concertId = Validation.IsPositiveInt(rawConcertId)
-	local cueId = Validation.IsPositiveInt(rawCueId)
-	if concertId and cueId then
-		ConcertService.TapCue(player, concertId, cueId)
+bind(Remotes.C2S.ConcertHit, function(player: Player, rawConcertId: unknown)
+	local id = Validation.IsPositiveInt(rawConcertId)
+	if id then
+		ConcertService.Hit(player, id)
 	end
 end)
-
+bind(Remotes.C2S.ClaimConcertGuest, function(player: Player, rawConcertId: unknown)
+	local id = Validation.IsPositiveInt(rawConcertId)
+	if id then
+		ConcertService.ClaimGuest(player, id)
+	end
+end)
 bind(Remotes.C2S.ClaimCodexReward, function(player: Player, rawFanId: unknown)
 	local fanId = Validation.IsFanCodexId(rawFanId)
 	if fanId then

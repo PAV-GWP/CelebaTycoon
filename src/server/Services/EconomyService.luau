@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Streaming = require(script.Parent.Streaming)
 local Shared = ReplicatedStorage.Shared
 local CelebConfig = require(Shared.Config.CelebConfig)
+local FanCodexConfig = require(Shared.Config.FanCodexConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local UpgradeConfig = require(Shared.Config.UpgradeConfig)
@@ -77,7 +78,8 @@ local function music(
 	cap: number
 ): any
 	local level = LevelService.GetLevelDef(profile)
-	local bonus = level.PassiveBonus
+	local bonus = FanCodexConfig.PassiveBonus(profile.ClaimedCodexRewards)
+		+ level.PassiveBonus
 		+ level.GlobalBonus
 		+ EconomyService.GetUpgradeBonus(profile, "MicSound")
 		+ EconomyService.GetUpgradeBonus(profile, "Cars")
@@ -95,7 +97,9 @@ end
 function EconomyService.MusicAction(player: Player, op: string, id: string, index: number)
 	local session = DataService.GetSession(player)
 	if
-		session and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time())
+		session
+		and (op ~= "Upgrade" or session.Profile.OwnedCelebs.twelve_twelve ~= nil)
+		and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time())
 	then
 		LevelService.SyncLeaderstats(player, session.Profile)
 		EconomyService.PushState(player, true)
@@ -119,6 +123,8 @@ function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
 		OnboardingStep = profile.OnboardingStep,
 		TrashCleared = profile.TrashCleared,
 		Upgrades = profile.Upgrades,
+		-- Recomputed from persisted purchases, including pre-gate profiles.
+		MaxArena = UpgradeConfig.StageStatus(profile.Upgrades).MaxArena,
 		OwnedCelebs = profile.OwnedCelebs,
 		ActiveStageCeleb = profile.ActiveStageCeleb,
 		Customization = profile.Customization,
@@ -293,38 +299,54 @@ function EconomyService.CollectRegister(player: Player, requireDistance: boolean
 	return true
 end
 
-function EconomyService.BuyUpgrade(player: Player, upgradeId: UpgradeConfig.UpgradeId): boolean
+function EconomyService.BuyUpgrade(
+	player: Player,
+	upgradeId: UpgradeConfig.UpgradeId
+): (boolean, string?)
 	local session = DataService.GetSession(player)
 	if not session then
-		return false
+		return false, "NoSession"
 	end
 	local profile = session.Profile
 	local def = UpgradeConfig.ById[upgradeId]
+	if not def then
+		return false, "InvalidUpgrade"
+	end
 	local current = profile.Upgrades[upgradeId]
 	if current >= def.MaxLevel then
-		return false
+		return false, "MaxLevel"
+	end
+	local status = UpgradeConfig.StageStatus(profile.Upgrades)
+	if upgradeId == "Stage" then
+		if not status.Complete then
+			EconomyService.Notify(
+				player,
+				"MissingStageComponents",
+				{ count = status.Count, total = status.Total }
+			)
+			return false, "MissingStageComponents"
+		end
+	elseif current >= (status.Limits[upgradeId] or 0) then
+		return false, "LockedStage"
+	end
+	if not profile.OwnedCelebs.twelve_twelve then
+		return false, "HireFirst"
 	end
 	local price = def.Prices[current + 1]
 	if not price or not EconomyMath.isFinite(price) or price < 0 then
-		return false
+		return false, "InvalidPrice"
 	end
 	if profile.Cash < price then
-		return false
+		return false, "InsufficientCash"
 	end
 
-	-- Атомарно без yield
+	-- No yield between validation and debit. Existing levels are never reset.
 	profile.Cash -= price
 	local nextLvl = current + 1
 	profile.Upgrades[upgradeId] = nextLvl
-
-	if upgradeId == "Stage" and nextLvl >= 2 and profile.OnboardingStep == 4 then
+	if upgradeId == "Stage" and profile.OnboardingStep == 4 then
 		profile.OnboardingStep = 5
 	end
-	if upgradeId == "MicSound" and nextLvl >= 1 and profile.OnboardingStep < 2 then
-		profile.OnboardingStep = 2
-		Analytics.LogOnboardingStep(player, "FirstMic")
-	end
-
 	local xpGain = if price == 0 then 0 else EconomyConfig.XpPerUpgradeLevel * nextLvl
 	local leveled = LevelService.AddXp(player, profile, xpGain)
 	PlotService.ApplyProfileVisuals(player, profile)
@@ -332,7 +354,7 @@ function EconomyService.BuyUpgrade(player: Player, upgradeId: UpgradeConfig.Upgr
 		EconomyService.Notify(player, "NOTIFY_LEVEL_UP")
 	end
 	EconomyService.PushState(player, true)
-	return true
+	return true, nil
 end
 
 function EconomyService.BuyPrBoost(player: Player): boolean
@@ -474,10 +496,7 @@ function EconomyService.StartPassiveLoop()
 						then
 							EconomyService.CollectRegister(player, false)
 						end
-						if plot.RegisterLabel then
-							plot.RegisterLabel.Text = "$"
-								.. EconomyMath.formatNumber(math.floor(profile.RegisterCash))
-						end
+						PlotService.UpdateRegister(player, profile.RegisterCash)
 					end
 					EconomyService.PushState(player, false)
 				end

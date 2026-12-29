@@ -20,3 +20,4 @@ Thumbs.db
 .vscode/
 
 !assets/CustomAssets/**/*.rbxmx
+!assets/CustomAssets/Upgrades/**/*.rbxmx

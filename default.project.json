@@ -4,6 +4,7 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
       "Shared": {
         "$path": "src/shared"
       },
@@ -11,6 +12,7 @@
         "$className": "Folder"
       },
       "CustomAssets": {
+        "$ignoreUnknownInstances": true,
         "$path": "assets/CustomAssets"
       }
     },
@@ -33,6 +35,96 @@
       "$className": "Workspace",
       "CelebaCityDecor": {
         "$path": "assets/CelebaCityDecor.rbxmx"
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "ClockTime": 18.15,
+        "Brightness": 1.65,
+        "ExposureCompensation": -0.15,
+        "EnvironmentDiffuseScale": 0.65,
+        "Ambient": [
+          0.24313725490196078,
+          0.22745098039215686,
+          0.33725490196078434
+        ],
+        "OutdoorAmbient": [
+          0.3764705882352941,
+          0.35294117647058826,
+          0.47843137254901963
+        ],
+        "GeographicLatitude": 28,
+        "EnvironmentSpecularScale": 0.45,
+        "ColorShift_Top": [
+          0.9215686274509803,
+          0.6470588235294118,
+          0.7647058823529411
+        ],
+        "ColorShift_Bottom": [
+          0.22745098039215686,
+          0.20392156862745098,
+          0.3333333333333333
+        ]
+      },
+      "CelebaTwilight": {
+        "$className": "Sky",
+        "$properties": {
+          "CelestialBodiesShown": false,
+          "StarCount": 0,
+          "SkyboxBk": "rbxassetid://264908339",
+          "SkyboxDn": "rbxassetid://264907909",
+          "SkyboxFt": "rbxassetid://264909420",
+          "SkyboxLf": "rbxassetid://264909758",
+          "SkyboxRt": "rbxassetid://264908886",
+          "SkyboxUp": "rbxassetid://264907379"
+        }
+      },
+      "CelebaBloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.14,
+          "Size": 14,
+          "Threshold": 1.85
+        }
+      },
+      "CelebaAtmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.18,
+          "Offset": 0.2,
+          "Color": [
+            0.7647058823529411,
+            0.6078431372549019,
+            0.7843137254901961
+          ],
+          "Decay": [
+            0.3607843137254902,
+            0.2823529411764706,
+            0.5098039215686274
+          ],
+          "Glare": 0.15,
+          "Haze": 0.9
+        }
+      },
+      "CelebaColor": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0,
+          "Contrast": 0.08,
+          "Saturation": 0.12,
+          "TintColor": [
+            0.9725490196078431,
+            0.9490196078431372,
+            1.0
+          ]
+        }
+      }
+    },
+    "MaterialService": {
+      "$className": "MaterialService",
+      "$properties": {
+        "Use2022Materials": true
       }
     }
   }

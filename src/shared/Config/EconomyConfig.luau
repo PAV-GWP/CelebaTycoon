@@ -37,7 +37,7 @@ local CONCERT_PROGRAMS: { [ConcertProgramId]: ConcertProgramDef } = {
 local TRASH_IDS = table.freeze({ "Trash_1", "Trash_2", "Trash_3" })
 
 local EconomyConfig = {
-	SchemaVersion = 2,
+	SchemaVersion = 3,
 	DataStoreName = "CelebaTycoon_PlayerData_v1",
 	StudioUseMockIfNoApi = true,
 

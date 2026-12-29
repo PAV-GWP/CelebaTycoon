@@ -45,7 +45,7 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 	if clearedCount < #EconomyConfig.TrashIds and profile.OnboardingStep < 2 then
 		return {
 			Id = "prep_venue",
-			TitleRu = "Собери оборудование",
+			TitleRu = "Подготовь площадку",
 			TitleEn = "Collect stage gear",
 			SubRu = "Микрофон, планшет и кабель. Нажми E или коснись подсказки.",
 			SubEn = "Mic, tablet and cable. Press E or tap the prompt.",
@@ -107,8 +107,8 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 				Id = "first_concert_fx",
 				TitleRu = "Поймай момент FX",
 				TitleEn = "Time your FX",
-				SubRu = "Каждое попадание +25% к хайпу шоу",
-				SubEn = "Each hit boosts show hype +25%",
+				SubRu = "Жми, когда метка в цветной зоне",
+				SubEn = "Tap when the marker reaches the colored zone",
 				Progress = 1,
 				Target = 1,
 				StatusRu = "LIVE ШОУ",
@@ -121,10 +121,10 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		end
 		return {
 			Id = "first_concert",
-			TitleRu = "Начни шоу у пульта",
-			TitleEn = "Start at the stage desk",
-			SubRu = "Подойди к пульту или запусти шоу здесь",
-			SubEn = "Go to the desk or start here",
+			TitleRu = "Запусти первый концерт",
+			TitleEn = "Start your first concert",
+			SubRu = "Нажми C или используй подсказку у пульта",
+			SubEn = "Press C or use the stage desk prompt",
 			Progress = 0,
 			Target = 1,
 			StatusRu = "Готово!",
@@ -143,8 +143,8 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 	then
 		return {
 			Id = "collect_show",
-			TitleRu = "Касса у входа",
-			TitleEn = "Entrance till",
+			TitleRu = "Забери выручку из кассы",
+			TitleEn = "Collect the show takings",
 			SubRu = "Подойди к кассе за выручкой",
 			SubEn = "Walk to the till to collect",
 			Progress = 0,
@@ -155,14 +155,48 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 			Ready = true,
 		}
 	end
+	local status = UpgradeConfig.StageStatus(profile.Upgrades)
+	local item = status.NextItem
+	if item then
+		local stage = profile.Upgrades.Stage
+		local price = UpgradeConfig.ById[item.Branch].Prices[item.Level]
+		local ready = profile.Cash >= price
+		local collect = not ready and profile.RegisterCash + profile.Cash >= price
+		return {
+			Id = if status.Complete then "stage_upgrade" else "stage_item",
+			TitleRu = if status.Complete
+				then "Улучши сцену до этапа " .. item.Level
+				else "Этап " .. stage .. " · " .. item.DisplayName,
+			TitleEn = if status.Complete
+				then "Upgrade to stage " .. item.Level
+				else "Stage " .. stage .. " · " .. item.NameEn,
+			SubRu = if ready
+				then "Планшет → Площадка"
+				elseif collect then "Забери деньги в кассе"
+				else "Повтори шоу и забери выручку",
+			SubEn = if ready
+				then "Tablet → Venue"
+				elseif collect then "Collect from the till"
+				else "Play more shows and collect",
+			Progress = status.Count,
+			Target = status.Total,
+			StatusRu = if ready
+				then "Можно купить"
+				else "Не хватает $" .. math.ceil(price - profile.Cash),
+			StatusEn = if ready then "Ready" else "Need $" .. math.ceil(price - profile.Cash),
+			ActionTab = "Venue",
+			Price = price,
+			Ready = ready,
+		}
+	end
 	local debut = profile.OwnedCelebs.twelve_twelve
 	if debut and debut.TracksReleased == 0 then
 		return {
 			Id = "release",
-			TitleRu = "Выпусти первый трек",
-			TitleEn = "Drop your first song",
-			SubRu = "Спотикайф → Студия • запись бесплатна",
-			SubEn = "Spotikaif → Studio • recording is free",
+			TitleRu = "Открой Спотикайф",
+			TitleEn = "Open Spotikaif",
+			SubRu = "Запиши первый трек или улучши площадку",
+			SubEn = "Record your first track or upgrade the venue",
 			Progress = 0,
 			Target = 1,
 			StatusRu = "Студия",

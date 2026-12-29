@@ -91,13 +91,6 @@ function AudioController.ApplySettings(newMusicVol: number, newSfxVol: number, i
 	AudioZoneController.ApplySettings(newMusicVol, isMuted)
 end
 
-function AudioController.SetConcertActive(active: boolean, _celebId: string?)
-	-- Реальный старт/стоп треков теперь управляется атрибутами плота в AudioZoneController!
-	if not active then
-		AudioZoneController.ForceStopConcert(0.5)
-	end
-end
-
 function AudioController.GetSfxVolume(): number
 	return if muted then 0 else sfxVolume
 end

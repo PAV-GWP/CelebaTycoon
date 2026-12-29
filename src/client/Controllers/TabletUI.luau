@@ -28,6 +28,7 @@ export type TabId =
 	"Home"
 	| "Artists"
 	| "Career"
+	| "Codex"
 	| "Venue"
 	| "Style"
 	| "Shop"
@@ -101,6 +102,7 @@ local ROLE_PILL: { [string]: { Bg: Color3, Fg: Color3 } } = {
 	Studio = { Bg = P.CyanSoft, Fg = P.Cyan },
 }
 
+local VenueView = require(script.Parent.VenueView)
 local TabletUI = {}
 
 local function rc(parent: GuiObject, radius: number)
@@ -412,7 +414,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	local dock = Instance.new("ScrollingFrame")
 	dock.Name = "LeftDock"
 	dock.Size = UDim2.new(0, 68, 1, -24)
-	dock.CanvasSize = UDim2.fromOffset(0, 520)
+	dock.CanvasSize = UDim2.fromOffset(0, 592)
 	dock.ScrollBarThickness = 2
 	dock.BackgroundColor3 = P.Surface
 	dock.BorderSizePixel = 0
@@ -439,6 +441,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		{ Id = "Music", Icon = "♫", Bg = P.Green, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Style", Icon = "🎨", Bg = P.Orange, Fg = Color3.new(1, 1, 1) },
 		{ Id = "Shop", Icon = "🛒", Bg = P.Rose, Fg = Color3.new(1, 1, 1) },
+		{ Id = "Codex", Icon = "✦", Bg = P.BlueSoft, Fg = P.BlueText },
 		{ Id = "Settings", Icon = "⚙", Bg = P.Soft, Fg = P.Muted },
 	}
 	local dockCareerBadge: TextLabel? = nil
@@ -457,7 +460,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	)
 	langPill.AnchorPoint = Vector2.new(0.5, 1)
-	langPill.Position = UDim2.new(0.5, 0, 0, 505)
+	langPill.Position = UDim2.new(0.5, 0, 0, 564)
 	langPill.TextSize = 11
 
 	-- ===== Top Bar (status + clean circular X close) =====
@@ -504,7 +507,11 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	contentArea.ClipsDescendants = true
 	contentArea.Parent = screen
 
+	local rotateVenue: (() -> ())? = nil
+	local refreshVenue: ((number) -> ())? = nil
 	local function clearContent()
+		rotateVenue = nil
+		refreshVenue = nil
 		heroClone = nil
 		gridCareerBadge = nil
 		for _, ch in contentArea:GetChildren() do
@@ -585,13 +592,14 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				{ "Artists", "Music" },
 				{ "Venue", "Career" },
 				{ "Style", "Shop" },
-				{ "Settings" },
+				{ "Settings", "Codex" },
 			}
 			local keys = {
 				Artists = "TAB_ARTISTS",
 				Music = "TAB_MUSIC",
 				Venue = "TAB_VENUE",
 				Career = "TAB_CAREER",
+				Codex = "TAB_CODEX",
 				Style = "TAB_STYLE",
 				Shop = "TAB_SHOP",
 				Settings = "BTN_SETTINGS",
@@ -1143,6 +1151,21 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		streamApp.AnchorPoint = Vector2.new(0, 1)
 		streamApp.Position = UDim2.new(0, 15, 1, -14)
 		st(streamApp, P.Hairline, 1)
+		local codexApp = makeBtn(
+			appsCard,
+			"App_Codex",
+			Localization.Get(currentLang, "TAB_CODEX"),
+			UDim2.fromOffset(128, 28),
+			P.BlueSoft,
+			P.BlueText,
+			9,
+			function()
+				selectTab("Codex", true)
+			end
+		)
+		codexApp.AnchorPoint = Vector2.new(1, 0)
+		codexApp.Position = UDim2.new(1, -14, 0, 6)
+		st(codexApp, P.Hairline, 1)
 		local function textAt(
 			parent: Instance,
 			value: string,
@@ -1702,6 +1725,21 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 
 	local function buildCareer()
 		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_CAREER"))
+		if currentState.MaxArena then
+			local trophy = Instance.new("TextLabel")
+			trophy.Name = "ArenaTrophy"
+			trophy.Size = UDim2.new(1, -4, 0, 64)
+			trophy.BackgroundColor3 = P.AmberSoft
+			trophy.TextColor3 = P.AmberText
+			trophy.Text = if currentLang == "RU"
+				then "🏆  МАКСИМАЛЬНАЯ АРЕНА ★"
+				else "🏆  MAX ARENA ★"
+			trophy.Font = Enum.Font.GothamBlack
+			trophy.TextSize = 16
+			rc(trophy, 16)
+			st(trophy, P.Hairline, 1)
+			trophy.Parent = scroll
+		end
 		for order, lvlDef in LevelConfig.List do
 			local unlocked = currentState.ManagerLevel >= lvlDef.Level
 			local claimed = currentState.ClaimedLevels[tostring(lvlDef.Level)] == true
@@ -1771,8 +1809,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			btn.AnchorPoint = Vector2.new(1, 0.5)
 			btn.Position = UDim2.new(1, -14, 0.5, 0)
 		end
+	end
 
-		-- === Секция Кодекса фанатов (22 уникальных фаната по 4 редкостям) ===
+	local function buildCodex()
+		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_CODEX"))
 		local unlockedFans = currentState.UnlockedFans or {}
 		local claimedCodex = currentState.ClaimedCodexRewards or {}
 		local unlockedCount = 0
@@ -1819,7 +1859,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			strip.Parent = fCard
 
 			local fn = Instance.new("TextLabel")
-			fn.Size = UDim2.new(1, -190, 0, 22)
+			fn.Size = UDim2.new(1, -135, 0, 22)
 			fn.Position = UDim2.fromOffset(16, 9)
 			fn.BackgroundTransparency = 1
 			fn.Font = Enum.Font.GothamBold
@@ -1832,7 +1872,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			fn.Parent = fCard
 
 			local sub = Instance.new("TextLabel")
-			sub.Size = UDim2.new(1, -190, 0, 18)
+			sub.Size = UDim2.new(1, -135, 0, 18)
 			sub.Position = UDim2.fromOffset(16, 31)
 			sub.BackgroundTransparency = 1
 			sub.Font = Enum.Font.GothamMedium
@@ -1840,13 +1880,18 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			sub.TextColor3 = if got then rarCol else P.Muted
 			sub.TextXAlignment = Enum.TextXAlignment.Left
 			sub.Text = string.format(
-				"%s • %s • Lv.%d+",
+				"%s • x%.1f",
 				if currentLang == "RU"
 					then FanCodexConfig.RarityLabelsRu[def.Rarity]
 					else FanCodexConfig.RarityLabelsEn[def.Rarity],
-				def.FavoriteArtistId,
-				def.MinVenueLevel
+				FanCodexConfig.MinimumHype[def.Rarity]
 			)
+			sub.TextScaled = true
+			local sizeLimit = Instance.new("UITextSizeConstraint")
+			sizeLimit.MaxTextSize, sizeLimit.Parent = 11, sub
+			fn.TextScaled = true
+			local nameLimit = Instance.new("UITextSizeConstraint")
+			nameLimit.MaxTextSize, nameLimit.Parent = 14, fn
 			sub.Parent = fCard
 
 			local fBtn = makeBtn(
@@ -1872,75 +1917,31 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	end
 
 	local function buildVenue()
-		local scroll = makeSubPage(Localization.Get(currentLang, "TAB_VENUE"))
-		for order, upgradeId in UpgradeConfig.Order do
-			local def = UpgradeConfig.ById[upgradeId]
-			local cur = currentState.Upgrades[upgradeId]
-			local isMax = cur >= def.MaxLevel
-			local price = if isMax then 0 else def.Prices[cur + 1]
-			local canAfford = (not isMax) and currentState.Cash >= price
-
-			local card =
-				makeSurface(scroll, "UpgCard_" .. upgradeId, UDim2.new(1, -4, 0, 70), P.Surface, 16)
-			card.LayoutOrder = order
-
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(1, -210, 0, 24)
-			nameLbl.Position = UDim2.fromOffset(18, 12)
-			nameLbl.BackgroundTransparency = 1
-			nameLbl.Font = Enum.Font.GothamBlack
-			nameLbl.TextSize = 15
-			nameLbl.TextColor3 = P.Text
-			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-			nameLbl.Text = Localization.Get(currentLang, def.NameKey)
-			nameLbl.Parent = card
-
-			local dots = Instance.new("Frame")
-			dots.Size = UDim2.fromOffset(200, 14)
-			dots.Position = UDim2.fromOffset(18, 42)
-			dots.BackgroundTransparency = 1
-			dots.Parent = card
-			local dl = Instance.new("UIListLayout")
-			dl.FillDirection = Enum.FillDirection.Horizontal
-			dl.Padding = UDim.new(0, 6)
-			dl.Parent = dots
-			for l = 1, def.MaxLevel do
-				local dot = Instance.new("Frame")
-				dot.Size = UDim2.fromOffset(26, 7)
-				dot.BackgroundColor3 = if l <= cur then P.Green else P.Soft
-				rc(dot, 4)
-				dot.Parent = dots
-			end
-
-			local btn = makeBtn(
-				card,
-				"Upg_" .. upgradeId,
-				if isMax
-					then "MAX"
-					else string.format(
-						"%d→%d  •  $%s",
-						cur,
-						cur + 1,
-						EconomyMath.formatNumber(price)
-					),
-				UDim2.fromOffset(162, 42),
-				if isMax then P.AmberSoft elseif canAfford then P.Green else P.Soft,
-				if isMax then P.AmberText elseif canAfford then Color3.new(1, 1, 1) else P.Muted,
-				12,
-				function()
-					if not isMax then
-						callbacks.BuyUpgrade(upgradeId)
-					end
-				end
-			)
-			btn.AnchorPoint = Vector2.new(1, 0.5)
-			btn.Position = UDim2.new(1, -14, 0.5, 0)
+		local narrow = layoutKey:sub(-1) == "2"
+		local scroll = makeSubPage("")
+		local header = contentArea:FindFirstChild("SubHeader")
+		if header then
+			header:Destroy()
 		end
-
-		local prCard = makeSurface(scroll, "PrBoostCard", UDim2.new(1, -4, 0, 72), P.BlueSoft, 16)
+		rotateVenue, refreshVenue = VenueView.mount(
+			contentArea,
+			scroll,
+			currentState,
+			currentLang == "RU",
+			callbacks.BuyUpgrade,
+			compact,
+			narrow
+		)
+		local prCard = makeSurface(
+			scroll,
+			"PrBoostCard",
+			UDim2.new(1, -4, 0, if narrow then 120 else 72),
+			P.BlueSoft,
+			16
+		)
 		prCard.LayoutOrder = 99
 		local prTitle = Instance.new("TextLabel")
-		prTitle.Size = UDim2.new(1, -210, 0, 22)
+		prTitle.Size = UDim2.new(1, if narrow then -30 else -210, 0, 22)
 		prTitle.Position = UDim2.fromOffset(18, 13)
 		prTitle.BackgroundTransparency = 1
 		prTitle.Font = Enum.Font.GothamBlack
@@ -1948,9 +1949,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		prTitle.TextColor3 = P.BlueText
 		prTitle.TextXAlignment = Enum.TextXAlignment.Left
 		prTitle.Text = "📣 " .. Localization.Get(currentLang, "BTN_PR_BOOST")
+		prTitle.TextScaled = narrow
 		prTitle.Parent = prCard
 		local prSub = Instance.new("TextLabel")
-		prSub.Size = UDim2.new(1, -210, 0, 18)
+		prSub.Size = UDim2.new(1, if narrow then -30 else -210, 0, 18)
 		prSub.Position = UDim2.fromOffset(18, 38)
 		prSub.BackgroundTransparency = 1
 		prSub.Font = Enum.Font.GothamMedium
@@ -1962,6 +1964,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			EconomyConfig.PrBoostXpReward,
 			EconomyConfig.PrBoostListenersReward
 		)
+		prSub.TextScaled = narrow
 		prSub.Parent = prCard
 		local prCost = currentState.PrBoostCost or 500
 		local prBtn = makeBtn(
@@ -1977,7 +1980,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			end
 		)
 		prBtn.AnchorPoint = Vector2.new(1, 0.5)
-		prBtn.Position = UDim2.new(1, -14, 0.5, 0)
+		prBtn.Position = if narrow then UDim2.new(1, -10, 1, -31) else UDim2.new(1, -14, 0.5, 0)
+		if narrow then
+			prBtn.Size = UDim2.new(1, -20, 0, 42)
+		end
 	end
 
 	local function buildStyle()
@@ -2368,16 +2374,14 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			if page == 5 then
 				local labels = if ru
 					then {
-						"Дистрибуция • стартовый охват",
-						"Рекомендации • прослушивания",
-						"Маркетинг • эффект промо",
-						"Монетизация • ставка за стрим",
+						"Алгоритм волна • прослушивания",
+						"Топ-плейлисты • роялти",
+						"Баннер главной • слушатели",
 					}
 					else {
-						"Distribution • launch reach",
-						"Recommendations • plays",
-						"Marketing • promotion impact",
-						"Monetization • royalty rate",
+						"Wave algorithm • plays",
+						"Top playlists • royalties",
+						"Home banner • listeners",
 					}
 				for i, u in m.Upgrades do
 					row(
@@ -2593,6 +2597,8 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			buildArtists()
 		elseif tab == "Career" then
 			buildCareer()
+		elseif tab == "Codex" then
+			buildCodex()
 		elseif tab == "Venue" then
 			buildVenue()
 		elseif tab == "Style" then
@@ -2719,6 +2725,10 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					else os.date("%H:%M") .. "  •  " .. (if currentLang == "RU"
 						then "Селеба Сити"
 						else "Celeba City")
+				local rotate = rotateVenue
+				if rotate then
+					rotate()
+				end
 				local hc = heroClone
 				if hc and hc.Parent then
 					local yaw = math.sin(os.clock() * 1.3) * math.rad(14)
@@ -2760,6 +2770,29 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				dockCareerBadge.Text = tostring(cnt)
 			end
 			if isOpen then
+				local refresh = refreshVenue
+				if
+					refresh
+					and previous
+					and sameLanguage
+					and (not state.Music or (previous.Music and previous.Music.Count == state.Music.Count))
+					and previous.PrBoostCost == state.PrBoostCost
+					and (previous.Cash >= state.PrBoostCost) == (state.Cash >= state.PrBoostCost)
+					and (previous.OwnedCelebs.twelve_twelve ~= nil)
+						== (state.OwnedCelebs.twelve_twelve ~= nil)
+				then
+					local same = true
+					for _, id in UpgradeConfig.Order do
+						if previous.Upgrades[id] ~= state.Upgrades[id] then
+							same = false
+							break
+						end
+					end
+					if same then
+						refresh(state.Cash)
+						return
+					end
+				end
 				local update = refreshMusic
 				if
 					update

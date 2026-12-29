@@ -1,6 +1,6 @@
 --!strict
 
--- Кодекс фанатов (Fan Codex) — 22 уникальных типа фанатов по 4 редкостям:
+-- Кодекс фанатов (Fan Codex) — 20 уникальных типа фанатов по 4 редкостям:
 --   Common (60%), Rare (25%), Epic (12%), Legendary (3%)
 -- Все Catalog AssetId ниже получены напрямую через публичный catalog.roblox.com (price = 0).
 
@@ -45,7 +45,7 @@ local RARITY_LABELS_EN: { [FanRarity]: string } = {
 }
 
 local FANS: { FanCodexDef } = {
-	-- === COMMON (9 типов, 60%) ===
+	-- === COMMON (8 типов, 60%) ===
 	{
 		Id = "street_listener",
 		NameRu = "Уличный слушатель",
@@ -53,7 +53,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "Any",
 		MinVenueLevel = 1,
-		RewardCash = 40,
+		RewardCash = 150,
 		AppearancePrompt = "Джинсовка с белым худи и чёрные джинсы",
 		ShirtId = 398633584,
 		PantsId = 398633812,
@@ -68,7 +68,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "1212",
 		MinVenueLevel = 1,
-		RewardCash = 45,
+		RewardCash = 150,
 		AppearancePrompt = "Куртка с гитарой, тёмные штаны, кепка",
 		ShirtId = 4047884046,
 		PantsId = 382538503,
@@ -83,7 +83,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "Any",
 		MinVenueLevel = 1,
-		RewardCash = 40,
+		RewardCash = 150,
 		AppearancePrompt = "Простой повседневный лук в клетчатой рубашке",
 		ShirtId = 398635081,
 		PantsId = 398634487,
@@ -98,7 +98,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "IgorKryp",
 		MinVenueLevel = 1,
-		RewardCash = 50,
+		RewardCash = 150,
 		AppearancePrompt = "Серая куртка и светлый пастельный верх",
 		ShirtId = 398634295,
 		PantsId = 382537569,
@@ -113,7 +113,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "GloomLord",
 		MinVenueLevel = 1,
-		RewardCash = 50,
+		RewardCash = 150,
 		AppearancePrompt = "Чёрный монохром, тёмные джинсы",
 		ShirtId = 607785314,
 		PantsId = 382537569,
@@ -128,7 +128,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "Bratan",
 		MinVenueLevel = 1,
-		RewardCash = 45,
+		RewardCash = 150,
 		AppearancePrompt = "Мото-куртка и свободные штаны",
 		ShirtId = 144076358,
 		PantsId = 144076760,
@@ -143,7 +143,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "Any",
 		MinVenueLevel = 1,
-		RewardCash = 35,
+		RewardCash = 150,
 		AppearancePrompt = "Базовый повседневный образ",
 		ShirtId = 3670737444,
 		PantsId = 382537950,
@@ -158,26 +158,11 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Common",
 		FavoriteArtistId = "CrazyK1d",
 		MinVenueLevel = 1,
-		RewardCash = 50,
+		RewardCash = 150,
 		AppearancePrompt = "Зелёное джерси, джинсы, бини",
 		ShirtId = 382538059,
 		PantsId = 382537806,
 		HairId = 376524487,
-		HatId = nil,
-		FaceAccId = nil,
-	},
-	{
-		Id = "evening_walker",
-		NameRu = "Вечерний гуляка",
-		NameEn = "Evening Walker",
-		Rarity = "Common",
-		FavoriteArtistId = "Any",
-		MinVenueLevel = 1,
-		RewardCash = 45,
-		AppearancePrompt = "Яркий свитшот и кеды",
-		ShirtId = 4047886060,
-		PantsId = 398633812,
-		HairId = 9244148336,
 		HatId = nil,
 		FaceAccId = nil,
 	},
@@ -190,7 +175,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "CrazyK1d",
 		MinVenueLevel = 1,
-		RewardCash = 120,
+		RewardCash = 600,
 		AppearancePrompt = "Рваные скейт-штаны, серая Y2K кепка со звёздами",
 		ShirtId = 398633584,
 		PantsId = 398635338,
@@ -205,7 +190,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "IgorKryp",
 		MinVenueLevel = 2,
-		RewardCash = 150,
+		RewardCash = 600,
 		AppearancePrompt = "Стильные очки и модный пиджак",
 		ShirtId = 398634295,
 		PantsId = 398633812,
@@ -220,7 +205,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "1212",
 		MinVenueLevel = 2,
-		RewardCash = 140,
+		RewardCash = 600,
 		AppearancePrompt = "Чёрная куртка с гитарным принтом и очки",
 		ShirtId = 4047884046,
 		PantsId = 382537569,
@@ -235,7 +220,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "GloomLord",
 		MinVenueLevel = 2,
-		RewardCash = 160,
+		RewardCash = 600,
 		AppearancePrompt = "Тёмный уличный лук, кепка Vegas",
 		ShirtId = 607785314,
 		PantsId = 382538503,
@@ -250,7 +235,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "1212",
 		MinVenueLevel = 2,
-		RewardCash = 150,
+		RewardCash = 600,
 		AppearancePrompt = "Футболка с гитарой, тёмные джинсы",
 		ShirtId = 4047884046,
 		PantsId = 398635338,
@@ -265,7 +250,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Rare",
 		FavoriteArtistId = "IgorKryp",
 		MinVenueLevel = 2,
-		RewardCash = 160,
+		RewardCash = 600,
 		AppearancePrompt = "Розовая кожаная кепка и очки",
 		ShirtId = 4047886060,
 		PantsId = 398634487,
@@ -281,8 +266,8 @@ local FANS: { FanCodexDef } = {
 		NameEn = "VIP Front-Row",
 		Rarity = "Epic",
 		FavoriteArtistId = "Bratan",
-		MinVenueLevel = 2,
-		RewardCash = 420,
+		MinVenueLevel = 3,
+		RewardCash = 2500,
 		AppearancePrompt = "Стильный чёрный лук, гладкие очки",
 		ShirtId = 607785314,
 		PantsId = 382537569,
@@ -297,7 +282,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Epic",
 		FavoriteArtistId = "CrazyK1d",
 		MinVenueLevel = 3,
-		RewardCash = 500,
+		RewardCash = 2500,
 		AppearancePrompt = "Мото-куртка, футуристичные очки",
 		ShirtId = 144076358,
 		PantsId = 398633812,
@@ -312,7 +297,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Epic",
 		FavoriteArtistId = "GloomLord",
 		MinVenueLevel = 3,
-		RewardCash = 520,
+		RewardCash = 2500,
 		AppearancePrompt = "Чёрная кепка с шипами и теневые очки",
 		ShirtId = 607785314,
 		PantsId = 398635338,
@@ -327,7 +312,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Epic",
 		FavoriteArtistId = "Any",
 		MinVenueLevel = 3,
-		RewardCash = 480,
+		RewardCash = 2500,
 		AppearancePrompt = "Яркий фанатский лук с крылатыми очками",
 		ShirtId = 398634295,
 		PantsId = 382538503,
@@ -336,7 +321,7 @@ local FANS: { FanCodexDef } = {
 		FaceAccId = 84332057526149,
 	},
 
-	-- === LEGENDARY (3 типа, 3%) ===
+	-- === LEGENDARY (2 типа, 3%) ===
 	{
 		Id = "music_critic",
 		NameRu = "Музыкальный критик",
@@ -344,7 +329,7 @@ local FANS: { FanCodexDef } = {
 		Rarity = "Legendary",
 		FavoriteArtistId = "Any",
 		MinVenueLevel = 3,
-		RewardCash = 1800,
+		RewardCash = 12000,
 		AppearancePrompt = "Элегантный строгий стиль, очки премиум",
 		ShirtId = 607785314,
 		PantsId = 382537569,
@@ -353,28 +338,13 @@ local FANS: { FanCodexDef } = {
 		FaceAccId = 15736791518,
 	},
 	{
-		Id = "star_guest",
-		NameRu = "Звёздный гость",
-		NameEn = "Star Guest",
-		Rarity = "Legendary",
-		FavoriteArtistId = "IgorKryp",
-		MinVenueLevel = 4,
-		RewardCash = 2400,
-		AppearancePrompt = "Светлый блонд, футуристичные очки",
-		ShirtId = 398633584,
-		PantsId = 398633812,
-		HairId = 376526888,
-		HatId = 124175426365994,
-		FaceAccId = 16900272989,
-	},
-	{
 		Id = "golden_fan",
-		NameRu = "Золотой фанат",
-		NameEn = "Golden Fan",
+		NameRu = "Босс лейбла",
+		NameEn = "Label Boss",
 		Rarity = "Legendary",
 		FavoriteArtistId = "Bratan",
 		MinVenueLevel = 4,
-		RewardCash = 3000,
+		RewardCash = 12000,
 		AppearancePrompt = "Легендарный VIP-лук, чёрная куртка и тёмные очки",
 		ShirtId = 4047884046,
 		PantsId = 382538503,
@@ -389,7 +359,24 @@ for _, def in FANS do
 	BY_ID[def.Id] = def
 end
 
+local PASSIVE_BONUS: { [FanRarity]: number } =
+	{ Common = 0.01, Rare = 0.025, Epic = 0.05, Legendary = 0.10 }
+local MINIMUM_HYPE: { [FanRarity]: number } = { Common = 1, Rare = 1.6, Epic = 2, Legendary = 2.4 }
+
+local function passiveBonus(claimed: { [string]: boolean }): number
+	local bonus = 0
+	for id, got in claimed do
+		local def = BY_ID[id]
+		if got and def then
+			bonus += PASSIVE_BONUS[def.Rarity]
+		end
+	end
+	return bonus
+end
+
 local FanCodexConfig = {
+	PassiveBonus = passiveBonus,
+	MinimumHype = table.freeze(MINIMUM_HYPE),
 	List = table.freeze(FANS),
 	ById = table.freeze(BY_ID),
 	RarityWeights = table.freeze(RARITY_WEIGHTS),

@@ -152,11 +152,11 @@ local function createPooledFan(index: number): FanEntry
 	local model: Model
 	local stick: BasePart? = nil
 
-	if #customFanTemplates > 0 then
+	if #customFanTemplates > 0 and (index <= #customFanTemplates or #descCache == 0) then
 		local src = customFanTemplates[((index - 1) % #customFanTemplates) + 1]
 		model, stick =
 			CharacterFactory.CreateFanFromCustomModel(src, stickCol, CFrame.new(0, -100, 0), folder)
-	elseif #descCache > 0 and index <= (#descCache * 2) then
+	elseif #descCache > 0 then
 		local desc = descCache[((index - 1) % #descCache) + 1]
 		local ok, m, st = pcall(function()
 			return CharacterFactory.CreateFanFromDescription(
@@ -274,12 +274,13 @@ local origin = CFrame.identity
 local stageTarget = Vector3.zero
 local nextArrival = 0
 local hasPlayed = false
+local reservedSlots = 0
 local creating = false
 local generation = 0
 local nextExit = 0
 
 local function floorPoint(x: number, z: number): Vector3
-	return origin:PointToWorldSpace(Vector3.new(x, 1, z))
+	return (origin:PointToWorldSpace(Vector3.new(x, 1, z)))
 end
 
 local function seat(index: number): CFrame
@@ -344,8 +345,13 @@ function CrowdController.LayoutForPlot(
 	origin = if typeof(a) == "CFrame" then a else plot.PrimaryPart.CFrame
 	local anchor = plot:FindFirstChild("ArtistAnchor")
 	stageTarget = if anchor and anchor:IsA("BasePart") then anchor.Position else floorPoint(0, -16)
-	local cap = ({ 4, 6, 9, 13, 16 })[desiredLevel]
-	local idle = ({ if hasPlayed then 1 else 0, 1, 2, 3, 4 })[desiredLevel]
+	local cap = ({ 4, 7, 11, 16, 20 })[desiredLevel]
+	local hasArtist = plot:GetAttribute("ActiveArtistId") ~= nil
+		and plot:GetAttribute("ActiveArtistId") ~= ""
+	local idle = if not hasArtist
+		then 0
+		elseif hasPlayed then ({ 2, 3, 4, 5, 6 })[desiredLevel]
+		else 2
 	targetCount = if concertMode
 		then math.clamp(
 			math.ceil(cap * math.clamp(fill or 1, 0, 1)),
@@ -353,6 +359,9 @@ function CrowdController.LayoutForPlot(
 			math.min(cap, CrowdConfig.MaxFansLv5)
 		)
 		else idle
+	if concertMode and reservedSlots > 0 then
+		targetCount = math.max(1, targetCount - reservedSlots)
+	end
 	if concertMode and not previous then
 		nextArrival = os.clock() + 0.55
 	end
@@ -483,6 +492,139 @@ local function walk(entry: FanEntry, index: number, elapsed: number, t: number):
 	set(j.Neck, CFrame.identity)
 	return true
 end
+local magnetGuest: Model? = nil
+local UpgradeAssets = require(Shared.Systems.UpgradeAssets)
+local vipCar: Model? = nil
+local magnetPrompt: BillboardGui? = nil
+local magnetRun: RBXScriptConnection? = nil
+
+function CrowdController.HideMagnetGuest()
+	if vipCar then
+		vipCar:Destroy()
+		vipCar = nil
+	end
+	if magnetRun then
+		magnetRun:Disconnect()
+		magnetRun = nil
+	end
+	if magnetPrompt then
+		magnetPrompt:Destroy()
+		magnetPrompt = nil
+	end
+	if magnetGuest then
+		magnetGuest:Destroy()
+		magnetGuest = nil
+	end
+	if reservedSlots == 1 and lastConcertMode then
+		targetCount += 1
+	end
+	reservedSlots = 0
+end
+
+function CrowdController.ShowMagnetGuest(
+	screen: ScreenGui,
+	text: string,
+	claimed: () -> (),
+	boss: boolean?
+)
+	if not trackedPlot or magnetGuest or #customFanTemplates == 0 then
+		return
+	end
+	local model = CharacterFactory.CreateFanFromCustomModel(
+		customFanTemplates[#customFanTemplates],
+		Color3.fromHex("FFE87D"),
+		CFrame.new(0, -100, 0),
+		ensureFanFolder()
+	)
+	local head = model:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		model:Destroy()
+		return
+	end
+	magnetGuest = model
+	local road = origin * CFrame.new(-15, 1.08, 49) * CFrame.Angles(0, math.pi / 2, 0)
+	if boss then
+		local template = UpgradeAssets.template("Cars", "Car_3")
+		local vehicle = template and UpgradeAssets.clone(template, road * CFrame.new(0, 0, -22))
+		if vehicle then
+			vehicle.Parent = ensureFanFolder()
+			vipCar = vehicle
+		end
+	end
+	reservedSlots = if targetCount > 1 then 1 else 0
+	targetCount -= reservedSlots
+	local foot = (model:GetAttribute("FootOffset") :: number?) or 3
+	local joints = CharacterFactory.GetRigJoints(model)
+	local points =
+		{ floorPoint(-15, 45), floorPoint(-2.2, 38), floorPoint(-2.2, 22), floorPoint(-10, 14) }
+	local last = points[1]
+	local step, age = 2, 0
+	local visual = Instance.new("BillboardGui")
+	visual.Size, visual.MaxDistance, visual.StudsOffset =
+		UDim2.fromOffset(149, 38), 34, Vector3.new(0, 2.4, 0)
+	visual.Adornee, visual.Parent, visual.Active = head, screen, true
+	magnetPrompt = visual
+	local button = Instance.new("TextButton")
+	button.Text, button.Font, button.TextScaled = text, Enum.Font.GothamBlack, true
+	button.TextColor3, button.BackgroundColor3, button.Size =
+		Color3.fromHex("201931"), Color3.fromHex("FFD875"), UDim2.fromScale(1, 1)
+	button.Active, button.Interactable, button.Parent = true, false, visual
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius, corner.Parent = UDim.new(0, 8), button
+	button.Activated:Connect(function()
+		if step > #points then
+			claimed()
+			button.Interactable = false
+			button.Text = "✓"
+		end
+	end)
+	magnetRun = RunService.Heartbeat:Connect(function(dt)
+		age += dt
+		if vipCar then
+			local travel = math.clamp(age / 1.05, 0, 1)
+			local leave = math.clamp((age - 1.6) / 1.3, 0, 1)
+			vipCar:PivotTo(road * CFrame.new(0, 0, -22 * (1 - travel) ^ 2 + 30 * leave ^ 2))
+			if travel < 1 then
+				return
+			end
+			if leave >= 1 then
+				vipCar:Destroy()
+				vipCar = nil
+			end
+		end
+		local aim = points[step]
+		if not aim then
+			return
+		end
+		local delta = aim - last
+		local move = math.min(dt * 9, delta.Magnitude)
+		if delta.Magnitude > 0.001 then
+			last += delta.Unit * move
+			model:PivotTo(CFrame.lookAt(last, last + delta.Unit) * CFrame.new(0, foot, 0))
+			CharacterFactory.SetJointTransform(
+				joints.LeftHip,
+				CFrame.Angles(math.sin(age * 12) * 0.36, 0, 0)
+			)
+			CharacterFactory.SetJointTransform(
+				joints.RightHip,
+				CFrame.Angles(-math.sin(age * 12) * 0.36, 0, 0)
+			)
+		end
+		if (last - aim).Magnitude < 0.03 then
+			step += 1
+			if step > #points then
+				CharacterFactory.SetJointTransform(joints.LeftHip, CFrame.identity)
+				CharacterFactory.SetJointTransform(joints.RightHip, CFrame.identity)
+				button.Interactable = true
+				if magnetRun then
+					magnetRun:Disconnect()
+					magnetRun = nil
+				end
+			end
+		end
+	end)
+end
+
 function CrowdController.PulseFxBurst()
 	fxJumpBoost = 1.0
 	for _, entry in fanPool do

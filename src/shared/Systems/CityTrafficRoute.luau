@@ -5,7 +5,7 @@ export type Segment = { Number: number, Length: number, Cx: number, Cz: number, 
 export type Loop = { Total: number, Segments: { Segment }, A: number, B: number, R: number }
 function Route.make(a: number, b: number, r: number): Loop
 	assert(a > r and b > r and r > 0)
-	local segments = {
+	local segments: { Segment } = {
 		{ Number = 1, Length = 2 * (a - r), Cx = -a + r, Cz = -b },
 		{ Number = 2, Length = r * halfPi, Cx = a - r, Cz = -b + r, Angle = -halfPi },
 		{ Number = 3, Length = 2 * (b - r), Cx = a, Cz = -b + r },

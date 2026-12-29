@@ -1,8 +1,8 @@
 --!strict
 -- Pure server domain. Both live sessions and the Lune pacing model call these functions.
 local S = {}
-S.Order = { "Distribution", "Recommendations", "Marketing", "Monetization" }
-S.Steps = { Distribution = 8, Recommendations = 6, Marketing = 10, Monetization = 5 }
+S.Order = { "Recommendations", "Monetization", "Marketing" }
+S.Steps = { Recommendations = 25, Marketing = 25, Monetization = 15 }
 S.Prices = { 120, 550, 3000, 15000, 60000 }
 local names = { "Orbit", "Pulse", "Echo", "Prism", "Mirage" }
 local function num(v: any, cap: number): number
@@ -27,6 +27,7 @@ end
 function S.restore(raw: any, owned: any, now: number): any
 	local old = obj(raw)
 	local m: any = { Levels = {}, Artists = {}, Cooldown = math.floor(num(old.Cooldown, now + 60)) }
+	m.Levels.Distribution = math.floor(num(obj(old.Levels).Distribution, 5))
 	for _, k in S.Order do
 		m.Levels[k] = math.floor(num(obj(old.Levels)[k], 5))
 	end
@@ -61,6 +62,7 @@ function S.restore(raw: any, owned: any, now: number): any
 			History = history,
 			BoostUntil = num(a.BoostUntil, now + 120),
 			LastShow = num(a.LastShow, now),
+			BannerProgress = num(a.BannerProgress, 0.99999),
 		}
 	end
 	return m
@@ -73,6 +75,7 @@ function S.artist(p: any, id: string, now: number): any
 			History = { { Time = now, Fans = p.OwnedCelebs[id].Listeners } },
 			BoostUntil = 0,
 			LastShow = 0,
+			BannerProgress = 0,
 		}
 		p.Music.Artists[id] = a
 	end
@@ -106,7 +109,11 @@ end
 function S.action(p: any, defs: any, op: string, id: string, index: number, now: number): boolean
 	local levels = p.Music.Levels
 	if op == "Upgrade" then
-		if type(levels[id]) ~= "number" or index ~= levels[id] + 1 then
+		if
+			not table.find(S.Order, id)
+			or type(levels[id]) ~= "number"
+			or index ~= levels[id] + 1
+		then
 			return false
 		end
 		local cost = S.Prices[index]
@@ -173,11 +180,14 @@ function S.rate(
 	local interest = audience
 		+ promo * 0.1 * (1 + levels.Marketing * 0.1)
 		+ fresh * (0.5 + 0.08 * levels.Distribution)
-		+ 0.06 * levels.Recommendations
 		+ 0.2 * show
-	local plays = base * 13 / math.sqrt(index) * (1 + bonus + interest)
+	local plays = base
+		* 13
+		/ math.sqrt(index)
+		* (1 + bonus + interest)
+		* (1 + 0.25 * levels.Recommendations)
 	return plays,
-		0.05 * (1 + 0.05 * levels.Monetization),
+		0.05 * (1 + 0.15 * levels.Monetization),
 		math.min(100, math.round(20 + 60 * interest))
 end
 -- span=0 quotes the live rate. Settlement is proportional across songs at the offline cap.
@@ -194,6 +204,8 @@ function S.evaluate(
 	local result: any = {
 		Fans = 0,
 		Plays = 0,
+		PlaysPerHour = 0,
+		RoyaltyMultiplier = 1 + 0.15 * p.Music.Levels.Monetization,
 		Count = 0,
 		Rate = 0,
 		Growth = 0,
@@ -218,6 +230,16 @@ function S.evaluate(
 		local def = cfg.ById[id]
 		local a = S.artist(p, id, now)
 		local history = a.History
+		if span > 0 and d.TracksReleased > 0 and d.Listeners < 5000000 and levels.Marketing > 0 then
+			local progress = (a.BannerProgress or 0)
+				+ math.min(span, 600)
+					* 0.05
+					* (1 + 0.25 * levels.Marketing)
+					* math.min(d.TracksReleased, 5)
+			local grant = math.floor(progress)
+			d.Listeners = math.min(5000000, d.Listeners + grant)
+			a.BannerProgress = progress - grant
+		end
 		if now - history[#history].Time >= 60 then
 			table.insert(history, { Time = now, Fans = d.Listeners })
 			if #history > 11 then
@@ -263,9 +285,11 @@ function S.evaluate(
 					freshness(t.Released, now, duration),
 					show
 				)
+				plays *= 1 + 0.15 * d.TracksReleased
 				if d.State == "Ads" then
 					plays *= cfg.RoleBonuses[def.Role].AdsPassiveMult
 				end
+				result.PlaysPerHour += plays * 3600
 				view.Rate = plays * royalty * mult
 				view.Popularity = pop
 				view.Cost = if t.Promo < 3 then price(def, t) else nil

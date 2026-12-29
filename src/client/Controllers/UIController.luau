@@ -14,8 +14,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local HudLayout = require(Shared.Systems.HudLayout)
 local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebConfig"))
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
 local LevelConfig = require(Shared:WaitForChild("Config"):WaitForChild("LevelConfig"))
@@ -325,6 +327,9 @@ function UIController.Init()
 	goalSmall.TextSize = 10
 	goalSmall.TextColor3 = PALETTE.TextMuted
 	goalSmall.TextXAlignment = Enum.TextXAlignment.Left
+	goalSmall.TextScaled = true
+	local eyebrowLimit = Instance.new("UITextSizeConstraint")
+	eyebrowLimit.MaxTextSize, eyebrowLimit.MinTextSize, eyebrowLimit.Parent = 10, 7, goalSmall
 	goalSmall.Text = "ТЕКУЩЕЕ ЗАДАНИЕ"
 	goalSmall.Parent = goalCard
 
@@ -352,7 +357,9 @@ function UIController.Init()
 	goalTitle.TextSize = 14
 	goalTitle.TextColor3 = PALETTE.TextDark
 	goalTitle.TextXAlignment = Enum.TextXAlignment.Left
-	goalTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	goalTitle.TextWrapped, goalTitle.TextScaled = true, true
+	local goalLimit = Instance.new("UITextSizeConstraint")
+	goalLimit.MaxTextSize, goalLimit.MinTextSize, goalLimit.Parent = 14, 8, goalTitle
 	goalTitle.Text = "Собери оборудование"
 	goalTitle.Parent = goalCard
 
@@ -767,10 +774,8 @@ function UIController.Init()
 	local motion: Tween? = nil
 	local function positionTablet()
 		local touch = UserInputService.TouchEnabled
-		local gap = if touch then (if screenGui.AbsoluteSize.Y >= 500 then 170 else 120) else 18
-		local width = if isMobileMode
-			then math.clamp(screenGui.AbsoluteSize.X - gap - 112, 104, 156)
-			else 208
+		local layout = HudLayout.resolve(screenGui.AbsoluteSize.X, screenGui.AbsoluteSize.Y, touch)
+		local gap, width = layout.TabletGap, layout.TabletWidth
 		peekTablet.Size = UDim2.fromOffset(width, 142)
 		openHint.Text = if touch then "" else "F · Open"
 		clock.TextSize = if touch then 22 else 31
@@ -885,13 +890,14 @@ function UIController.Init()
 		table.insert(hudScales, scale)
 	end
 	local function applyResponsiveLayout()
-		local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-		isMobileMode = touchOnly
-			or (screenGui.AbsoluteSize.X > 0 and screenGui.AbsoluteSize.X < 880)
+		local layout = HudLayout.resolve(
+			screenGui.AbsoluteSize.X,
+			screenGui.AbsoluteSize.Y,
+			UserInputService.TouchEnabled
+		)
+		isMobileMode = layout.Mobile
 		for _, sc in hudScales do
-			sc.Scale = if isMobileMode
-				then math.clamp((screenGui.AbsoluteSize.X - 32) / 800, 0.60, 0.92)
-				else 1
+			sc.Scale = layout.Scale
 		end
 		ConcertController.SetMobileLayout(isMobileMode)
 		positionTablet()
@@ -899,9 +905,9 @@ function UIController.Init()
 		if isMobileMode then
 			keysBox.Visible = false
 			leftHud.AnchorPoint = Vector2.new(0, 0)
-			leftHud.Position = UDim2.fromOffset(12, 12)
+			leftHud.Position = UDim2.fromOffset(12, layout.Top)
 			leftHud.Size = UDim2.fromOffset(238, 122)
-			rightStack.Position = UDim2.new(1, -12, 0, 12)
+			rightStack.Position = UDim2.new(1, -12, 0, layout.Top)
 			rightStack.Size = UDim2.fromOffset(232, 220)
 		else
 			keysBox.Visible = true
@@ -1178,7 +1184,9 @@ function UIController.Init()
 		if q then
 			goalTitle.Text = if lang == "RU" then q.TitleRu else q.TitleEn
 			local touch = UserInputService.TouchEnabled
-			if q.Id == "first_concert" then
+			if q.ActionTab == "Venue" then
+				goalSmall.Text = if lang == "RU" then q.SubRu else q.SubEn
+			elseif q.Id == "first_concert" then
 				goalSmall.Text = if touch
 					then (if lang == "RU"
 						then "У ПУЛЬТА · УДЕРЖИВАЙ"
@@ -1245,7 +1253,8 @@ function UIController.Init()
 			end
 			goalCondChip.Text = if q.Id == "collect_show"
 				then "  $" .. math.floor(state.RegisterCash) .. "  "
-				elseif q.Id == "first_concert_fx" then "  +25% " .. (if lang == "RU"
+				elseif q.Id == "first_concert_fx" then "  +0.2× / +0.4× " .. (if lang
+						== "RU"
 					then "хайпа"
 					else "hype") .. "  "
 				else string.format("  %d / %d  ", q.Progress, q.Target)
@@ -1296,7 +1305,7 @@ function UIController.Init()
 		applyResponsiveLayout()
 	end
 
-	-- Хоткеи ПК: F (планшет), C (концерт), M (mute), Space (FX) — TAB свободен для лидерборда!
+	-- Хоткеи ПК: F (планшет), C (концерт), M (mute), Space в мини-игре — TAB свободен для лидерборда!
 	UserInputService.InputBegan:Connect(function(input: InputObject, gpe: boolean)
 		if gpe then
 			return
@@ -1316,8 +1325,6 @@ function UIController.Init()
 				)
 			end
 			muteBtn.Text = if muted then "🔇" else "🔊"
-		elseif input.KeyCode == Enum.KeyCode.Space then
-			ConcertController.TriggerCurrentCue()
 		end
 	end)
 
@@ -1361,9 +1368,9 @@ function UIController.Init()
 				local artistName = if liveDef
 					then Localization.Get(lang, liveDef.NameKey)
 					else status.ArtistId
-				local left = math.max(0, status.EndTime - os.time())
-				nowLabel.Text = string.format("LIVE • %s • 0:%02d", artistName, left)
-			elseif status.InsideOwnPlot and not status.PlotHasArtist then
+				local left = math.max(0, math.ceil(status.EndTime - Workspace:GetServerTimeNow()))
+				nowLabel.Text = string.format("LIVE • 0:%02d | %s", left, artistName)
+			elseif status.InsideAnyPlot then
 				nowLabel.Text = if lang == "RU"
 					then "Сцена свободна"
 					else "Stage empty"
@@ -1390,7 +1397,15 @@ function UIController.Init()
 			return
 		end
 		local accent = PALETTE.Blue
-		if key == "NOTIFY_CODEX_UNLOCKED" and type(params) == "table" then
+		if key == "MissingStageComponents" then
+			showToast(
+				if lang == "RU"
+					then "Сначала купи все предметы этапа"
+					else "Buy all stage items first",
+				PALETTE.Gold
+			)
+			return
+		elseif key == "NOTIFY_CODEX_UNLOCKED" and type(params) == "table" then
 			local fanName = if lang == "RU" then (params.nameRu or "") else (params.nameEn or "")
 			local rarName = if lang == "RU"
 				then (params.rarityRu or "")
@@ -1435,7 +1450,7 @@ function UIController.Init()
 							.. (
 								if lang == "RU"
 									then " · попробуй 4 из 4 FX"
-									else " · aim for 4/4 FX"
+									else " · aim for the gold zone"
 							),
 						PALETTE.Green
 					)
@@ -1483,6 +1498,7 @@ function UIController.Init()
 			spawnCashPopup(screenGui, string.match(text, "^%+%$[%d%.%a]+") or text, PALETTE.Green)
 		end
 	end)
+	applyResponsiveLayout()
 	AudioController.StartZoneLoop()
 
 	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyResponsiveLayout)

@@ -95,7 +95,10 @@ function CharacterFactory.OptimizeNpcHumanoid(model: Model, castShadow: boolean)
 	for _, d in model:GetDescendants() do
 		if d:IsA("LuaSourceContainer") then
 			d:Destroy()
+		elseif d:IsA("PointLight") or d:IsA("Highlight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
+			d:Destroy()
 		elseif d:IsA("BasePart") then
+			if d.Material == Enum.Material.Neon then d.Material = Enum.Material.SmoothPlastic end
 			d.CanCollide = false
 			d.CanQuery = false
 			d.CanTouch = false
@@ -582,6 +585,26 @@ local function createR15FromDescription(desc: HumanoidDescription): Model
 	error("[CharacterFactory] Failed to create R15 model: " .. tostring(model))
 end
 
+-- Some authored Roblox avatars ship with the Avatar Joint Upgrade constraints.
+-- Convert the authored attachment offsets on the cloned stage rig, not the source asset.
+local function stageMotors(rig: Model)
+	for _, node in rig:GetDescendants() do
+		if node:IsA("AnimationConstraint") then
+			local a0, a1 = node.Attachment0, node.Attachment1
+			local p0, p1 = if a0 then a0.Parent else nil, if a1 then a1.Parent else nil
+			if a0 and a1 and p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") then
+				local motor = Instance.new("Motor6D")
+				motor.Name, motor.Part0, motor.Part1 = node.Name, p0, p1
+				motor.C0, motor.C1 = a0.CFrame, a1.CFrame
+				motor.Parent = node.Parent
+				node:Destroy()
+			end
+		elseif node:IsA("BallSocketConstraint") then
+			node.Enabled = false
+		end
+	end
+end
+
 function CharacterFactory.CreateArtist(
 	celebId: string,
 	groundCF: CFrame,
@@ -632,6 +655,7 @@ function CharacterFactory.CreateArtist(
 			and joints.LeftElbow
 		then
 			local rig = customSrc:Clone()
+			stageMotors(rig)
 			for _, part in rig:GetDescendants() do
 				if part:IsA("BasePart") then
 					part.Anchored = part.Name == "HumanoidRootPart"

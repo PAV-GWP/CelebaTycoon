@@ -4,10 +4,12 @@
 -- боковой въезд со шлагбаумом (машина ПЛАВНО заезжает с дороги!) и честная прогрессия Lv.1 -> Lv.5.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Visuals = require(script.Parent.Parent.Systems.UpgradeVisuals)
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
+local Localization = require(Shared.Config.Localization)
 local CelebConfig = require(Shared.Config.CelebConfig)
 local CustomizationConfig = require(Shared.Config.CustomizationConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
@@ -23,12 +25,20 @@ export type PlotHandle = {
 	Owner: Player?,
 	FloorBase: BasePart?,
 	StarterYard: Folder,
+	Pallets: Folder,
+	Installed: { [string]: Model },
+	Frames: { [string]: CFrame },
+	Sources: { [string]: Model },
+	Arrivals: { [number]: Model },
+	GateAngle: number,
+	GateRunning: boolean,
 	Origin: CFrame,
 	FenceWood: { BasePart },
 	FenceBrick: { BasePart },
 	CollectPad: BasePart?, -- now refers to TicketBooth counter window anchor!
 	RegisterLabel: TextLabel?,
 	RegisterGui: BillboardGui?,
+	CashStacks: { BasePart },
 	CashBurstEmitter: ParticleEmitter?,
 	OwnerLabel: TextLabel?,
 	TrashParts: { [string]: BasePart },
@@ -63,6 +73,7 @@ export type PlotHandle = {
 	SpawnCFrame: CFrame,
 }
 
+local Dusk = require(game:GetService("ReplicatedStorage").Shared.Systems.DuskLighting)
 local PlotService = {}
 local plots: { PlotHandle } = {}
 local plotByPlayer: { [Player]: PlotHandle } = {}
@@ -97,6 +108,9 @@ local function makePart(
 	part.Anchored = true
 	part.Color = color
 	part.Material = material or Enum.Material.SmoothPlastic
+	if part.Material == Enum.Material.Neon then
+		part.Color = Dusk.neon(color)
+	end
 	part.CanCollide = if canCollide ~= nil then canCollide else true
 	part.CastShadow = if castShadow ~= nil then castShadow else false
 	part.TopSurface = Enum.SurfaceType.Smooth
@@ -805,7 +819,7 @@ local function buildTicketBooth(
 
 	local lamp = Instance.new("PointLight")
 	lamp.Color = Color3.fromRGB(255, 220, 152)
-	lamp.Brightness = 1.2
+	lamp.Brightness = 1.05
 	lamp.Range = 18
 	lamp.Shadows = false
 	lamp.Parent = windowAnchor
@@ -1013,45 +1027,61 @@ local function buildFenceWithCarGate(
 	return wood, brick, boomPivot, boomArm
 end
 
-local function animateCarEntry(plot: PlotHandle, tierIdx: number)
-	local car = plot.CarTiers[tierIdx]
-	if not car then
-		return
-	end
-	local spawnCF = plot.CarSpawnCFs[tierIdx]
-	local targetCF = plot.CarTargetCFs[tierIdx]
-
-	-- Поднимаем шлагбаум -> машина плавно въезжает с дороги -> опускаем шлагбаум!
+local function gateAngle(plot: PlotHandle, angle: number)
+	local pivot = plot.BoomArmPivot * CFrame.Angles(-angle, 0, 0)
 	local arm = plot.BoomArm
-	local pivot = plot.BoomArmPivot
 	if arm then
-		task.spawn(function()
-			local upGoal =
-				{ CFrame = pivot * CFrame.Angles(math.rad(-72), 0, 0) * CFrame.new(0, 0, 9.25) }
-			TweenService:Create(
-				arm,
-				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				upGoal
-			):Play()
-			car:PivotTo(spawnCF)
-			local steps = 30
-			for s = 1, steps do
-				local alpha = 1 - (1 - s / steps) ^ 2
-				car:PivotTo(spawnCF:Lerp(targetCF, alpha))
-				task.wait(0.03)
-			end
-			car:PivotTo(targetCF)
-			task.wait(0.35)
-			local downGoal = { CFrame = pivot * CFrame.new(0, 0, 9.25) }
-			TweenService:Create(
-				arm,
-				TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
-				downGoal
-			):Play()
-		end)
-	else
-		car:PivotTo(targetCF)
+		arm.CFrame = pivot * CFrame.new(0, 0, 9.25)
 	end
+	local gate = plot.Installed.Gate
+	local boom = gate and gate:FindFirstChild("BoomArm")
+	if boom and boom:IsA("Model") then
+		boom:PivotTo(pivot)
+	end
+	plot.GateAngle = angle
+end
+
+-- One gate clock per plot, including simultaneous unlocks and release mid-drive.
+local function animateCarEntry(plot: PlotHandle, tier: number, car: Model)
+	local arrivals = plot.Arrivals
+	local running = plot.GateRunning
+	arrivals[tier] = car
+	car:PivotTo(plot.CarSpawnCFs[tier])
+	if not running then
+		plot.GateRunning = true
+		task.spawn(function()
+			local open = plot.GateAngle / math.rad(80)
+			repeat
+				local dt = RunService.Heartbeat:Wait()
+				if plot.Arrivals ~= arrivals then
+					return
+				end
+				if next(arrivals) then
+					open = math.min(1, open + dt / 0.48)
+				else
+					open = math.max(0, open - dt / 0.54)
+				end
+				gateAngle(plot, math.rad(80) * math.sin(open * math.pi / 2))
+			until open <= 0
+			plot.GateRunning = false
+		end)
+	end
+	task.spawn(function()
+		local t = 0
+		repeat
+			local dt = RunService.Heartbeat:Wait()
+			if plot.Arrivals ~= arrivals or arrivals[tier] ~= car then
+				return
+			end
+			if not car.Parent then
+				arrivals[tier] = nil
+				return
+			end
+			t = math.min(1, t + dt / 1.85)
+			car:PivotTo(plot.CarSpawnCFs[tier]:Lerp(plot.CarTargetCFs[tier], t * t * (3 - 2 * t)))
+		until t == 1
+		arrivals[tier] = nil
+	end)
 end
 
 local function setModelPartsVisible(m: Model, visible: boolean)
@@ -1067,6 +1097,7 @@ local function setModelPartsVisible(m: Model, visible: boolean)
 end
 
 local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHandle
+	local starterYard = Yard.build(plotCF)
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. tostring(index)
 
@@ -1311,7 +1342,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	local carTiers: { Model } = {}
 	local carTargetCFs: { CFrame } = {}
 	local carSpawnCFs: { CFrame } = {}
-	local slotZ = { 1.5, 12.5, 12.5 }
+	local slotZ = { 0.1, 7.3, 14.5 }
 	local cols =
 		{ Color3.fromRGB(186, 68, 72), Color3.fromRGB(68, 122, 204), Color3.fromRGB(24, 24, 30) }
 	local lens = { 11.4, 12.8, 14.8 }
@@ -1470,7 +1501,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		local sl = Instance.new("SpotLight")
 		sl.Face = Enum.NormalId.Front
 		sl.Angle = 55
-		sl.Brightness = 3.0
+		sl.Brightness = 1.15
 		sl.Range = 46
 		sl.Enabled = false
 		sl.Shadows = false
@@ -1482,6 +1513,24 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 
 	-- 3D-будка Кассы вместо зелёного светящегося квадрата!
 	local boothWindow, registerLabel, registerGui, cashBurst = buildTicketBooth(plotCF, model)
+	local cashStacks: { BasePart } = {}
+	for i = 1, 12 do
+		local tower, layer = math.floor((i - 1) / 4), (i - 1) % 4
+		local note = makePart(
+			"CashBundle",
+			Vector3.new(0.82, 0.13, 0.52),
+			boothWindow.CFrame
+				* CFrame.new((tower - 1) * 1.05, -1.32 + layer * 0.14, 1.38)
+				* CFrame.Angles(0, tower * 0.08, 0),
+			if i % 2 == 0 then Color3.fromHex("8BB6A0") else Color3.fromHex("A7C9B0"),
+			model,
+			Enum.Material.SmoothPlastic,
+			false,
+			false
+		)
+		note.Transparency, note.CanTouch, note.CanQuery = 1, false, false
+		table.insert(cashStacks, note)
+	end
 
 	local signPart = makePart(
 		"OwnerSign",
@@ -1615,13 +1664,21 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		Model = model,
 		Owner = nil,
 		FloorBase = floorBase,
-		StarterYard = Yard.build(plotCF),
+		StarterYard = starterYard,
+		Pallets = starterYard:FindFirstChild("Pallets") :: Folder,
+		Installed = {},
+		Sources = {},
+		Frames = {},
+		Arrivals = {},
+		GateAngle = 0,
+		GateRunning = false,
 		Origin = plotCF,
 		FenceWood = fenceWood,
 		FenceBrick = fenceBrick,
 		CollectPad = boothWindow,
 		RegisterLabel = registerLabel,
 		RegisterGui = registerGui,
+		CashStacks = cashStacks,
 		CashBurstEmitter = cashBurst,
 		OwnerLabel = ownerLabel,
 		TrashParts = trashParts,
@@ -1700,20 +1757,47 @@ local function applyVisualLevels(
 		then 2
 		elseif upgraded and releasedTracks > 0 then 1
 		else 0
-	local showLoft = studioTier == 2
-	local showShed = studioTier == 1
+	local set, recording, sound, fx, ad =
+		Visuals.apply(plot, stageLvl, studioTier, micLvl, lightsLvl, promoLvl, carsLvl)
+	plot.Model:SetAttribute("LightsLevel", lightsLvl)
+	if fx or lightsLvl == 0 then
+		for _, em in plot.ConfettiEmitters do
+			em.Enabled = false
+		end
+	end
+	local showLoft = studioTier == 2 and not recording
+	local showShed = studioTier == 1 and not recording
 	plot.Model:SetAttribute("StudioArtTier", studioTier)
 	local rig = plot.Model:FindFirstChild("FieldRecorder")
 	if rig then
 		for _, part in rig:GetChildren() do
 			if part:IsA("BasePart") then
-				part.Transparency = if hasStudioArtist and studioTier == 0 then 0 else 1
+				part.Transparency = if not recording
+						and hasStudioArtist
+						and studioTier == 0
+					then 0
+					else 1
 			end
+		end
+	end
+	if set then
+		local deck = set:FindFirstChild("Deck")
+		local anchor = plot.Model:FindFirstChild("ArtistAnchor")
+		if deck and deck:IsA("BasePart") and anchor and anchor:IsA("BasePart") then
+			local height = plot.Origin:PointToObjectSpace(deck.Position).Y + deck.Size.Y / 2
+			plot.ArtistStageCF = plot.Origin
+				* CFrame.new(0, height, if upgraded then -21 else -4)
+				* CFrame.Angles(0, math.pi, 0)
+			anchor.CFrame = plot.ArtistStageCF
 		end
 	end
 	plot.ArtistStudioCF = plot.Origin
 		* (if studioTier == 0 then CFrame.new(-15, 0, 9) else CFrame.new(-38, 0.8, 4))
 		* CFrame.Angles(0, -math.pi / 2, 0)
+	if recording and studioTier > 0 then
+		plot.ArtistStudioCF = recording:GetPivot()
+			* (if studioTier == 2 then CFrame.new(5, 0.4, -1) else CFrame.new(0, 0.4, 0.4))
+	end
 	local studioAnchor = plot.Model:FindFirstChild("StudioArtistAnchor")
 	if studioAnchor and studioAnchor:IsA("BasePart") then
 		studioAnchor.CFrame = plot.ArtistStudioCF
@@ -1734,6 +1818,7 @@ local function applyVisualLevels(
 			end
 		end
 	end
+	local legacyBooth = fullBooth and not ad
 	local booth = plot.Model:FindFirstChild("TicketBooth")
 	if booth then
 		for _, part in booth:GetDescendants() do
@@ -1748,12 +1833,14 @@ local function applyVisualLevels(
 					solid = part.CanCollide
 					part:SetAttribute("WasSolid", solid)
 				end
-				part.CanCollide = fullBooth and solid == true
-				part.Transparency = if fullBooth and typeof(styleAlpha) == "number"
+				part.CanCollide = legacyBooth and solid == true
+				part.Transparency = if legacyBooth and typeof(styleAlpha) == "number"
 					then styleAlpha
 					else 1
+			elseif part:IsA("Light") then
+				part.Enabled = legacyBooth
 			elseif part:IsA("SurfaceGui") then
-				part.Enabled = fullBooth and part:GetAttribute("LegacyBoothSign") ~= true
+				part.Enabled = legacyBooth and part:GetAttribute("LegacyBoothSign") ~= true
 			end
 		end
 	end
@@ -1800,29 +1887,29 @@ local function applyVisualLevels(
 		plot.StagePart.Material = if upgraded then Enum.Material.Metal else Enum.Material.WoodPlanks
 	end
 	if plot.StageTrim then
-		plot.StageTrim.Color = accentColor
-		plot.StageTrim.Transparency = if upgraded then 0 else 1
+		plot.StageTrim.Color = Dusk.neon(accentColor)
+		plot.StageTrim.Transparency = if not set and upgraded then 0 else 1
 	end
 	for tier = 2, 5 do
-		local visible = stageLvl >= tier
+		local visible = not set and stageLvl >= tier
 		for _, p in plot.StageTierGroups[tier] do
 			p.Transparency = if visible then 0 else 1
 			p.CanCollide = visible and (p.Name == "TrussPost" or p.Name == "BackdropWall")
 		end
 	end
 	if plot.FanBarrier then
-		plot.FanBarrier.Transparency = if stageLvl >= 4 then 0 else 1
+		plot.FanBarrier.Transparency = if not set and stageLvl >= 4 then 0 else 1
 	end
 	for _, p in plot.MicGroup do
-		p.Transparency = if micLvl >= 1 then 0 else 1
-		p.CanCollide = micLvl >= 1 and p.Name ~= "Cone"
+		p.Transparency = if not sound and micLvl >= 1 then 0 else 1
+		p.CanCollide = not sound and micLvl >= 1 and p.Name ~= "Cone"
 	end
 	for idx, lp in plot.LightParts do
-		lp.Transparency = if lightsLvl >= 1 then 0 else 1
-		lp.Color = accentColor
+		lp.Transparency = if not fx and lightsLvl >= 1 then 0 else 1
+		lp.Color = Dusk.neon(accentColor)
 		local sl = plot.SpotLights[idx]
 		if sl then
-			sl.Enabled = lightsLvl >= 1
+			sl.Enabled = not fx and lightsLvl >= 1
 			sl.Color = accentColor
 		end
 	end
@@ -1834,19 +1921,27 @@ local function applyVisualLevels(
 		p.Transparency = if stageLvl < 3 or promoLvl >= 1 then 1 else 0
 	end
 	for _, p in plot.PromoGroup do
-		p.Transparency = if promoLvl >= 1 then 0 else 1
+		p.Transparency = if not ad and promoLvl >= 1 then 0 else 1
 	end
 
 	-- Плавный заезд машины с дороги через поднимающийся шлагбаум при покупке/улучшении Cars!
 	for t = 1, 3 do
 		local unlocked = carsLvl >= t
 		local wasLocked = plot.LastCarsLvl < t
-		setModelPartsVisible(plot.CarTiers[t], unlocked)
+		local installed = Visuals.install(
+			plot,
+			"Car" .. t,
+			"Cars",
+			if unlocked then "Car_" .. t else nil,
+			plot.CarTargetCFs[t]
+		)
+		local car = installed or plot.CarTiers[t]
+		setModelPartsVisible(plot.CarTiers[t], unlocked and not installed)
 		if unlocked then
 			if animateCars and wasLocked then
-				animateCarEntry(plot, t)
-			else
-				plot.CarTiers[t]:PivotTo(plot.CarTargetCFs[t])
+				animateCarEntry(plot, t, car)
+			elseif plot.Arrivals[t] ~= car then
+				car:PivotTo(plot.CarTargetCFs[t])
 			end
 		end
 	end
@@ -1854,6 +1949,9 @@ local function applyVisualLevels(
 end
 
 local function resetPlotToEmpty(plot: PlotHandle)
+	plot.Arrivals = {}
+	plot.GateRunning = false
+	gateAngle(plot, 0)
 	plot.LastCarsLvl = 0
 	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, 0, false)
 	if plot.OwnerLabel then
@@ -1861,6 +1959,9 @@ local function resetPlotToEmpty(plot: PlotHandle)
 	end
 	if plot.RegisterGui then
 		plot.RegisterGui.Enabled = false
+	end
+	for _, bundle in plot.CashStacks do
+		bundle.Transparency = 1
 	end
 	if plot.ConcertPrompt then
 		plot.ConcertPrompt.Enabled = false
@@ -2005,6 +2106,19 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 
 	plot.Model:SetAttribute("ActiveArtistId", profile.ActiveStageCeleb or "")
 	plot.Model:SetAttribute("StageLevel", profile.Upgrades.Stage or 1)
+	local artist = CelebConfig.ById[profile.ActiveStageCeleb or ""]
+	local title = if artist then Localization.Get("EN", artist.NameKey) else "CELEBA"
+	for _, slot in { "Stage", "Promo" } do
+		local display = plot.Installed[slot]
+		if display then
+			for _, name in { "ArtistName", "ArtistLabel", "PortalLabel" } do
+				local label = display:FindFirstChild(name, true)
+				if label and label:IsA("TextLabel") then
+					label.Text = title
+				end
+			end
+		end
+	end
 	if plot.ConcertPrompt then
 		plot.ConcertPrompt.Enabled = profile.ActiveStageCeleb ~= nil
 			and not plot.Model:GetAttribute("IsConcertActive")
@@ -2032,7 +2146,25 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		end
 	end
 
-	local cashInReg = math.floor(profile.RegisterCash or 0)
+	PlotService.UpdateRegister(player, profile.RegisterCash)
+end
+
+function PlotService.UpdateRegister(player: Player, cash: number)
+	local plot = plotByPlayer[player]
+	if not plot then
+		return
+	end
+	local cashInReg = math.floor(cash)
+	local fullBooth = plot.Model:GetAttribute("BoxOfficeOpen") == true
+	local bundles = if fullBooth and cashInReg > 0
+		then math.clamp(math.floor(math.log10(cashInReg + 1) * 2.4) + 1, 1, 12)
+		else 0
+	for i, bundle in plot.CashStacks do
+		local alpha = if i <= bundles then 0 else 1
+		if bundle.Transparency ~= alpha then
+			bundle.Transparency = alpha
+		end
+	end
 	if plot.RegisterLabel and plot.RegisterGui then
 		plot.RegisterGui.Enabled = cashInReg >= 1
 		plot.RegisterLabel.Text = "$" .. EconomyMath.formatNumber(cashInReg)
@@ -2059,10 +2191,12 @@ function PlotService.SetConcertActive(
 		plot.ConcertPrompt.Enabled = not active
 	end
 	for _, sl in plot.SpotLights do
-		sl.Brightness = if active then 5.5 else 3.0
+		sl.Brightness = if active then 2.0 else 1.15
 	end
 	for _, ce in plot.ConfettiEmitters do
 		ce.Enabled = active
+			and not plot.Installed.LightsFX
+			and plot.Model:GetAttribute("LightsLevel") == 5
 		ce.Rate = if active then 22 else 0
 	end
 end
@@ -2070,6 +2204,9 @@ end
 function PlotService.PulseConcertLights(player: Player, kind: string)
 	local plot = plotByPlayer[player]
 	if not plot then
+		return
+	end
+	if plot.Installed.LightsFX or plot.Model:GetAttribute("LightsLevel") == 0 then
 		return
 	end
 	local flashColor = Color3.fromRGB(255, 214, 128)
@@ -2098,16 +2235,16 @@ function PlotService.PulseConcertLights(player: Player, kind: string)
 	end
 	for idx, lp in plot.LightParts do
 		lp.Transparency = 0
-		lp.Color = flashColor
+		lp.Color = Dusk.neon(flashColor)
 		local sl = plot.SpotLights[idx]
 		if sl then
 			sl.Enabled = true
 			sl.Color = flashColor
-			sl.Brightness = 6.5
+			sl.Brightness = 2.2
 		end
 	end
 	if plot.StageTrim then
-		plot.StageTrim.Color = flashColor
+		plot.StageTrim.Color = Dusk.neon(flashColor)
 	end
 end
 

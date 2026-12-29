@@ -13,6 +13,8 @@ local Workspace = game:GetService("Workspace")
 local AssetHelper = require(ReplicatedStorage.Shared.Systems.AssetHelper)
 
 local CityArt = require(script.Parent.CityArt)
+local FestivalWorld = require(script.Parent.FestivalWorld)
+local Dusk = require(game:GetService("ReplicatedStorage").Shared.Systems.DuskLighting)
 local WorldService = {}
 
 local function makePart(
@@ -838,79 +840,10 @@ local function makeCrosswalk(pos: Vector3, vertical: boolean, parent: Instance)
 	end
 end
 
-local function setupLighting()
-	pcall(function()
-		local lt = (Enum :: any).LightingTechnology
-		if lt and lt.Future then
-			(Lighting :: any).Technology = lt.Future
-		end
-	end)
-	pcall(function()
-		(Lighting :: any).LightingStyle = Enum.LightingStyle.Realistic
-	end)
-
-	Lighting.ClockTime = 17.8
-	Lighting.GeographicLatitude = 35
-	Lighting.Brightness = 2.2
-	Lighting.Ambient = Color3.fromRGB(95, 88, 112)
-	Lighting.OutdoorAmbient = Color3.fromRGB(130, 118, 138)
-	Lighting.ColorShift_Top = Color3.fromRGB(255, 195, 145)
-	Lighting.EnvironmentDiffuseScale = 0.75
-	Lighting.EnvironmentSpecularScale = 0.42
-	Lighting.GlobalShadows = true
-
-	for _, name in
-		{ "CelebaAtmosphere", "CelebaBloom", "CelebaColor", "CelebaSunRays", "CelebaSunsetSky" }
-	do
-		local old = Lighting:FindFirstChild(name)
-		if old then
-			old:Destroy()
-		end
-	end
-
-	local sky = Instance.new("Sky")
-	sky.Name = "CelebaSunsetSky"
-	sky.CelestialBodiesShown = true
-	sky.StarCount = 1200
-	sky.SunAngularSize = 18
-	sky.MoonAngularSize = 8
-	sky.Parent = Lighting
-
-	local atm = Instance.new("Atmosphere")
-	atm.Name = "CelebaAtmosphere"
-	atm.Density = 0.28
-	atm.Offset = 0.15
-	atm.Color = Color3.fromRGB(225, 185, 160)
-	atm.Decay = Color3.fromRGB(110, 88, 125)
-	atm.Glare = 0.25
-	atm.Haze = 1.4
-	atm.Parent = Lighting
-
-	local cc = Instance.new("ColorCorrectionEffect")
-	cc.Name = "CelebaColor"
-	cc.Brightness = 0.03
-	cc.Contrast = 0.08
-	cc.Saturation = 0.12
-	cc.TintColor = Color3.fromRGB(255, 246, 238)
-	cc.Parent = Lighting
-
-	local bloom = Instance.new("BloomEffect")
-	bloom.Name = "CelebaBloom"
-	bloom.Intensity = 0.35
-	bloom.Size = 18
-	bloom.Threshold = 1.35
-	bloom.Parent = Lighting
-
-	local sunRays = Instance.new("SunRaysEffect")
-	sunRays.Name = "CelebaSunRays"
-	sunRays.Intensity = 0.08
-	sunRays.Spread = 0.6
-	sunRays.Parent = Lighting
-end
-
 function WorldService.Init()
-	setupLighting()
+	Dusk.install(Lighting)
 	if CityArt.start() then
+		FestivalWorld.start(Workspace:WaitForChild("CelebaCityDecor"))
 		return
 	end
 

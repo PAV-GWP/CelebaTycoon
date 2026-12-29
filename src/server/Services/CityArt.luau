@@ -1,52 +1,24 @@
 --!strict
 local Players = game:GetService("Players")
-local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 local Rep = game:GetService("ReplicatedStorage")
 local DataService = require(script.Parent.DataService)
 local EconomyMath = require(Rep.Shared.Math.EconomyMath)
 local CitySigns = require(script.Parent.CitySigns)
+type RankEntry = { Id: number, Name: string, Metrics: { [string]: number } }
+local function numeric(value: unknown): number
+	return if typeof(value) == "number" then value else 0
+end
 local CityArt = {}
 function CityArt.start(): boolean
 	local decor = Workspace:FindFirstChild("CelebaCityDecor")
-	if not decor or not decor:FindFirstChild("HallOfFame") then
+	local hall = decor and decor:FindFirstChild("HallOfFame")
+	if not decor or not hall then
 		return false
 	end
 	CitySigns.start()
-	Lighting.ClockTime = 18.83
-	Lighting.Brightness = 2.05
-	Lighting.Ambient = Color3.fromRGB(155, 161, 196)
-	Lighting.OutdoorAmbient = Color3.fromRGB(155, 157, 184)
-	Lighting.ColorShift_Top = Color3.fromRGB(238, 232, 248)
-	Lighting.ExposureCompensation = 0.29
-	Lighting.EnvironmentDiffuseScale = 0.25
-	Lighting.EnvironmentSpecularScale = 0.35
-	local atmosphere = Lighting:FindFirstChild("CelebaAtmosphere")
-	if atmosphere and atmosphere:IsA("Atmosphere") then
-		atmosphere.Color = Color3.fromHex("A2AAD4")
-		atmosphere.Decay = Color3.fromHex("6F668D")
-		atmosphere.Glare = 0
-		atmosphere.Density = 0.26
-	end
-	local tone = Lighting:FindFirstChild("CelebaColor")
-	if tone and tone:IsA("ColorCorrectionEffect") then
-		tone.Brightness = 0.015
-		tone.Contrast = 0.04
-		tone.Saturation = 0.035
-		tone.TintColor = Color3.fromHex("F7F1FF")
-	end
-	local glow = Lighting:FindFirstChild("CelebaBloom")
-	if glow and glow:IsA("BloomEffect") then
-		glow.Intensity = 0.24
-		glow.Size = 23
-		glow.Threshold = 1.05
-	end
-	local rays = Lighting:FindFirstChild("CelebaSunRays")
-	if rays and rays:IsA("SunRaysEffect") then
-		rays.Enabled = false
-	end
 	local boards: { SurfaceGui } = {}
-	for _, x in decor.HallOfFame:GetDescendants() do
+	for _, x in hall:GetDescendants() do
 		if x:IsA("SurfaceGui") and x:GetAttribute("RankMetric") then
 			table.insert(boards, x)
 		end
@@ -59,7 +31,7 @@ function CityArt.start(): boolean
 	end
 	task.spawn(function()
 		while decor.Parent ~= nil do
-			local entries: { any } = {}
+			local entries: { RankEntry } = {}
 			for _, p in Players:GetPlayers() do
 				local session = DataService.GetSession(p)
 				if not session then
@@ -70,26 +42,29 @@ function CityArt.start(): boolean
 				for _, a in profile.OwnedCelebs do
 					fans += a.Listeners
 				end
-				table.insert(entries, {
+				local entry: RankEntry = {
 					Id = p.UserId,
 					Name = p.DisplayName,
-					Fans = fans,
-					Income = profile.TotalEarned,
-					Shows = p:GetAttribute("ShowsThisServer") or 0,
-					Attendance = p:GetAttribute("BestAttendanceThisServer") or 0,
-				})
+					Metrics = {
+						Fans = fans,
+						Income = profile.TotalEarned,
+						Shows = numeric(p:GetAttribute("ShowsThisServer")),
+						Attendance = numeric(p:GetAttribute("BestAttendanceThisServer")),
+					},
+				}
+				table.insert(entries, entry)
 			end
 			for _, board in boards do
 				local metric = board:GetAttribute("RankMetric") :: string
-				table.sort(entries, function(a, b)
-					if a[metric] == b[metric] then
+				table.sort(entries, function(a: RankEntry, b: RankEntry)
+					if a.Metrics[metric] == b.Metrics[metric] then
 						return a.Id < b.Id
 					end
-					return a[metric] > b[metric]
+					return (a.Metrics[metric] or 0) > (b.Metrics[metric] or 0)
 				end)
 				for i = 1, 6 do
 					local row = entries[i]
-					local v = if row then row[metric] else 0
+					local v = if row then (row.Metrics[metric] or 0) else 0
 					set(board, "Player_" .. i, if v > 0 then row.Name else "—")
 					set(
 						board,

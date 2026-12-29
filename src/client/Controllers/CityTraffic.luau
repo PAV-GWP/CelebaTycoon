@@ -5,6 +5,9 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local Route =
 	require(Rep:WaitForChild("Shared"):WaitForChild("Systems"):WaitForChild("CityTrafficRoute"))
+local FestivalSky = require(script.Parent.FestivalSky)
+local Decor = require(Rep.Shared.Systems.FestivalDecor)
+local Dusk = require(Rep.Shared.Systems.DuskLighting)
 local NewTraffic = {}
 local V, C, F = Vector3.new, Color3.fromHex, CFrame.new
 local function part(
@@ -20,7 +23,7 @@ local function part(
 	p.Name = name
 	p.Size = size
 	p.CFrame = cframe
-	p.Color = color
+	p.Color = if mat == Enum.Material.Neon then Dusk.neon(color) else color
 	p.Material = mat
 	p.Anchored = true
 	p.CanCollide = false
@@ -147,6 +150,7 @@ function NewTraffic.start()
 		local folder = Instance.new("Folder")
 		folder.Name = "CityTrafficLocal"
 		folder.Parent = city
+		FestivalSky.start(folder)
 		local outer = Route.make(131, 185, 10)
 		local inner = Route.make(121, 175, 10)
 		local cars: { Motion } = {}
@@ -154,30 +158,56 @@ function NewTraffic.start()
 			local t = if i <= 5 then outer else inner
 			local slot = if i <= 5 then i - 1 else i - 6
 			local n = if i <= 5 then 5 else 4
-			table.insert(
-				cars,
-				{
-					Car = makeCar(i, folder),
-					Track = t,
-					Speed = if i <= 5 then 25 else -22,
-					Offset = t.Total * (slot / n + 0.035),
-				}
-			)
+			table.insert(cars, {
+				Car = makeCar(i, folder),
+				Track = t,
+				Speed = if i <= 5 then 25 else -22,
+				Offset = t.Total * (slot / n + 0.035),
+			})
 		end
 		local sky = city:WaitForChild("SkyTraffic", 12)
 		local flying: { { Body: Model, Start: CFrame, Airship: boolean, Phase: number } } = {}
 		if sky then
-			for i, p in sky:GetChildren() do
+			local skyBodies = sky:GetChildren()
+			for _, body in skyBodies do
+				if body:IsA("Model") and string.sub(body.Name, 1, 7) == "Airship" then
+					local other = body:Clone()
+					other.Name = "Airship_Festival"
+					other:PivotTo(F(-83, 122, 193) * body:GetPivot().Rotation)
+					other.Parent = folder
+					table.insert(skyBodies, other)
+					for n, rig in { body, other } do
+						local envelope = rig:FindFirstChild("Main envelope")
+						if envelope and envelope:IsA("BasePart") then
+							for _, side in { -1, 1 } do
+								local placard = Decor.part(
+									rig,
+									"Airship placard",
+									V(12, 1.8, 0.12),
+									envelope.CFrame * F(0, 0, side * (envelope.Size.Z / 2 + 0.07)),
+									C("6A496E")
+								)
+								Decor.sign(
+									placard,
+									if n == 1 then "CELEBA CITY" else "FESTIVAL",
+									C("FFECC9"),
+									if side == 1 then Enum.NormalId.Back else Enum.NormalId.Front,
+									460
+								)
+							end
+						end
+					end
+					break
+				end
+			end
+			for i, p in skyBodies do
 				if p:IsA("Model") then
-					table.insert(
-						flying,
-						{
-							Body = p,
-							Start = p:GetPivot(),
-							Airship = string.sub(p.Name, 1, 7) == "Airship",
-							Phase = i * 0.99,
-						}
-					)
+					table.insert(flying, {
+						Body = p,
+						Start = p:GetPivot(),
+						Airship = string.sub(p.Name, 1, 7) == "Airship",
+						Phase = i * 0.99,
+					})
 				end
 			end
 		end
@@ -214,11 +244,12 @@ function NewTraffic.start()
 					)
 				if item.Airship then
 					local motion = V(math.cos(angle) * dx, 0, -math.sin(angle) * dz)
+					local yaw = item.Body:GetAttribute("TrafficYaw")
 					item.Body:PivotTo(
 						CFrame.lookAt(pos, pos + motion)
 							* CFrame.Angles(
 								0,
-								math.rad(item.Body:GetAttribute("TrafficYaw") or 0),
+								math.rad(if typeof(yaw) == "number" then yaw else 0),
 								math.sin(angle) * 0.024
 							)
 					)
