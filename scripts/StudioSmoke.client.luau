@@ -47,6 +47,19 @@ local function near(part: BasePart)
 	end
 	task.wait(0.8)
 end
+if plot.Name == "Plot_2" then
+	rem.MusicAction:FireServer("Drop", id, 1)
+	rem.MusicAction:FireServer("Promote", id, 1)
+	task.wait(12)
+	assert(
+		state.Music.Count == 0
+			and state.Music.Fans == 0
+			and state.Cash == 0
+			and state.PassivePerSec == 0,
+		"cross-profile"
+	)
+	print("SpotQA isolated blank profile", p.Name)
+end
 task.wait(2)
 for i = 1, 3 do
 	local key = "Trash_" .. i
@@ -105,6 +118,14 @@ check("upgrade and promo", function()
 		and state.Music.Plays > 0
 end)
 if camera then
-	camera.CameraType = Enum.CameraType.Custom
+	camera.CFrame = CFrame.lookAt(Vector3.new(-5, 12, -121), Vector3.new(-21, 5, -138))
+	task.delay(15, function()
+		camera.CFrame = CFrame.lookAt(
+			(origin * CFrame.new(12, 21, 39)).Position,
+			(origin * CFrame.new(0, 4, 8)).Position
+		)
+		task.wait(18)
+		camera.CameraType = Enum.CameraType.Custom
+	end)
 end
 print("SpotQA PASS", p.Name, plot.Name, state.Cash, state.XP, state.Music.Fans)

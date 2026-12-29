@@ -129,3 +129,6 @@ ConcertController и CrowdController используют три восьмид�
 
 ## 06 Side A yard, street kit and Studio smoke place
 В Play Solo пилот Plot_1 прошёл подбор, контракт, шоу 40/40, 4 FX, кассу, запись, выпуск, повтор, апгрейд и промо (SpotQA PASS, XP 245, аудитория 60). После осмотра подняты источники света и гирлянда, добавлены постеры, подключены все 6 через SessionKit, клубная стена и киоск. В CustomAssets три собственных .rbxmx из scripts/build_street.luau, 48 объектов вместе, проверены классы. Авто, микрофоны и студийная техника используют заготовки v6. Устранено отставание leaderstats после покупок. StyLua, Selene, LSP, Rojo, Lune прошли. smoke.project.json только для отдельного теста. Далее мобильный экран и Server & Clients.
+
+## 07a Mobile layout and mock rejoin QA
+Device Simulator S22 Ultra 772×360, проверены навигация и запись через планшет, HUD и FX. SpotQA PASS, persistence PASS через DataService mock, 300 секунд искусственного отсутствия, $720, повторное начисление и получение отклонены. После прогона добавлены GroundPivot моделям (лампы лежали), скрытие сенсорного управления в планшете, компактная шапка. StyLua, Selene, LSP, Rojo и Lune прошли. scripts/StudioSave.server.luau только в smoke.project.json. Далее повтор на телефоне и два клиента.

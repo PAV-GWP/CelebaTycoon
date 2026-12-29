@@ -32,6 +32,9 @@ local function model(name: string, build: (any) -> ())
 		return p
 	end
 	build(part)
+	local origin = part("GroundPivot", cf(0, 0.05, 0), v(0.1, 0.1, 0.1), ink)
+	origin.Transparency = 1
+	m.PrimaryPart = origin
 	local bytes = rb.serializeModel({ m }, true)
 	local verify = rb.deserializeModel(bytes)[1]
 	for _, o in verify:GetDescendants() do

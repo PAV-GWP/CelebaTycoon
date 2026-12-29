@@ -1,6 +1,8 @@
 --!strict
 
 -- Warm tablet surfaces shared across all tabs.
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -265,11 +267,11 @@ local function makeArtistViewport(
 		clone.Parent = wm
 
 		local cf, sz = clone:GetBoundingBox()
-		local center = cf.Position + Vector3.new(0, sz.Y * 0.14, 0)
+		local center = cf.Position + Vector3.new(0, sz.Y * 0.11, 0)
 		local look = if clone.PrimaryPart
 			then clone.PrimaryPart.CFrame.LookVector
 			else Vector3.new(0, 0, 1)
-		local camDist = math.max(sz.Y * 1.12, 5.2)
+		local camDist = math.max(sz.Y * 1.55, 6.2)
 		local camPos = center + look * camDist + Vector3.new(0.4, 0.3, 0)
 
 		local cam = Instance.new("Camera")
@@ -352,16 +354,17 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	rc(root, 26)
 	st(root, Color3.fromHex("#645447"), 1.5, 0.35)
 
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1024 / 600
-	aspect.DominantAxis = Enum.DominantAxis.Width
-	aspect.Parent = root
-
-	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MinSize = Vector2.new(520, 305)
-	sizeLimit.MaxSize = Vector2.new(1024, 600)
-	sizeLimit.Parent = root
-
+	local compact = false
+	local function fit()
+		local size = screenGui.AbsoluteSize
+		compact = size.Y < 650 or size.X < 1080
+		root.Size = if compact then UDim2.new(1, -12, 1, -10) else UDim2.fromOffset(1024, 600)
+		root.Position = UDim2.fromScale(0.5, 0.5)
+	end
+	fit()
+	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	root.ZIndex = 10
+	root.Active = true
 	local rootScale = Instance.new("UIScale")
 	rootScale.Scale = 1
 	rootScale.Parent = root
@@ -385,7 +388,15 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	bgGrad.Parent = screen
 
 	-- ===== Floating Pure-White Left Dock =====
-	local dock = makeSurface(screen, "LeftDock", UDim2.new(0, 68, 1, -24), P.Surface, 20)
+	local dock = Instance.new("ScrollingFrame")
+	dock.Name = "LeftDock"
+	dock.Size = UDim2.new(0, 68, 1, -24)
+	dock.CanvasSize = UDim2.fromOffset(0, 458)
+	dock.ScrollBarThickness = 2
+	dock.BackgroundColor3 = P.Surface
+	dock.BorderSizePixel = 0
+	dock.Parent = screen
+	rc(dock, 18)
 	dock.Position = UDim2.fromOffset(12, 12)
 	dock.ZIndex = 6
 
@@ -424,7 +435,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	)
 	langPill.AnchorPoint = Vector2.new(0.5, 1)
-	langPill.Position = UDim2.new(0.5, 0, 1, -10)
+	langPill.Position = UDim2.new(0.5, 0, 0, 447)
 	langPill.TextSize = 11
 
 	-- ===== Top Bar (status + clean circular X close) =====
@@ -480,6 +491,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	end
 
 	local function moveDockIndicator(tabId: TabId)
+		activeIndicator.Visible = tabId ~= "Music"
 		for idx, item in dockItems do
 			if item.Id == tabId then
 				local targetY = 12 + (idx - 1) * 58 + 10
@@ -511,6 +523,69 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 	)
 	musicBtn.Position = UDim2.new(1, -176, 0, 0)
 	local function buildHome()
+		if compact then
+			local ru = currentLang == "RU"
+			local list = Instance.new("ScrollingFrame")
+			list.Name = "TabScroll"
+			list.Size = UDim2.fromScale(1, 1)
+			list.CanvasSize = UDim2.fromOffset(0, 242)
+			list.ScrollBarThickness = 3
+			list.BackgroundTransparency = 1
+			list.BorderSizePixel = 0
+			list.Parent = contentArea
+			local q = currentState.Quest
+			local info = makeBtn(
+				list,
+				"Goal",
+				if q then (if ru then q.TitleRu else q.TitleEn) else "Celeba City",
+				UDim2.new(1, -6, 0, 46),
+				P.Surface,
+				P.AmberText,
+				12,
+				function()
+					if q and q.Id == "first_concert" then
+						callbacks.StartConcert()
+					elseif q and q.ActionTab == "Music" then
+						page = 4
+						selectTab("Music", true)
+					elseif q and q.ActionTab == "Venue" then
+						selectTab("Venue", true)
+					else
+						selectTab("Artists", true)
+					end
+				end
+			)
+			info.TextSize = 15
+			local apps: { { TabId } } =
+				{ { "Artists", "Music" }, { "Venue", "Career" }, { "Style", "Shop" } }
+			local keys = {
+				Artists = "TAB_ARTISTS",
+				Music = "TAB_MUSIC",
+				Venue = "TAB_VENUE",
+				Career = "TAB_CAREER",
+				Style = "TAB_STYLE",
+				Shop = "TAB_SHOP",
+			}
+			for i, pair in apps do
+				for j, tab in pair do
+					local b = makeBtn(
+						list,
+						"App_" .. tab,
+						Localization.Get(currentLang, (keys :: any)[tab]),
+						UDim2.new(0.5, -8, 0, 54),
+						if tab == "Music" then P.GreenSoft else P.Soft,
+						if tab == "Music" then P.GreenText else P.Text,
+						14,
+						function()
+							selectTab(tab, true)
+						end
+					)
+					b.Position = UDim2.new((j - 1) * 0.5, 0, 0, 54 + (i - 1) * 63)
+					b.TextSize = 15
+				end
+			end
+			return
+		end
 		local leftCol = Instance.new("Frame")
 		leftCol.Size = UDim2.new(0.54, -8, 1, 0)
 		leftCol.BackgroundTransparency = 1
@@ -1166,6 +1241,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			EconomyMath.formatNumber(currentState.PassivePerSec)
 		)
 		rc(cashPill, 15)
+		cashPill.Name = "Rate"
 		cashPill.Parent = hdr
 
 		local scroll = Instance.new("ScrollingFrame")
@@ -1384,15 +1460,26 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 						if act then Color3.new(1, 1, 1) else P.Muted,
 						9,
 						function()
-							callbacks.SetCelebState(celeb.Id, sItem.Id)
+							local pending =
+								currentState.Music.Artists[celeb.Id].Tracks[owned.TracksReleased + 1]
+							if sItem.Id == "Studio" and pending and pending.Status == "Ready" then
+								page = 4
+								selectTab("Music", true)
+							else
+								callbacks.SetCelebState(celeb.Id, sItem.Id)
+							end
 						end
 					)
 					btn.LayoutOrder = idx
 				end
 			else
 				-- Unhired card: chips + emerald Sign button
-				local chipRow = Instance.new("Frame")
-				chipRow.Size = UDim2.new(1, -290, 0, 26)
+				local chipRow = Instance.new("ScrollingFrame")
+				chipRow.CanvasSize = UDim2.fromOffset(0, 0)
+				chipRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+				chipRow.ScrollBarThickness = 2
+				chipRow.BorderSizePixel = 0
+				chipRow.Size = UDim2.new(1, -125, 0, 32)
 				chipRow.Position = UDim2.fromOffset(112, 70)
 				chipRow.BackgroundTransparency = 1
 				chipRow.Parent = card
@@ -1444,7 +1531,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					end
 				)
 				signBtn.AnchorPoint = Vector2.new(1, 0.5)
-				signBtn.Position = UDim2.new(1, -16, 0.5, 0)
+				signBtn.Position = UDim2.new(1, -12, 0, 34)
 			end
 		end
 	end
@@ -1921,6 +2008,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	end
 
+	local refreshMusic: (() -> ())? = nil
 	local function buildMusic()
 		local ru = currentLang == "RU"
 		local m = currentState.Music
@@ -1930,6 +2018,15 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		nav.Position = UDim2.fromOffset(0, 56)
 		scroll.Position = UDim2.fromOffset(0, 108)
 		scroll.Size = UDim2.new(1, 0, 1, -108)
+		if compact then
+			local header = contentArea:FindFirstChild("SubHeader")
+			if header and header:IsA("Frame") then
+				header.Visible = false
+			end
+			nav.Position = UDim2.fromOffset(0, 0)
+			scroll.Position = UDim2.fromOffset(0, 50)
+			scroll.Size = UDim2.new(1, 0, 1, -50)
+		end
 		for i, title in
 			(if ru
 				then {
@@ -1956,6 +2053,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			)
 			b.Position = UDim2.new(0.2 * (i - 1), 2, 0, 2)
 		end
+		local cards: { any } = {}
 		local order = 0
 		local function row(
 			title: string,
@@ -1966,6 +2064,14 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			cost: number?
 		)
 			order += 1
+			local cached = cards[order]
+			if cached then
+				cached.Title.Text = title
+				cached.Info.Text = details
+				return
+			end
+			local entry: any = {}
+			cards[order] = entry
 			local f = makeSurface(
 				scroll,
 				"Entry" .. order,
@@ -2003,6 +2109,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				l.Position = UDim2.fromOffset(x, if i == 1 then 7 else 30)
 				l.Size = UDim2.new(1, -x - 10, 0, if i == 1 then 24 else 50)
 				l.Text = str
+				entry[if i == 1 then "Title" else "Info"] = l
 				l.Parent = f
 			end
 			if action and click then
@@ -2011,7 +2118,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 					f,
 					"Action",
 					if lack > 0
-						then (if ru then "Не хватает $" else "Need $") .. fmt(lack)
+						then action .. "   •   " .. (if ru
+							then "Не хватает $"
+							else "Need $") .. fmt(lack)
 						else action,
 					UDim2.new(1, -24, 0, 42),
 					if lack > 0 then P.Soft else P.GreenSoft,
@@ -2023,196 +2132,260 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				btn.Interactable = lack <= 0
 			end
 		end
-		if page == 1 then
-			row(
-				(if ru then "Аудитория   " else "Audience   ")
-					.. fmt(m.Fans)
-					.. "    ↑"
-					.. fmt(m.Growth)
-					.. (if ru then " / мин" else " / min"),
-				string.format(
-					if ru
-						then "%d релизов   •   %s прослушиваний   •   $%.2f/с"
-						else "%d releases   •   %s plays   •   $%.2f/s",
-					m.Count,
-					fmt(m.Plays),
-					m.Rate
-				),
-				if ru then "Открыть студию" else "Open studio",
-				function()
-					page = 4
-					selectTab("Music", true)
-				end
-			)
-		elseif page == 5 then
-			local labels = if ru
-				then {
-					"Дистрибуция • стартовый охват",
-					"Рекомендации • прослушивания",
-					"Маркетинг • эффект промо",
-					"Монетизация • ставка за стрим",
-				}
-				else {
-					"Distribution • launch reach",
-					"Recommendations • plays",
-					"Marketing • promotion impact",
-					"Monetization • royalty rate",
-				}
-			for i, u in m.Upgrades do
-				row(
-					labels[i],
-					string.format("Lv. %d / 5     +%d%%  →  +%d%%", u.Level, u.Current, u.Next),
-					if u.Cost
-						then (if ru then "Улучшить   $" else "Upgrade   $") .. fmt(u.Cost)
-						else nil,
-					function()
-						callbacks.MusicAction("Upgrade", u.Key, u.Level + 1)
-					end,
-					nil,
-					u.Cost
-				)
+		local function render()
+			m = currentState.Music
+			local head = contentArea:FindFirstChild("SubHeader")
+			local rate = head and head:FindFirstChild("Rate")
+			if rate and rate:IsA("TextLabel") then
+				rate.Text = string.format("$%s   +$%.2f/s", fmt(currentState.Cash), m.Rate)
 			end
-		else
-			if page == 2 then
+			order = 0
+			if page == 1 then
 				row(
-					if ru then "История аудитории" else "Fan history",
-					if ru
-						then "Снимки по минутам • до 10 минут наблюдений"
-						else "Minute samples • up to 10 minutes observed",
-					if long then "10 min  →  1 min" else "1 min  →  10 min",
+					(if ru then "Аудитория   " else "Audience   ")
+						.. fmt(m.Fans)
+						.. "    ↑"
+						.. fmt(m.Growth)
+						.. (if ru then " / мин" else " / min"),
+					string.format(
+						if ru
+							then "Релизы   %d     •     Стримы   %s     •     $%.2f/с"
+							else "%d releases   •   %s plays   •   $%.2f/s",
+						m.Count,
+						fmt(m.Plays),
+						m.Rate
+					),
+					if ru then "Открыть студию" else "Open studio",
 					function()
-						long = not long
+						page = 4
 						selectTab("Music", true)
 					end
 				)
-			end
-			for _, def in CelebConfig.List do
-				local id = def.Id
-				local a = m.Artists[id]
-				if not a then
-					continue
-				end
-				local d = currentState.OwnedCelebs[id]
-				local name = Localization.Get(currentLang, def.NameKey)
-				if page == 2 then
-					local hist = {}
-					for j, h in a.History do
-						if j % 2 == 1 then
-							table.insert(hist, fmt(h.Fans))
+				local latest, who, art = nil, "", 0
+				local ready = 0
+				for _, def in CelebConfig.List do
+					local a = m.Artists[def.Id]
+					if a then
+						for i, t in a.Tracks do
+							if t.Status == "Ready" then
+								ready += 1
+							end
+							if
+								t.Status == "Live" and (not latest or t.Released > latest.Released)
+							then
+								latest = t
+								who = Localization.Get(currentLang, def.NameKey)
+								art = def.Tier * 5 + i
+							end
 						end
 					end
+				end
+				if latest then
 					row(
-						name
-							.. "   •   "
-							.. fmt(d.Listeners)
-							.. "   ↑"
-							.. fmt(if long then a.Long else a.Short)
-							.. (if long then " / 10 min" else " / 1 min"),
-						string.format(
-							if ru
-								then "%d треков   •   %s стримов   •   $%.2f/с\n%s"
-								else "%d songs   •   %s plays   •   $%.2f/s\n%s",
-							a.Count,
-							fmt(a.Plays),
-							a.Rate,
-							table.concat(hist, " → ")
-						)
+						(if ru then "Новый релиз   •   " else "Latest   •   ")
+							.. latest.Title,
+						who
+							.. "     /     "
+							.. fmt(latest.Plays)
+							.. (if ru then " стримов" else " plays")
+							.. "     /     $"
+							.. fmt(latest.Earned),
+						if ru then "К каталогу" else "View catalogue",
+						function()
+							page = 3
+							selectTab("Music", true)
+						end,
+						art
 					)
-				elseif page == 3 then
-					for i, t in a.Tracks do
-						if t.Status ~= "Live" then
-							continue
+				end
+				row(
+					if ru
+						then "Студия   /   " .. ready .. " к выпуску"
+						else "Studio   /   " .. ready .. " ready",
+					if ru
+						then "Запись бесплатна. Выпусти трек вручную, чтобы получать роялти за игровые прослушивания."
+						else "Recording is free. Drop a song manually to earn royalties from simulated plays."
+				)
+			elseif page == 5 then
+				local labels = if ru
+					then {
+						"Дистрибуция • стартовый охват",
+						"Рекомендации • прослушивания",
+						"Маркетинг • эффект промо",
+						"Монетизация • ставка за стрим",
+					}
+					else {
+						"Distribution • launch reach",
+						"Recommendations • plays",
+						"Marketing • promotion impact",
+						"Monetization • royalty rate",
+					}
+				for i, u in m.Upgrades do
+					row(
+						labels[i],
+						string.format(
+							"Lv. %d / 5     +%d%%  →  +%d%%",
+							u.Level,
+							u.Current,
+							u.Next
+						),
+						if u.Cost
+							then (if ru then "Улучшить   $" else "Upgrade   $") .. fmt(
+								u.Cost
+							)
+							else nil,
+						function()
+							callbacks.MusicAction("Upgrade", u.Key, u.Level + 1)
+						end,
+						nil,
+						u.Cost
+					)
+				end
+			else
+				if page == 2 then
+					row(
+						if ru then "История аудитории" else "Fan history",
+						if ru
+							then "Снимки по минутам • до 10 минут наблюдений"
+							else "Minute samples • up to 10 minutes observed",
+						if long then "10 min  →  1 min" else "1 min  →  10 min",
+						function()
+							long = not long
+							selectTab("Music", true)
+						end
+					)
+				end
+				for _, def in CelebConfig.List do
+					local id = def.Id
+					local a = m.Artists[id]
+					if not a then
+						continue
+					end
+					local d = currentState.OwnedCelebs[id]
+					local name = Localization.Get(currentLang, def.NameKey)
+					if page == 2 then
+						local hist = {}
+						for j, h in a.History do
+							if j % 2 == 1 then
+								table.insert(hist, fmt(h.Fans))
+							end
 						end
 						row(
-							t.Title .. "   /   " .. name,
+							name
+								.. "   •   "
+								.. fmt(d.Listeners)
+								.. "   ↑"
+								.. fmt(if long then a.Long else a.Short)
+								.. (if long then " / 10 min" else " / 1 min"),
 							string.format(
 								if ru
-									then "%s стримов   •   популярность %d%%   •   промо %d/3\n$%.2f/с   •   всего $%s"
-									else "%s plays   •   popularity %d%%   •   promo %d/3\n$%.2f/s   •   earned $%s",
-								fmt(t.Plays),
-								t.Popularity,
-								t.Promo,
-								t.Rate,
-								fmt(t.Earned)
-							),
-							if t.Cost
-								then (if ru then "Продвинуть   $" else "Promote   $") .. fmt(
-									t.Cost
-								)
-								else nil,
-							function()
-								callbacks.MusicAction("Promote", id, i)
-							end,
-							def.Tier * 5 + i,
-							t.Cost
+									then "Треки   %d   •   Стримы   %s   •   $%.2f/с\n%s"
+									else "%d songs   •   %s plays   •   $%.2f/s\n%s",
+								a.Count,
+								fmt(a.Plays),
+								a.Rate,
+								table.concat(hist, " → ")
+							)
 						)
-					end
-				else
-					local i = a.Count + 1
-					local t = a.Tracks[i]
-					if t and t.Status == "Ready" then
-						row(
-							name,
-							t.Title,
-							if ru then "Дропнуть трек" else "Drop track",
-							function()
-								callbacks.MusicAction("Drop", id, i)
-							end,
-							def.Tier * 5 + i
-						)
-					elseif d.StudioFinishTime then
-						local left = math.max(0, d.StudioFinishTime - os.time())
-						row(
-							name,
-							t.Title
-								.. "   •   REC   "
-								.. math.clamp(
-									math.floor(100 * (1 - left / def.StudioDurationSec)),
-									0,
-									100
-								)
-								.. "%   •   "
-								.. left
-								.. "s",
-							if ru then "Пауза" else "Pause",
-							function()
-								callbacks.SetCelebState(id, "Ads")
+					elseif page == 3 then
+						for i, t in a.Tracks do
+							if t.Status ~= "Live" then
+								continue
 							end
-						)
-					else
-						row(
-							name,
-							a.Count
-								.. " / 5   •   "
-								.. (
-									if t
-										then t.Title
-										else (if ru then "Каталог" else "Catalogue")
+							row(
+								t.Title .. "   /   " .. name,
+								string.format(
+									if ru
+										then "%s стримов   •   популярность %d%%   •   промо %d/3\n$%.2f/с   •   всего $%s"
+										else "%s plays   •   popularity %d%%   •   promo %d/3\n$%.2f/s   •   earned $%s",
+									fmt(t.Plays),
+									t.Popularity,
+									t.Promo,
+									t.Rate,
+									fmt(t.Earned)
 								),
-							if i > 5
-								then nil
-								elseif t then (if ru then "Продолжить" else "Resume")
-								else (if ru
-									then "Записать бесплатно"
-									else "Record for free"),
-							function()
-								callbacks.SetCelebState(id, "Studio")
-							end
-						)
+								if t.Cost
+									then (if ru then "Продвинуть   $" else "Promote   $")
+										.. fmt(t.Cost)
+									else nil,
+								function()
+									callbacks.MusicAction("Promote", id, i)
+								end,
+								def.Tier * 5 + i,
+								t.Cost
+							)
+						end
+					else
+						local i = a.Count + 1
+						local t = a.Tracks[i]
+						if t and t.Status == "Ready" then
+							row(
+								name,
+								t.Title,
+								if ru then "Дропнуть трек" else "Drop track",
+								function()
+									callbacks.MusicAction("Drop", id, i)
+								end,
+								def.Tier * 5 + i
+							)
+						elseif d.StudioFinishTime then
+							local left = math.max(0, d.StudioFinishTime - os.time())
+							row(
+								name,
+								t.Title
+									.. "   •   REC   "
+									.. math.clamp(
+										math.floor(100 * (1 - left / def.StudioDurationSec)),
+										0,
+										100
+									)
+									.. "%   •   "
+									.. left
+									.. "s",
+								if ru then "Пауза" else "Pause",
+								function()
+									callbacks.SetCelebState(id, "Ads")
+								end
+							)
+						else
+							row(
+								name,
+								a.Count
+									.. " / 5   •   "
+									.. (
+										if t
+											then t.Title
+											else (if ru then "Каталог" else "Catalogue")
+									),
+								if i > 5
+									then nil
+									elseif t then (if ru
+										then "Продолжить"
+										else "Resume")
+									else (if ru
+										then "Записать бесплатно"
+										else "Record for free"),
+								function()
+									callbacks.SetCelebState(id, "Studio")
+								end
+							)
+						end
 					end
 				end
-			end
-			if order == 0 or (page == 2 and order == 1) then
-				row(
-					if ru then "Пока пусто" else "Nothing here yet",
-					if ru
-						then "Подпиши артиста и выпусти песню в Студии"
-						else "Sign an artist and drop a song in Studio"
-				)
+				if order == 0 or (page == 2 and order == 1) then
+					row(
+						if ru then "Пока пусто" else "Nothing here yet",
+						if ru
+							then "Подпиши артиста и выпусти песню в Студии"
+							else "Sign an artist and drop a song in Studio"
+					)
+				end
 			end
 		end
-	end
 
+		render()
+		refreshMusic = render
+	end
 	local function buildSettings()
 		local scroll = makeSubPage(Localization.Get(currentLang, "BTN_SETTINGS"))
 		local rows = {
@@ -2282,6 +2455,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		if not currentState then
 			return
 		end
+		refreshMusic = nil
 		clearContent()
 		moveDockIndicator(tab)
 
@@ -2361,11 +2535,19 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		end
 	end
 
+	local restoreTouch = false
 	local function setOpen(open: boolean)
 		if isOpen == open then
 			return
 		end
 		isOpen = open
+		if open and UserInputService.TouchEnabled and GuiService.TouchControlsEnabled then
+			restoreTouch = true
+			GuiService.TouchControlsEnabled = false
+		elseif not open and restoreTouch then
+			GuiService.TouchControlsEnabled = true
+			restoreTouch = false
+		end
 		if open then
 			root.Visible = true
 			rootScale.Scale = 0.94
@@ -2398,9 +2580,17 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		while root.Parent do
 			task.wait(0.05)
 			if isOpen then
-				clockLbl.Text = os.date("%H:%M")
-					.. "  •  "
-					.. (if currentLang == "RU" then "Селеба Сити" else "Celeba City")
+				clockLbl.Text = if compact
+						and selectedTab == "Music"
+						and currentState
+					then string.format(
+						"$%s   •   +$%.2f/s",
+						EconomyMath.formatNumber(currentState.Cash),
+						currentState.Music.Rate
+					)
+					else os.date("%H:%M") .. "  •  " .. (if currentLang == "RU"
+						then "Селеба Сити"
+						else "Celeba City")
 				local hc = heroClone
 				if hc and hc.Parent then
 					local yaw = math.sin(os.clock() * 1.3) * math.rad(14)
@@ -2420,6 +2610,8 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			return isOpen
 		end,
 		UpdateState = function(state: any, lang: Localization.Lang)
+			local previous = currentState
+			local sameLanguage = currentLang == lang
 			currentState = state
 			currentLang = lang
 			musicBtn.Text = "♫  " .. Localization.Get(lang, "TAB_MUSIC")
@@ -2430,6 +2622,32 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				dockCareerBadge.Text = tostring(cnt)
 			end
 			if isOpen then
+				local update = refreshMusic
+				if
+					update
+					and previous
+					and sameLanguage
+					and previous.Cash == state.Cash
+					and previous.ManagerLevel == state.ManagerLevel
+					and previous.Music.Count == state.Music.Count
+				then
+					local changed = false
+					for id, d in state.OwnedCelebs do
+						local prev = previous.OwnedCelebs[id]
+						if
+							not prev
+							or prev.State ~= d.State
+							or prev.TracksReleased ~= d.TracksReleased
+						then
+							changed = true
+							break
+						end
+					end
+					if not changed then
+						update()
+						return
+					end
+				end
 				local old = contentArea:FindFirstChild("TabScroll")
 				local pos = if old and old:IsA("ScrollingFrame")
 					then old.CanvasPosition

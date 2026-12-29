@@ -573,7 +573,11 @@ function UIController.Init()
 	cashLabel.Parent = cashCard
 	local fans = cashLabel:Clone()
 	fans.Name = "Audience"
-	fans.TextSize = 11
+	fans.TextSize = 12
+	fans.TextScaled = true
+	local fanLimit = Instance.new("UITextSizeConstraint")
+	fanLimit.MaxTextSize = 12
+	fanLimit.Parent = fans
 	fans.Size = UDim2.new(1, -145, 0, 18)
 	fans.Position = UDim2.fromOffset(54, 29)
 	fans.Text = ""
@@ -614,12 +618,13 @@ function UIController.Init()
 	lvlBadge.Parent = lvlCard
 
 	local levelLabel = Instance.new("TextLabel")
-	levelLabel.Size = UDim2.new(1, -142, 0, 22)
+	levelLabel.Size = UDim2.new(1, -155, 0, 22)
 	levelLabel.Position = UDim2.fromOffset(59, 9)
 	levelLabel.BackgroundTransparency = 1
 	levelLabel.TextColor3 = PALETTE.TextDark
 	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
 	levelLabel.TextScaled = true
+	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	levelLabel.Font = Enum.Font.GothamBold
 	levelLabel.Text = "Уличный промоутер"
 	local ltConstraint = Instance.new("UITextSizeConstraint")
@@ -873,10 +878,21 @@ function UIController.Init()
 	coach.Activated:Connect(toggleKit)
 
 	-- ===== Responsive PC vs Mobile Layout =====
+	local hudScales = {}
+	for _, panel in { leftHud, nowPill, rightStack } do
+		local scale = Instance.new("UIScale")
+		scale.Parent = panel
+		table.insert(hudScales, scale)
+	end
 	local function applyResponsiveLayout()
 		local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 		isMobileMode = touchOnly
 			or (screenGui.AbsoluteSize.X > 0 and screenGui.AbsoluteSize.X < 880)
+		for _, sc in hudScales do
+			sc.Scale = if isMobileMode
+				then math.clamp((screenGui.AbsoluteSize.X - 32) / 800, 0.60, 0.92)
+				else 1
+		end
 		ConcertController.SetMobileLayout(isMobileMode)
 		positionTablet()
 
@@ -1176,6 +1192,10 @@ function UIController.Init()
 					else (if lang == "RU"
 						then "ПРОБЕЛ ВО ВРЕМЯ FX"
 						else "SPACE DURING FX")
+			elseif q.Id == "release" then
+				goalSmall.Text = if lang == "RU"
+					then "СПОТИКАЙФ → СТУДИЯ"
+					else "SPOTIKAIF → STUDIO"
 			elseif q.Id == "collect_show" then
 				goalSmall.Text = if lang == "RU"
 					then "ИДИ ПО ЛИНИИ"

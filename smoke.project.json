@@ -18,6 +18,9 @@
       "$className": "ServerScriptService",
       "Server": {
         "$path": "src/server"
+      },
+      "SaveSpec": {
+        "$path": "scripts/StudioSave.server.luau"
       }
     },
     "StarterPlayer": {
