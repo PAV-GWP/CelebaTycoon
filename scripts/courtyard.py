@@ -1,0 +1,51 @@
+"""Build a local Studio copy with the exact map, preserving untouched XML bytes."""
+from pathlib import Path
+import base64, hashlib, re, sys, subprocess, tempfile
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape
+
+original = Path("CelebaCourtyard.rbxlx")
+data = original.read_bytes()
+assert hashlib.sha256(data).hexdigest() == "449d6f861ae102c28e3ac925f6afd24f143171599d265967405ded74383e8fd2"
+late = "--late" in sys.argv
+out = Path("../CourtyardLate.rbxlx" if late else "../CourtyardClean.rbxlx")
+def index(blob):
+    items = {}
+    def visit(root, path):
+        for item in root.findall("Item"):
+            key = path + "/" + item.findtext("./Properties/*[@name='Name']", "")
+            src = item.find("./Properties/*[@name='Source']")
+            if src is not None:
+                assert key not in items
+                items[key] = (item.get("class"), src.text or "")
+            visit(item, key)
+    visit(ET.fromstring(blob), "")
+    return items
+
+with tempfile.TemporaryDirectory() as d:
+    code = Path(d)/"code.rbxlx"
+    subprocess.run(["rojo","build","default.project.json","-o",str(code)],check=True)
+    target = index(code.read_bytes())
+before = index(data)
+assert len(before)==95 and before.keys()==target.keys()
+sources = {}
+for k,(cls,src) in before.items():
+    assert target[k][0]==cls
+    assert sources.setdefault(src,target[k][1])==target[k][1]
+def patch(m):
+    old = ET.fromstring(m[0]).text or ""
+    if old==sources[old]: return m[0]
+    return m[1]+escape(sources[old]).encode()+m[2]
+data,n = re.subn(rb'(<ProtectedString name="Source">).*?(</ProtectedString>)',patch,data,flags=re.S)
+assert n==95
+flag=b'StudioAutoTestResources\x03\x01'
+def toggle(m):
+    raw=base64.b64decode(m[2])
+    if flag not in raw or late:return m[0]
+    return m[1]+base64.b64encode(raw.replace(flag,flag[:-1]+b'\0'))+m[3]
+data=re.sub(rb'(<BinaryString name="AttributesSerialize">)([^<]*)(</BinaryString>)',toggle,data)
+assert index(data)==target
+server=next(i for i in ET.fromstring(data).iter("Item") if i.get("class")=="Script" and i.findtext("./Properties/*[@name='Name']")=="Server")
+assert flag[:-1]+bytes([int(late)]) in base64.b64decode(server.findtext("./Properties/*[@name='AttributesSerialize']"))
+out.write_bytes(data)
+print(out,n,"scripts, StudioAutoTestResources",late)
