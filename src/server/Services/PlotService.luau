@@ -1956,7 +1956,7 @@ function PlotService.UpdateFans(player:Player,profile:any)
   if g:IsA("SurfaceGui") then
    (g:FindFirstChild("Capacity") :: TextLabel).Text="Lv."..n.." • "..showCap
    local label=g:FindFirstChild("Price") :: TextLabel
-   label.Text=cost.."  •  +$"..fmt(plot.Model:GetAttribute("GateDelta") or 0).." / "..(if profile.Settings.Language=="EN" then "show" else "шоу")
+   label.Text=cost.."  •  +$"..fmt(tonumber(plot.Model:GetAttribute("GateDelta")) or 0).." / "..(if profile.Settings.Language=="EN" then "show" else "шоу")
    local ground=math.min(80,cap)
    local split=g:FindFirstChild("Split") :: TextLabel
    split.Text=ground.." на арене"..(if cap>80 then " + VIP-флот: +"..(cap-ground) else "")

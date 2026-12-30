@@ -4,8 +4,14 @@ local S = {}
 S.Order = { "Recommendations", "Monetization", "Marketing" }
 S.Steps = { Recommendations = 25, Marketing = 25, Monetization = 15 }
 S.Prices = { 120, 550, 3000, 15000, 60000 }
-local names = { "Orbit", "Pulse", "Echo", "Prism", "Mirage" }
-S.TracksPerArtist=#names
+local titles:{[string]:{string}}={
+ twelve_twelve={"Mint Circuit","Cloud Arcade","Tape Lantern","Velvet Pixel","Two Moons Up"},
+ gloom_lord={"Ink Parade","Dusk Hotel","Cinder Bloom","Glass Raven","Quiet Voltage"},
+ crazy_k1d={"Lime Rocket","Turbo Chalk","Bubble Riot","Sticker Rush","Jelly Comet"},
+ igor_kryp={"Blue Receipt","Paper Metro","Rain Ticket","Copper Mile","Roof Letters"},
+ bratan={"Block Sunrise","Yard Signal","Bench Stories","Gold Tram","Home Frequency"},
+}
+S.TracksPerArtist=5
 function S.adCapacity(stage:number):number return if stage>=10 then 5 else 3 end
 local function num(v: any, cap: number): number
 	return if type(v) == "number" and v == v then math.clamp(v, 0, cap) else 0
@@ -18,7 +24,7 @@ local function track(id: string, i: number, status: string, raw: any, now: numbe
 	return {
 		Id = id .. "_" .. i,
 		Artist = id,
-		Title = names[i] .. " / " .. string.upper(string.sub(id, 1, 3)),
+		Title = if titles[id] then titles[id][i] else id.." "..i,
 		Status = status,
 		Released = if status == "Live" then math.floor(num(t.Released, now)) else 0,
 		Plays = num(t.Plays, 1e15),
@@ -36,13 +42,14 @@ function S.restore(raw: any, owned: any, now: number): any
 	for id, d in owned do
 		local a = obj(obj(old.Artists)[id])
 		local songs = obj(a.Tracks)
+        local best=obj(a.Best)
 		local list: any = {}
 		-- Legacy releases have no known date. Zero marks a mature back catalogue.
 		for i = 1, d.TracksReleased do
 			list[i] = track(id, i, "Live", songs[i], now)
 		end
 		local i = d.TracksReleased + 1
-		if i <= #names then
+		if i <= S.TracksPerArtist then
 			if d.StudioFinishTime or d.StudioRemainingSec then
 				list[i] = track(id, i, "Recording", nil, now)
 			elseif obj(songs[i]).Status == "Ready" then
@@ -61,6 +68,10 @@ function S.restore(raw: any, owned: any, now: number): any
 		end
 		m.Artists[id] = {
 			Tracks = list,
+            Best = if num(best.Seats,1e12)>0 then {
+              Seats=math.floor(num(best.Seats,1e12)), Cash=num(best.Cash,1e30),
+              Combo=math.floor(num(best.Combo,100)), Accuracy=num(best.Accuracy,100)
+            } else nil,
 			History = history,
 			BoostUntil = num(a.BoostUntil, now + 120),
 			LastShow = num(a.LastShow, now),
@@ -115,7 +126,7 @@ function S.restoreSeats(p:any,now:number)
  local used,ids={},{}
  local cap=S.capacity(p)
  for id,d in p.OwnedCelebs do
-  if d.State=="Studio" and d.StudioFinishTime and d.TracksReleased<#names then
+  if d.State=="Studio" and d.StudioFinishTime and d.TracksReleased<S.TracksPerArtist then
    table.insert(ids,id)
   else
    if d.State=="Studio" then d.State="Ads" end
@@ -150,7 +161,7 @@ function S.record(p: any, id: string, now: number): boolean
  if not slot or not member or member.State=="Studio" or (p.Career and p.Career.Campaigns[id]) then return false end
  local a=S.artist(p,id,now)
  local i=member.TracksReleased+1
-	if i > #names or (a.Tracks[i] and a.Tracks[i].Status ~= "Recording") then
+	if i > S.TracksPerArtist or (a.Tracks[i] and a.Tracks[i].Status ~= "Recording") then
 		return false
 	end
 	member.StudioSlot=slot
@@ -185,7 +196,14 @@ end
 -- Each request targets an exact track or the expected next upgrade level.
 function S.action(p: any, defs: any, op: string, id: string, index: number, now: number, fanMult: number?, quote: any?): boolean
 	local levels = p.Music.Levels
-	if op == "Upgrade" then
+    if op=="DropAll" then
+        local changed=false
+        for key,d in p.OwnedCelebs do
+            if S.action(p,defs,"Drop",key,d.TracksReleased+1,now,fanMult,nil) then changed=true end
+        end
+        return changed
+    end
+    if op == "Upgrade" then
 		if
 			not table.find(S.Order, id)
 			or type(levels[id]) ~= "number"
@@ -292,7 +310,7 @@ function S.evaluate(
 				+ math.min(span, 600)
 					* 0.05 * (fanMult or 1)
 					* (1 + 0.25 * levels.Marketing)
-					* math.min(d.TracksReleased,#names)
+					* math.min(d.TracksReleased,S.TracksPerArtist)
 			local grant = math.floor(progress)
 			d.Listeners = math.min(5000000, d.Listeners + grant)
 			a.BannerProgress = progress - grant
@@ -307,7 +325,8 @@ function S.evaluate(
 			Rate = 0,
 			Plays = 0,
 			Tracks = {},
-			History = history,
+			Best = a.Best,
+            History = history,
 			Short = 0,
 			Long = 0,
 			Count = d.TracksReleased,

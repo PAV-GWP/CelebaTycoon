@@ -26,6 +26,16 @@ with tempfile.TemporaryDirectory() as d:
     code = Path(d)/"code.rbxlx"
     subprocess.run(["rojo","build","default.project.json","-o",str(code)],check=True)
     target = index(code.read_bytes())
+if "--qa" in sys.argv:
+    assert not late
+    out = Path("../CourtyardQA.rbxlx")
+    root = "/ServerScriptService/Server"
+    key = root+"/Services/DataService"
+    cls, script = target[key]
+    target[key] = cls, script.replace("return DataService\n", "DataService.TestCopy=sanitizeProfile\nreturn DataService\n")
+    cls, script = target[root]
+    qa = Path("scripts/tests/courtyard_studio.luau").read_text(encoding="utf8")
+    target[root] = cls, script+"\nif RunService:IsStudio() and game.GameId==0 then\nlocal test=(function()\n"+qa+"\nend)()\ntest(script)\nend\n"
 before = index(data)
 assert len(before)==95 and before.keys()==target.keys()
 sources = {}

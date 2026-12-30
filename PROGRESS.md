@@ -1,3 +1,8 @@
+## Courtyard 02 - artist records, collection pins and batch releases
+
+База a9be0da. В Streaming, ConcertService, FanCodexConfig, EconomyService, init.server, TabletUI, UIController и PlotService добавлены именованные треки, обложки, вехи, рекорд по кассе, 4 памятных значка по редкости (+0,5% каждый), уведомления, переходы и DropAll. Вехи и комплекты вычисляются по данным профиля, без повторных выплат. Лучшая статистика доступна с первого нового концерта. В старых профилях её нет.
+Lune courtyard прошёл для 25 названий, повторов и комплектов. Модель дала те же шесть рядов, что в 01. Rojo clean и late прошли. Selene 155 ошибок, 1951 предупреждение, StyLua и LSP не проходят. В scripts/courtyard.py добавлен --qa для испытаний через scripts/tests/courtyard_studio.luau. Только локально в Studio, проверка GameId и mock. Дальше интеграционный тест, сравнение дополнительных наград и итоговая сборка.
+
 ## Courtyard 01 - concert quotes, royalties and venue budgets
 
 База a9be0da. Streaming, EconomyMath, EconomyService, LevelService, PlotService, ConcertService, Career, ShowTiming и Backstage, VenueView, TabletUI, UIController. Бонус аудитории до 12%, спрос от 90% с округлением вверх. Промо ($250 + $75 за тир выше первого) × шаг. Зал без инверсии, поздняя кривая с уровня 23 сохранена. Perfect 5→15 от ±130 до ±145 мс плюс 35 мс для трёх дорожек. Оценка окупаемости при текущем темпе, точное время зависит от бустов. Прогноз включает мерч, билеты, бонусы Perfect, XP и базовую кассу. 

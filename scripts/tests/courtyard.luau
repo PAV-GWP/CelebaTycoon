@@ -70,4 +70,44 @@ for _, stage in { 1, 3, 5, 10, 15 } do
 		"check S.evaluate"
 	)
 end
-print("Courtyard PASS")
+local Codex = require("../../src/shared/Config/FanCodexConfig")
+local claims, titles = {}, {}
+local sum = 0
+for _, card in Codex.List do
+	claims[card.Id] = true
+	sum += card.RewardCash
+end
+local _, bonus = Codex.Collections(claims)
+local _, again = Codex.Collections(claims)
+assert(bonus == 1.02 and bonus == again, "sets are permanent, not stackable")
+local p: any = { OwnedCelebs = {}, Upgrades = { Stage = 15 } }
+for _, d in C.List do
+	p.OwnedCelebs[d.Id] = { TracksReleased = 5, Listeners = 1000 }
+end
+p.Music = S.restore({}, p.OwnedCelebs, 500)
+for _, artist in p.Music.Artists do
+	for _, track in artist.Tracks do
+		assert(not titles[track.Title], "duplicate title")
+		titles[track.Title] = true
+	end
+end
+for _, stage in { 5, 10, 15 } do
+	print(
+		"25 songs, 1k listeners/artist",
+		stage,
+		S.evaluate(p, C, 0, 1, 500, 0, 1, 0, U.StageIncome(stage)).Rate
+	)
+end
+for _, d in C.List do
+	p.OwnedCelebs[d.Id].TracksReleased = 4
+	p.Music.Artists[d.Id].Tracks[5].Status = "Ready"
+end
+p.Music.Artists[id].Best = { Accuracy = 85, Combo = 9, Cash = 1200, Seats = 24 }
+p.Music = S.restore(p.Music, p.OwnedCelebs, 501)
+assert(p.Music.Artists[id].Best.Cash == 1200, "record lost")
+assert(S.action(p, C.ById, "DropAll", "all", 1, 501), "batch failed")
+assert(not S.action(p, C.ById, "DropAll", "all", 1, 502), "batch replay")
+for _, d in p.OwnedCelebs do
+	assert(d.TracksReleased == 5 and not d.StudioFinishTime, "unwanted recording")
+end
+print("Courtyard PASS, codex", sum)

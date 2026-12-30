@@ -150,7 +150,7 @@ bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown,
 		and index <= (if op=="Upgrade" then #Streaming.Prices else CelebConfig.MaxTracksPerCeleb)
 		and type(id) == "string"
 		and #id <= 32
-		and (op == "Upgrade" or op == "Drop" or op == "Promote")
+		and (op == "Upgrade" or op == "Drop" or op == "Promote" or (op=="DropAll" and id=="all" and index==1))
 	then
 		EconomyService.MusicAction(player, op :: string, id, index)
 	end

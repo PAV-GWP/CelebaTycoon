@@ -409,7 +409,7 @@ function UIController.Init()
 	toastLay.Parent = toastContainer
 
 	local toastCounter = 0
-	local function showToast(text: string, color: Color3)
+	local function showToast(text: string, color: Color3, onTap:(()->())?)
 		toastCounter += 1
 		local existing: { Frame } = {}
 		for _, ch in toastContainer:GetChildren() do
@@ -457,8 +457,17 @@ function UIController.Init()
 		txt.TextWrapped = true
 		txt.Text = text
 		txt.Parent = card
+        if onTap then
+            local link=Instance.new("TextButton")
+            link.BackgroundTransparency=1
+            link.Size=UDim2.fromScale(1,1)
+            link.Text=""
+            link.ZIndex=txt.ZIndex+1
+            link.Parent=card
+            link.Activated:Connect(function() card:Destroy(); onTap() end)
+        end
 
-		task.delay(4.0, function()
+        task.delay(4.0, function()
 			if card.Parent then
 				if GuiService.ReducedMotionEnabled then
 					card:Destroy()
@@ -1131,17 +1140,45 @@ function UIController.Init()
   AudioController.PlaySfx("LevelUp")
   task.delay(1.55,function() celebration:Destroy() end)
  end)
+ local nextTillNotice=0
  local function renderState(state: any)
+  local prior=currentState
   player:SetAttribute("AutoBeat",state.Passes and state.Passes.AutoBeat==true and state.Automation and state.Automation.AutoBeat==true or false)
 		currentState = state
 		backstage.sync(state)
 		local settings = settingsState.hydrate(state.Settings)
 		lang = if settings.Language == "EN" then "EN" else "RU"
 
-		fans.Text = (if lang == "RU" then "Слушатели " else "Listeners ")
+		if prior and hasTablet(state) then
+         local function notice(ru:string,en:string,tab:TabletUI.TabId)
+          showToast((if lang=="RU" then ru else en).."  ›",PALETTE.Green,function()
+           if hasTablet(currentState) and not player:GetAttribute("ObbyRunning") then tablet.OpenTab(tab) end
+          end)
+         end
+         for id,a in state.Music.Artists do
+          local d=state.OwnedCelebs[id]
+          local idx=d.TracksReleased+1
+          local t=a.Tracks[idx]
+          local old=prior.Music.Artists[id]
+          if t and t.Status=="Ready" and not (old and old.Tracks[idx] and old.Tracks[idx].Status=="Ready") then
+           notice("Трек готов · выпусти для дохода","Track ready · release to earn","Music")
+           break
+          end
+         end
+         for id in prior.Career.Campaigns do
+          if not state.Career.Campaigns[id] then notice("Кампания завершена","Campaign finished","Artists");break end
+         end
+         if prior.OnboardingStep<4 and state.OnboardingStep>=4 then
+          notice("Больше мест — больше выручка шоу","More seats raise ticket revenue","Venue")
+         end
+         if state.RegisterCash>0 and os.clock()>=nextTillNotice and (prior.RegisterCash==0 or (prior.Cash+prior.RegisterCash<state.NextGoalCost and state.Cash+state.RegisterCash>=state.NextGoalCost)) then
+          nextTillNotice=os.clock()+60
+          notice("Касса · забери выручку у стойки","Register · collect at the booth","Venue")
+         end
+        end
+        fans.Text = (if lang == "RU" then "Слушатели " else "Listeners ")
 			.. EconomyMath.formatNumber(state.Music.Fans)
-			.. "  ↑"
-			.. EconomyMath.formatNumber(state.Music.Growth)
+			.. (if lang=="RU" then " · мест " else " · seats ")..EconomyMath.formatNumber(state.Capacity)
 		cashLabel.Text = "$" .. EconomyMath.formatNumber(state.Cash)
 		ratePill.Text = string.format(
 			"+$%s/%s",

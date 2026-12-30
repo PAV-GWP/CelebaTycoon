@@ -92,7 +92,8 @@ local function music(
 	cap: number
 ): any
 	local level = LevelService.GetLevelDef(profile)
-	local bonus = FanCodexConfig.PassiveBonus(profile.ClaimedCodexRewards)
+	local _,sets=FanCodexConfig.Collections(profile.ClaimedCodexRewards)
+    local bonus = FanCodexConfig.PassiveBonus(profile.ClaimedCodexRewards)
 		+ level.PassiveBonus
 		+ level.GlobalBonus
 		+ EconomyService.GetUpgradeBonus(profile, "MicSound")
@@ -101,7 +102,7 @@ local function music(
 		profile,
 		CelebConfig,
 		bonus,
-		if offline then CommerceRules.mult(profile,os.time(),true) else EconomyService.GetExternalMult(profile),
+		(if offline then CommerceRules.mult(profile,os.time(),true) else EconomyService.GetExternalMult(profile))*sets,
 		os.time(),
 		span,
 		if offline then EconomyConfig.OfflineEfficiency else 1,

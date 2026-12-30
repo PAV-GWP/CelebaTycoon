@@ -47,6 +47,7 @@ type ActiveConcert = {
 	GuestGranted: boolean,
 	LastNote: number,
 	Combo: number,
+	Peak:number,
 	Fever: number,
 	Extra: number,
 	Perfects: number,
@@ -131,6 +132,10 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	end
 	local xpGain=concert.Quote.RawXP
  payout += concert.Extra
+    if not artist.Best or payout>artist.Best.Cash then
+        artist.Best={Cash=payout,Seats=concert.Attendance,Combo=concert.Peak,
+        Accuracy=math.round(100*concert.SuccessfulTaps/math.max(1,concert.TotalCues))}
+    end
 	profile.RegisterCash += payout - concert.Paid
 	celebData.Listeners += listenersGain
 
@@ -246,7 +251,7 @@ function ConcertService.StartConcert(
 		Paid = 0,
 		GuestGranted = false,
 		LastNote = 0,
-		Combo = 0,
+		Combo = 0, Peak=0,
 		Fever = 0,
 		Extra = 0,
 		Perfects = 0,
@@ -333,7 +338,8 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 		concert.LastNote = note
 	else
 		concert.Combo = if note == concert.LastNote + 1 then concert.Combo + 1 else 1
-		concert.LastNote = note
+		concert.Peak=math.max(concert.Peak,concert.Combo)
+        concert.LastNote = note
 		local gold = cue.Kind == "Gold"
 		if now >= concert.Fever then
 			if concert.Energy == 100 then concert.Energy = 0 end

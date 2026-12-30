@@ -55,6 +55,7 @@ export type TabletHandle = {
 	Root: Frame,
 	Toggle: () -> (),
 	SetOpen: (open: boolean) -> (),
+    OpenTab: (tab: TabId) -> (),
 	IsOpen: () -> boolean,
 	UpdateState: (state: any, lang: Localization.Lang) -> (),
 }
@@ -1069,7 +1070,15 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 				unlockedCount += 1
 			end
 		end
-		local codexHdr = makeSurface(scroll, "CodexHeader", UDim2.new(1, -4, 0, 44), P.BlueSoft, 14)
+		local sets=FanCodexConfig.Collections(claimedCodex)
+        local collection=row(scroll,"SetPins",92,99)
+        text(collection,tr("Значки за комплекты · +0,5% роялти за каждый","Set pins · +0.5% royalties each"),S(.03,.02),S(.94,.28),P.BlueText,14)
+        for i,set in sets do
+            local earned=set.Count==set.Total
+            local labels=if currentLang=="RU" then FanCodexConfig.RarityLabelsRu else FanCodexConfig.RarityLabelsEn
+            text(collection,(if earned then "★ " else "◇ ")..(labels :: any)[set.Name].." "..set.Count.."/"..set.Total,S(.03+((i-1)%2)*.49,.33+math.floor((i-1)/2)*.32),S(.46,.29),if earned then P.GreenText else P.Muted,14)
+        end
+        local codexHdr = makeSurface(scroll, "CodexHeader", UDim2.new(1, -4, 0, 44), P.BlueSoft, 14)
 		codexHdr.LayoutOrder = 100
 		local cTitle = Instance.new("TextLabel")
 		cTitle.Size = UDim2.new(1, -24, 1, 0)
@@ -1428,12 +1437,25 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
     put(stage,"BackgroundColor3",if not busy and d.State~="OnStage" then P.BlueSoft else P.Soft)
     put(ads,"BackgroundColor3",if not busy then P.BlueSoft else P.Soft)
    end)
-   local heading=row(scroll,"CatalogTitle",36,4)
+   local medals=row(scroll,"ArtistPins",98,4)
+   local awards=text(medals,"",S(.035,.03),S(.93,.42),P.GreenText,15)
+   local recordLabel=text(medals,"",S(.035,.49),S(.93,.46),P.BlueText,15)
+   bind(function()
+    local d=currentState.OwnedCelebs[id]
+    local best=currentState.Music.Artists[id].Best
+    local function pin(active:boolean) return if active then "★ " else "◇ " end
+    put(awards,"Text",pin(d.TracksReleased>0)..tr("Дебют","Debut").."   "..pin(d.Listeners>=100).."100   "..pin(d.Listeners>=1000).."1K "..tr("слушателей","listeners").."   "..pin(d.TracksReleased==5)..tr("Альбом","Album"))
+    put(recordLabel,"Text",if best then tr("★ Рекорд $","★ Best $")..EconomyMath.formatNumber(best.Cash).." · "..best.Seats..tr(" зрителей"," attending").."\n"..best.Accuracy..tr("% попаданий · комбо ","% hits · combo ")..best.Combo else tr("◇ Рекорд · проведи шоу","◇ Best show · play a concert"))
+   end)
+   local heading=row(scroll,"CatalogTitle",36,5)
    text(heading,tr("ЛИЧНЫЙ КАТАЛОГ ТРЕКОВ","PERSONAL TRACK CATALOG"),S(.035,.05),S(.94,.9),P.BlueText,15)
    for slot=1,TRACKS do
     local track=row(scroll,"MusicTrack"..slot,64,5+slot)
-    local title=text(track,"",S(.035,.06),S(.56,.45),P.Text,15)
-    local details=text(track,"",S(.035,.53),S(.56,.37),P.Muted,13)
+    local cover=makeSurface(track,"Sleeve",UDim2.fromOffset(28,28),Color3.fromHSV(((def.Tier-1)*5+slot)/25,.64,.78),6)
+    cover.Position=U(.02,0,.5,-14)
+    text(cover,({"◉","◆","★","◈","♪"})[slot],S(.05,.05),S(.9,.9),Color3.new(1,1,1),19)
+    local title=text(track,"",U(.03,30,.06,0),U(.56,-30,.45,0),P.Text,15)
+    local details=text(track,"",U(.03,30,.53,0),U(.56,-30,.37,0),P.Muted,13)
     local promote=action(track,"Promote"..slot,"",S(.62,.16),S(.35,.68),P.Soft,function()
      local t=currentState.Music.Artists[id].Tracks[slot]
      if t and t.Status=="Live" and t.Cost and currentState.Cash>=t.Cost then callbacks.MusicAction("Promote",id,slot) end
@@ -1458,7 +1480,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
   local studio=text(overview,"",S(.035,.68),S(.48,.25),P.Muted,13)
   local record=action(overview,"StudioHit","",S(.54,.18),S(.425,.64),P.Green,function()
    local artist=readyArtist()
-   if artist then releaseReady(artist) end
+   if artist then callbacks.MusicAction("DropAll","all",1) end
   end)
   bind(function()
    local music=currentState.Music
@@ -1466,7 +1488,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
    put(stats,"Text",EconomyMath.formatNumber(music.Plays)..tr(" прослушиваний"," plays"))
    put(rate,"Text","+$"..EconomyMath.formatNumber(music.Rate)..tr(" / сек"," / sec"))
    put(studio,"Text",occupancy())
-   put(record,"Text",if ready then tr("ВЫПУСТИТЬ ХИТ!","RELEASE HIT!") else tr("Все хиты в эфире ✓","All hits released ✓"))
+   put(record,"Text",if ready then tr("Выпустить все готовые","Release all ready") else tr("Нет готовых треков","No tracks ready"))
    put(record,"BackgroundColor3",if ready then P.Green else P.GreenSoft);put(record,"TextColor3",if ready then P.Bezel else P.GreenText)
    put(record,"Interactable",ready)
   end)
@@ -1724,6 +1746,11 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 			setOpen(not isOpen)
 		end,
 		SetOpen = setOpen,
+        OpenTab=function(tab:TabId)
+            selectedMusicArtistId=nil
+            setOpen(true)
+            selectTab(tab,true)
+        end,
 		IsOpen = function()
 			return isOpen
 		end,

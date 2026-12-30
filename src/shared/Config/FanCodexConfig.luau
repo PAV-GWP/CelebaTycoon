@@ -374,8 +374,27 @@ local function passiveBonus(claimed: { [string]: boolean }): number
 	return bonus
 end
 
+-- Derived from permanent claims, so reconnects cannot stack a set twice.
+local function collections(claimed:{[string]:boolean})
+ local sets={}
+ local active=0
+ for _,rarity in {"Common","Rare","Epic","Legendary"} do
+  local count,total=0,0
+  for _,card in FANS do
+   if card.Rarity==rarity then
+    total+=1
+    if claimed[card.Id] then count+=1 end
+   end
+  end
+  if count==total and total>0 then active+=1 end
+  table.insert(sets,{Name=rarity,Count=count,Total=total})
+ end
+ return sets,1+active*.005
+end
+
 local FanCodexConfig = {
 	PassiveBonus = passiveBonus,
+    Collections=collections,
 	MinimumHype = table.freeze(MINIMUM_HYPE),
 	List = table.freeze(FANS),
 	ById = table.freeze(BY_ID),
