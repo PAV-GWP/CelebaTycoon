@@ -64,10 +64,10 @@ local function spawnOne(f: any, k: number, j: number, n: number)
 			basket.Transparency = 0
 		end
 		for i = 1, if k == 1 then 2 else 1 do
-			local fan = f.templates[(i + j) % #f.templates + 1]:Clone()
-			fan:ScaleTo(fan:GetScale() * (if k == 1 then 0.38 else 0.62))
-			local rig, stick = Factory.CreateFanFromCustomModel(
-				fan,
+			local rig, stick = Factory.ConcertNpc(
+				f.seed + (k - 1) * 8 + (j - 1) * 2 + i,
+				"VIP",
+				{ scale = if k == 1 then 0.38 else 0.62, noBag = true },
 				C(tone),
 				if k == 1 then F((i * 2 - 3) * 0.84, -4.88, -0.75) else F(0, 0.14, 0),
 				m
@@ -75,7 +75,7 @@ local function spawnOne(f: any, k: number, j: number, n: number)
 			if stick then
 				stick.Size = V(0.12, 0.98, 0.12)
 			end
-			fan:Destroy()
+
 			table.insert(b.arms, Factory.GetRigJoints(rig))
 		end
 	end
@@ -139,7 +139,7 @@ local function spawnOne(f: any, k: number, j: number, n: number)
 	m:SetAttribute("Rank", f.rank)
 	table.insert(f.boats, b)
 end
-function Fleet.Begin(plot: Model, origin: CFrame, total: number, templates: { Model }, now: number)
+function Fleet.Begin(plot: Model, origin: CFrame, total: number, now: number)
 	if flights[plot] then
 		flights[plot].folder:Destroy()
 		flights[plot] = nil
@@ -157,7 +157,7 @@ function Fleet.Begin(plot: Model, origin: CFrame, total: number, templates: { Mo
 	local f: any = {
 		aim = points,
 		folder = g,
-		templates = templates,
+		seed = 9000 + math.floor(now) * 31,
 		origin = origin,
 		started = now,
 		last = 0,
@@ -226,6 +226,11 @@ function Fleet.Step(now: number)
 			b.m:PivotTo(cf)
 			if not b.m.Parent then
 				b.m.Parent = f.folder
+				for _, passenger in b.m:GetChildren() do
+					if passenger:IsA("Model") and passenger:GetAttribute("NpcRole") == "VIP" then
+						Factory.LockLocalRig(passenger)
+					end
+				end
 			end
 			if b.rotor then
 				b.rotor:PivotTo(cf * b.hub * CFrame.Angles(0, age * 17, 0))

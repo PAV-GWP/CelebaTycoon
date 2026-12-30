@@ -24,9 +24,12 @@ export type RigJoints = {
 	RightElbow: RigJoint?,
 	LeftHip: RigJoint?,
 	RightHip: RigJoint?,
+	LeftKnee: RigJoint?,
+	RightKnee: RigJoint?,
 }
 
 local CharacterFactory = {}
+local Appearance = require(script.Parent.NpcAppearance)
 
 local DISABLED_STATES = {
 	Enum.HumanoidStateType.Swimming,
@@ -98,7 +101,9 @@ function CharacterFactory.OptimizeNpcHumanoid(model: Model, castShadow: boolean)
 		elseif d:IsA("PointLight") or d:IsA("Highlight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
 			d:Destroy()
 		elseif d:IsA("BasePart") then
-			if d.Material == Enum.Material.Neon then d.Material = Enum.Material.SmoothPlastic end
+			if d.Material == Enum.Material.Neon then
+				d.Material = Enum.Material.SmoothPlastic
+			end
 			d.CanCollide = false
 			d.CanQuery = false
 			d.CanTouch = false
@@ -144,9 +149,7 @@ local function attachStageMic(model: Model, accentColor: Color3)
 		Color3.fromHex("FF7955"),
 		Enum.Material.Metal,
 		rightHand,
-		CFrame.new(0, -0.18, -0.26)
-			* CFrame.Angles(math.rad(-65), 0, math.pi / 2)
-			* CFrame.new(0.32, 0, 0),
+		CFrame.new(0, -0.18, -0.26) * CFrame.Angles(math.rad(-65), 0, math.pi / 2) * CFrame.new(0.32, 0, 0),
 		model,
 		Enum.PartType.Cylinder
 	)
@@ -1001,6 +1004,48 @@ function CharacterFactory.CreateFanFromDescription(
 	return model, stick
 end
 
+function CharacterFactory.CreateRandomNpc(seed: number, role: Appearance.Role, baseTemplate: Model?, opts: any?): Model
+	local m = Appearance.CreateRandomNpc(seed, role, baseTemplate, opts)
+	CharacterFactory.OptimizeNpcHumanoid(m, false)
+	local hum = m:FindFirstChildOfClass("Humanoid")
+	if hum then
+		for _, state in Enum.HumanoidStateType:GetEnumItems() do
+			if state ~= Enum.HumanoidStateType.None then
+				hum:SetStateEnabled(state, false)
+			end
+		end
+	end
+	return m
+end
+-- Parenting an R15 Humanoid restores torso collisions in Studio.
+function CharacterFactory.LockLocalRig(m: Model)
+	for _, n in { "UpperTorso", "LowerTorso" } do
+		local p = m:FindFirstChild(n)
+		if p and p:IsA("BasePart") then
+			p.CanCollide = false
+			p.CanTouch = false
+			p.CanQuery = false
+			p.CastShadow = false
+		end
+	end
+end
+function CharacterFactory.ConcertNpc(
+	seed: number,
+	role: Appearance.Role,
+	opts: any,
+	tint: Color3,
+	cf: CFrame,
+	parent: Instance
+): (Model, BasePart?)
+	local m = CharacterFactory.CreateRandomNpc(seed, role, nil, opts)
+	local stick = attachLightstick(m, tint)
+	local foot = CharacterFactory.GetFootOffset(m)
+	m:SetAttribute("FootOffset", foot)
+	m:PivotTo(cf * CFrame.new(0, foot, 0))
+	m.Parent = parent
+	CharacterFactory.LockLocalRig(m)
+	return m, stick
+end
 function CharacterFactory.CreateFanFromCustomModel(
 	srcModel: Model,
 	stickColor: Color3,
@@ -1060,9 +1105,7 @@ function CharacterFactory.SetModelVisible(model: Model, visible: boolean)
 				original = d.Transparency
 				d:SetAttribute("RestTransparency", original)
 			end
-			d.Transparency = if visible and d.Name ~= "HumanoidRootPart"
-				then original :: number
-				else 1
+			d.Transparency = if visible and d.Name ~= "HumanoidRootPart" then original :: number else 1
 		end
 	end
 end
@@ -1095,6 +1138,8 @@ function CharacterFactory.GetRigJoints(model: Model): RigJoints
 		RightElbow = findJoint(model, "RightLowerArm", "RightElbow"),
 		LeftHip = findJoint(model, "LeftUpperLeg", "LeftHip"),
 		RightHip = findJoint(model, "RightUpperLeg", "RightHip"),
+		LeftKnee = findJoint(model, "LeftLowerLeg", "LeftKnee"),
+		RightKnee = findJoint(model, "RightLowerLeg", "RightKnee"),
 	}
 end
 

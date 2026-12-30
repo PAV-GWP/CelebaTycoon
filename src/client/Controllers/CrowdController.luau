@@ -14,7 +14,7 @@ local CrowdController = {}
 local Fleet=require(script.Parent.SkyFleet)
 local GROUND_CAP=80
 local mobile = game:GetService("UserInputService").TouchEnabled
-local templates: { Model } = {}
+
 local V, F = Vector3.new, CFrame.new
 -- One measurement per show. Only real treads can become reserved seats.
 -- All coordinates below are plot-local; the boulevard is on the +Z side.
@@ -270,20 +270,6 @@ local function invite(b: Batch, e: FanEntry)
 end
 
 local colors = { Common = "B2E9E4", Rare = "56C7FF", Epic = "CC88FF", Legendary = "FFD35F" }
--- Cache compact templates, never scale the shared assets.
-local scaled: { [number]: { [Model]: Model } } = {}
-local function rig(src: Model, scale: number): Model
-	if scale == 1 then return src end
-	local pool = scaled[scale] or {}
-	scaled[scale] = pool
-	if not pool[src] then
-		local copy = src:Clone()
-		copy:ScaleTo(src:GetScale() * scale)
-		pool[src] = copy
-	end
-	return pool[src]
-end
-
 local function admit(b: Batch, index: number)
 	if not live(b) or index > b.Count then return end
 	local pos, route = plan(b.Layout, b.Stage, index, b.Count)
@@ -294,9 +280,17 @@ local function admit(b: Batch, index: number)
 	local seated = target.Y > 0
 	local scale = if seated then 0.8 elseif b.Stage > 5 or b.Count <= 25 then 1
 		elseif b.Count <= 49 then 0.8 else 0.61
-	local src = rig(templates[(index + b.Id) % #templates + 1], scale)
-	local m = CharacterFactory.CreateFanFromCustomModel(src, tint, b.Origin * F(pos), b.Folder)
-	local foot = (m:GetAttribute("FootOffset") :: number?) or 3
+	local avoidTop,avoidHair={},{}
+ for _,other in b.Fans do
+  local at=other.Model:GetAttribute("SeatTarget")
+  if typeof(at)=="Vector3" and (at-target).Magnitude<8.5 or index-#b.Fans==1 and other==b.Fans[#b.Fans] then
+   avoidTop[other.Model:GetAttribute("TopId")]=true
+   avoidHair[other.Model:GetAttribute("HairId")]=true
+  end
+ end
+ local m=CharacterFactory.ConcertNpc(index+b.Id*137+(b.Owner%10000)*83,"Fan",{scale=scale,avoidTop=avoidTop,avoidHair=avoidHair},tint,b.Origin*F(pos),b.Folder)
+ m:SetAttribute("SeatTarget",target)
+ local foot = (m:GetAttribute("FootOffset") :: number?) or 3
 	local state = "Entering"
 	m:SetAttribute("FanId", "")
 	m:SetAttribute("Rarity", "Regular")
@@ -619,16 +613,6 @@ function CrowdController.PulseFxBurst()
 end
 
 function CrowdController.Start(getMyPlot: () -> Model?)
-	local assets = ReplicatedStorage:WaitForChild("CustomAssets"):WaitForChild("Fans")
-	assets:WaitForChild("Fan_Green")
-	for _, item in assets:GetChildren() do
-		if item:IsA("Model") then
-			table.insert(templates, item)
-		end
-	end
-	table.sort(templates, function(a: Model, b: Model)
-		return a.Name < b.Name
-	end)
 	local plots = Workspace:WaitForChild("Plots")
 	-- Perfect already reaches PulseFxBurst through ConcertController. Good only
 	-- drives the body reaction, without creating a second burst of particles.
@@ -671,7 +655,7 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 				or typeof(id) ~= "number"
 				or id < 1
 				or typeof(origin) ~= "CFrame"
-				or #templates == 0
+				
 			then
 				continue
 			end
@@ -717,7 +701,7 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 				}
 				b = batch
 				activePlotFans[p] = batch
-    Fleet.Begin(p,batch.Origin,math.floor(attendance),templates,now)
+    Fleet.Begin(p,batch.Origin,math.floor(attendance),now)
 			end
 			-- No queued spawn tasks. If the session ends the remaining wave vanishes.
 			local span = math.clamp(b.Count * 0.05, 0.6, 4.25)

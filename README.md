@@ -1,6 +1,8 @@
-# Courtyard — музыкальная карьера
+# CourtyardCareer — музыкальная карьера и жители Music City
 
-Открыть в Roblox Studio [CourtyardCareer.rbxlx](./CourtyardCareer.rbxlx) через Download raw file. Это полный город с новой экономикой. Тестовые ресурсы при входе выключены. [CelebaCourtyard.rbxlx](./CelebaCourtyard.rbxlx) сохранён в исходном виде для сборки. Оба файла используют тестовое хранилище в Studio.
+[CourtyardCareer.rbxlx](./CourtyardCareer.rbxlx) — актуальная игра для Roblox Studio (Download raw file). В ней 99 скриптов, карта и гардероб NpcWardrobe. На улицах появились гости кафе, очереди, прохожие и уличные выступления. Лимит активных уличных NPC: 42 на ПК и 27 на сенсорных устройствах.
+
+Для пересборки используйте именно CourtyardCareer.rbxlx с выключенной выдачей тестовых ресурсов. CelebaCourtyard.rbxlx — архивная версия без нового гардероба. В Studio используется тестовое хранилище.
 
 Для пересборки из корня проекта нужны Python 3 и Rojo в PATH. Команда `python scripts/courtyard.py` пишет `../CourtyardClean.rbxlx`. При изменении исходников скопируйте результат в CourtyardCareer.rbxlx перед коммитом. Режимы `--late` и `--qa` создают отдельные файлы для поздней игры и автоматической проверки. Запускайте их только в локальной Studio. Обычный rojo build собирает только скрипты.
 

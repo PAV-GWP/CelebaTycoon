@@ -10,22 +10,8 @@ local pi = math.pi
 local dark, gold, cyan, pink = C("23203C"), C("FFC467"), C("46DFF2"), C("FF5191")
 local neon = Enum.Material.Neon
 local p = Decor.part
-local function disc(
-	parent: Instance,
-	at: CFrame,
-	d: number,
-	h: number,
-	col: Color3,
-	lit: boolean?
-): Part
-	local part = p(
-		parent,
-		"Record",
-		V(h, d, d),
-		at * A(0, pi / 2, 0),
-		col,
-		if lit then neon else Enum.Material.Metal
-	)
+local function disc(parent: Instance, at: CFrame, d: number, h: number, col: Color3, lit: boolean?): Part
+	local part = p(parent, "Record", V(h, d, d), at * A(0, pi / 2, 0), col, if lit then neon else Enum.Material.Metal)
 	part.Shape = Enum.PartType.Cylinder
 	return part
 end
@@ -33,11 +19,8 @@ local function roof(city: Instance, id: number): CFrame
 	local block = city:WaitForChild("BrickQuarter"):WaitForChild("Street block " .. id)
 	local top = block:WaitForChild("Roof parapet") :: BasePart
 	local xyz = top.CFrame.Position
-	local dir = if math.abs(xyz.Z) > 200
-		then V(0, 0, -math.sign(xyz.Z))
-		else V(-math.sign(xyz.X), 0, 0)
-	return CFrame.lookAt(xyz + V(0, 0.3, 0), xyz + V(0, 0.3, 0) + dir)
-		* F(0, 0, -top.Size.Z / 2 + 2)
+	local dir = if math.abs(xyz.Z) > 200 then V(0, 0, -math.sign(xyz.Z)) else V(-math.sign(xyz.X), 0, 0)
+	return CFrame.lookAt(xyz + V(0, 0.3, 0), xyz + V(0, 0.3, 0) + dir) * F(0, 0, -top.Size.Z / 2 + 2)
 end
 local function skyline(parent: Instance, city: Instance): (Model, CFrame)
 	local at = roof(city, 20) * F(0, 12, 0)
@@ -49,20 +32,12 @@ local function skyline(parent: Instance, city: Instance): (Model, CFrame)
 	disc(vinyl, at * F(0, 0, -0.88), 1, 0.2, dark)
 	for _, x in { -1, 1 } do
 		for i = 1, 3 do
-			p(
-				vinyl,
-				"Glint",
-				V(0.19, 4.7, 0.1),
-				at * A(0, 0, x * pi / 2 + i * 0.065) * F(0, 6.8, -0.72),
-				C("897CB6")
-			)
+			p(vinyl, "Glint", V(0.19, 4.7, 0.1), at * A(0, 0, x * pi / 2 + i * 0.065) * F(0, 6.8, -0.72), C("897CB6"))
 		end
 	end
 	local hp = roof(city, 27)
 	local function arc(i: number): Vector3
-		return (
-			hp:PointToWorldSpace(V(10 * math.cos(i * pi / 20), 9 + 10 * math.sin(i * pi / 20), 0))
-		)
+		return (hp:PointToWorldSpace(V(10 * math.cos(i * pi / 20), 9 + 10 * math.sin(i * pi / 20), 0)))
 	end
 	for i = 1, 20 do
 		Decor.rod(parent, arc(i - 1), arc(i), 1.68, dark)
@@ -87,14 +62,7 @@ local function skyline(parent: Instance, city: Instance): (Model, CFrame)
 	for _, s in { -1, 1 } do
 		p(parent, "Bracket", V(1, 3, 1), radio * F(s * 5, 7.5, 0), dark)
 		for i, c in { gold, dark, cyan } do
-			disc(
-				parent,
-				radio * F(s * 6.9, -0.6, -2 - i * 0.23),
-				({ 8, 7.3, 2.4 })[i],
-				0.52,
-				c,
-				i ~= 2
-			)
+			disc(parent, radio * F(s * 6.9, -0.6, -2 - i * 0.23), ({ 8, 7.3, 2.4 })[i], 0.52, c, i ~= 2)
 		end
 	end
 	for j = 1, 6 do
@@ -128,46 +96,24 @@ function Life.start(parent: Instance)
 		return
 	end
 	local vinyl, rest = skyline(parent, city)
-	local fans = Rep:WaitForChild("CustomAssets"):WaitForChild("Fans")
-	local function npc(
-		index: number,
-		name: string,
-		cf: CFrame,
-		scale: number
-	): (Model, Factory.RigJoints, number)
-		local source = fans:WaitForChild(
-			({ "Fan_Green", "Fan_Lilac", "Fan_Skater", "Fan_Stripes" })[index % 4 + 1]
-		) :: Model
-		local rig = source:Clone()
+
+	local function npc(index: number, name: string, cf: CFrame, scale: number): (Model, Factory.RigJoints, number)
+		local role = if name == "Продавец" then "Vendor" else "Street"
+		local rig = Factory.CreateRandomNpc(index + (if role == "Vendor" then 201 else 0), role, nil, { scale = scale })
 		rig.Name = name
-		Factory.OptimizeNpcHumanoid(rig, false)
-		rig:ScaleTo(scale)
 		local foot = Factory.GetFootOffset(rig)
 		rig:PivotTo(cf * F(0, foot, 0))
 		rig.Parent = parent
+		Factory.LockLocalRig(rig)
 		return rig, Factory.GetRigJoints(rig), foot
 	end
-	for i, s in { -1, 1 } do
-		npc(
-			i,
-			"Продавец",
-			F(14 * s, 2, -66 * s) * A(0, -s * pi / 2, 0) * F(-2, 0, 1) * A(0, pi, 0),
-			0.78
-		)
-	end
-	local walkers: { { rig: Model, joints: Factory.RigJoints, foot: number } } = {}
-	for i = 1, 8 do
-		local rig, joints, foot = npc(i, "Гость", F(0, 0, 34), 0.95 + i % 3 * 0.045)
-		table.insert(walkers, { rig = rig, joints = joints, foot = foot })
-	end
+	local Scenes = require(script.Parent.StreetScenes)
+	local Motion = require(script.Parent.StreetMotion)
+	local streets = Scenes.build(parent)
+	Motion.init(streets, parent)
 	for i, id in { 10, 2 } do
 		local at = roof(city, id) * F(0, 0, -1)
-		local hero, joints = npc(
-			i,
-			if i == 1 then "Ночной Страж Бита" else "Акробат",
-			at,
-			1.55
-		)
+		local hero, joints = npc(i, if i == 1 then "Ночной Страж Бита" else "Акробат", at, 1.55)
 		for _, d in hero:GetDescendants() do
 			if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("Accessory") or d:IsA("Decal") then
 				d:Destroy()
@@ -181,13 +127,7 @@ function Life.start(parent: Instance)
 		local head = hero:FindFirstChild("Head") :: BasePart
 		if i == 1 then
 			for j = -2, 2 do
-				p(
-					parent,
-					"Cape",
-					V(1, 6, 0.22),
-					at * F(j * 0.82, 3, 1.35) * A(-0.23, j * 0.08, j * 0.13),
-					dark
-				)
+				p(parent, "Cape", V(1, 6, 0.22), at * F(j * 0.82, 3, 1.35) * A(-0.23, j * 0.08, j * 0.13), dark)
 			end
 			local lens = disc(parent, at * F(-6, 2, 0) * A(pi / 2, 0, 0), 3, 3, gold, true)
 			local a, b = Instance.new("Attachment"), Instance.new("Attachment")
@@ -221,14 +161,8 @@ function Life.start(parent: Instance)
 				a, b, 23, true, 0.12, BrickColor.new("Institutional white")
 			rope.Parent = antenna
 		end
-		local visor = p(
-			hero,
-			"Visor",
-			V(1.69, 0.55, 0.44),
-			head.CFrame * F(0, 0.15, -0.88),
-			if i == 1 then gold else cyan,
-			neon
-		)
+		local visor =
+			p(hero, "Visor", V(1.69, 0.55, 0.44), head.CFrame * F(0, 0.15, -0.88), if i == 1 then gold else cyan, neon)
 		visor.Anchored, visor.Massless = false, true
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0, weld.Part1, weld.Parent = head, visor, visor
@@ -301,37 +235,17 @@ function Life.start(parent: Instance)
 			end
 			return
 		end
+		if Workspace.CurrentCamera then
+			Motion.step(streets, dt, Workspace.CurrentCamera)
+		end
 		elapsed += dt
 		if elapsed < 1 / 24 then
 			return
 		end
-		elapsed = 0
+		elapsed %= (1 / 24)
 		local t = Workspace:GetServerTimeNow() % 3600
 		updateCaption(Workspace.CurrentCamera)
 		vinyl:PivotTo(rest * A(0, pi / 2, 0) * A(t * 0.62, 0, 0))
-		for i, w in walkers do
-			local s = if i % 2 == 0 then 1 else -1
-			local phase = t * 0.126 + i * 0.7854
-			local x = (5 + 2 * math.cos(phase)) * (if i % 4 < 2 then 1 else -1)
-			local z = s * (55 + 26 * math.sin(phase))
-			local stride = 0.48 * math.sin(t * 5 + i)
-			local pos = V(x, w.foot + 0.08 * math.abs(stride), z)
-			w.rig:PivotTo(
-				CFrame.lookAt(
-					pos,
-					pos
-						+ V(
-							-math.sin(phase) * (if i % 4 < 2 then 1 else -1),
-							0,
-							s * 13 * math.cos(phase)
-						)
-				)
-			)
-			Factory.SetJointTransform(w.joints.LeftHip, A(stride, 0, 0))
-			Factory.SetJointTransform(w.joints.RightHip, A(-stride, 0, 0))
-			Factory.SetJointTransform(w.joints.LeftShoulder, A(-stride * 0.8, 0, 0))
-			Factory.SetJointTransform(w.joints.RightShoulder, A(stride * 0.8, 0, 0))
-		end
 	end)
 end
 return Life

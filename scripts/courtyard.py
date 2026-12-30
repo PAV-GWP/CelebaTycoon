@@ -1,12 +1,13 @@
 """Build a local Studio copy with the exact map, preserving untouched XML bytes."""
 from pathlib import Path
-import base64, hashlib, re, sys, subprocess, tempfile
+import base64, re, sys, subprocess, tempfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
-original = Path("CelebaCourtyard.rbxlx")
+# Use the Studio-saved map, including the local wardrobe and four new modules.
+original = Path("CourtyardCareer.rbxlx")
 data = original.read_bytes()
-assert hashlib.sha256(data).hexdigest() == "449d6f861ae102c28e3ac925f6afd24f143171599d265967405ded74383e8fd2"
+assert b'>NpcWardrobe<' in data, "Missing Music City NPC assets"
 late = "--late" in sys.argv
 out = Path("../CourtyardLate.rbxlx" if late else "../CourtyardClean.rbxlx")
 def index(blob):
@@ -59,7 +60,7 @@ if "--qa" in sys.argv:
     qa = Path("scripts/tests/courtyard_studio.luau").read_text(encoding="utf8")
     target[root] = cls, script+"\nif RunService:IsStudio() and game.GameId==0 then\nlocal test=(function()\n"+qa+"\nend)()\ntest(script)\nend\n"
 before = index(data)
-assert len(before)==95 and before.keys()==target.keys()
+assert len(before)==99 and before.keys()==target.keys()
 sources = {}
 for k,(cls,src) in before.items():
     assert target[k][0]==cls
@@ -69,12 +70,13 @@ def patch(m):
     if old==sources[old]: return m[0]
     return m[1]+escape(sources[old]).encode()+m[2]
 data,n = re.subn(rb'(<ProtectedString name="Source">).*?(</ProtectedString>)',patch,data,flags=re.S)
-assert n==95
+assert n==len(before)
 flag=b'StudioAutoTestResources\x03\x01'
 def toggle(m):
     raw=base64.b64decode(m[2])
-    if flag not in raw or late:return m[0]
-    return m[1]+base64.b64encode(raw.replace(flag,flag[:-1]+b'\0'))+m[3]
+    old = flag[:-1]+bytes([int(not late)])
+    if old not in raw:return m[0]
+    return m[1]+base64.b64encode(raw.replace(old,flag[:-1]+bytes([int(late)])))+m[3]
 data=re.sub(rb'(<BinaryString name="AttributesSerialize">)([^<]*)(</BinaryString>)',toggle,data)
 assert index(data)==target
 server=next(i for i in ET.fromstring(data).iter("Item") if i.get("class")=="Script" and i.findtext("./Properties/*[@name='Name']")=="Server")
