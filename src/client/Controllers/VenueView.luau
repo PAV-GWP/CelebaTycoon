@@ -66,7 +66,9 @@ local function bonus(item: Config.Visual, ru: boolean, stage:number, current:num
 		)
 	elseif id == "LightsFX" then
 		local help=if stage<3 then 35 else 0
-        local function ms(n:number) return Timing.width(n)*500+help end
+        local function ms(n:number)
+            return Timing.width(n)*500+help
+        end
         return string.format(if ru then "Perfect ±%g → ±%g мс" else "Perfect ±%g → ±%g ms",ms(current),ms(math.min(15,current+1)))
     elseif id == "Promo" then
 		return (if ru then "Опыт шоу +" else "Show XP +") .. pct .. "%"
@@ -378,7 +380,9 @@ function Venue.mount(
 	local cost = if nextItem then Config.ById[nextItem.Branch].Prices[nextItem.Level] else 0
 	local remaining=0
  for _,target in status.Targets do
-  for n=(levels[target.Branch] or 0)+1,target.Level do remaining+=Config.ById[target.Branch].Prices[n] end
+  for n=(levels[target.Branch] or 0)+1,target.Level do
+      remaining+=Config.ById[target.Branch].Prices[n]
+  end
  end
  local stagePrice=Config.ById.Stage.Prices[stage+1] or 0
  local budget=card(scroll,"Budget",UDim2.new(1,-4,0,66),-4)

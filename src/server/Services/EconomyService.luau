@@ -93,7 +93,7 @@ local function music(
 ): any
 	local level = LevelService.GetLevelDef(profile)
 	local _,sets=FanCodexConfig.Collections(profile.ClaimedCodexRewards)
-    local bonus = FanCodexConfig.PassiveBonus(profile.ClaimedCodexRewards)
+	local bonus = FanCodexConfig.PassiveBonus(profile.ClaimedCodexRewards)
 		+ level.PassiveBonus
 		+ level.GlobalBonus
 		+ EconomyService.GetUpgradeBonus(profile, "MicSound")
@@ -127,7 +127,9 @@ function EconomyService.Forecast(p:any,def:any,key:string,cap:number,tutorial:bo
  local seats=Streaming.attendance(cap,fans)
  local gate=EconomyService.ShowQuote(p,def,seats,program.CashMult,1)
  local career=p.Career
- if career and career.Tickets and p.OwnedCelebs[career.Tickets] then gate=math.floor(gate*1.25) end
+ if career and career.Tickets and p.OwnedCelebs[career.Tickets] then
+     gate=math.floor(gate*1.25)
+ end
  local merch,lounge=false,false
  if career then
   for _,item in career.Items do
@@ -206,7 +208,8 @@ function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
   delta=EconomyService.Forecast(profile,def,"Cash",EconomyMath.fanCapacity(n+1),false).Low-forecasts.Cash.Low
  end
  local plot=PlotService.GetPlot(session.Player)
- if plot and plot.Model and plot.Model:GetAttribute("GateDelta")~=delta then
+ if plot and plot.Model and (plot.Model:GetAttribute("GateDelta")~=delta or plot.Model:GetAttribute("BoardLanguage")~=profile.Settings.Language) then
+  plot.Model:SetAttribute("BoardLanguage",profile.Settings.Language)
   plot.Model:SetAttribute("GateDelta",delta)
   PlotService.UpdateFans(session.Player,profile)
  end

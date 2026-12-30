@@ -797,7 +797,10 @@ local function attach(
         local rows={}
         for _,info in {{"Cash","КАССА","CASH","56E1AC"},{"Hype","ХАЙП","HYPE","79B6FF"},{"XP","ОПЫТ","XP","F9B843"}} do
             local q=s.Forecasts[info[1]]
-            if not q then toast(if ru then "Выбери артиста" else "Select an artist"); return end
+            if not q then
+                toast(if ru then "Выбери артиста" else "Select an artist")
+                return
+            end
             table.insert(rows,{info[1],(if ru then info[2] else info[3]).." · "..q.Seats.."/"..s.Capacity,
                 "$"..fmt(q.Low).."–$"..fmt(q.High).." · "..fmt(q.XP).." XP",
                 "+"..q.MinFans.."–"..q.MaxFans..(if ru then " слушателей" else " listeners"),info[4]})

@@ -1909,7 +1909,7 @@ local function buildCapacity(plot:PlotHandle)
    local l=Instance.new("TextLabel");l.Name=key;l.Font=Enum.Font.GothamBlack;l.TextScaled=true
    l.Size=UDim2.fromScale(.94,if i==5 then .122 elseif i==1 then .15 else .158)
    l.Position=UDim2.fromScale(.03,({.023,.211,.551,.806,.397})[i])
-   l.Text=if i==1 then "МАКС. ФАНАТЫ" elseif i==4 then "[E] Увеличить фанатов" else ""
+   l.Text=if i==1 then "ВМЕСТИМОСТЬ" elseif i==4 then "[E] Добавить места" else ""
    l.TextColor3=Color3.fromHex(({"75FFDA","FFFFFF","FFDA61","102135","86F8FF"})[i])
    l.BackgroundTransparency=if i==4 then 0 else 1;l.BackgroundColor3=Color3.fromHex("64F7C8")
    l.Parent=gui
@@ -1917,7 +1917,15 @@ local function buildCapacity(plot:PlotHandle)
  end
  local e=Instance.new("ParticleEmitter");e.Enabled=false;e.Name="Pop";e.Texture="rbxasset://textures/particles/sparkles_main.dds";e.SpreadAngle=Vector2.new(80,80)
  e.Speed=NumberRange.new(4,8);e.Lifetime=NumberRange.new(.45,.7);e.LightEmission=1;e.Color=ColorSequence.new(Color3.fromHex("76FFD9"),Color3.fromHex("FFD464"));e.Parent=screen
- local prompt=Instance.new("ProximityPrompt");prompt.Name="ExpandFans";prompt.ActionText="Увеличить фанатов";prompt.KeyboardKeyCode=Enum.KeyCode.E;prompt.HoldDuration=0;prompt.MaxActivationDistance=8;prompt.RequiresLineOfSight=false;prompt.UIOffset=Vector2.new(0,-110);prompt.Parent=screen
+ local prompt=Instance.new("ProximityPrompt")
+ prompt.Name="ExpandFans"
+ prompt.ActionText="Добавить места"
+ prompt.KeyboardKeyCode=Enum.KeyCode.E
+ prompt.HoldDuration=0
+ prompt.MaxActivationDistance=8
+ prompt.RequiresLineOfSight=false
+ prompt.UIOffset=Vector2.new(0,-110)
+ prompt.Parent=screen
  local stamp=0
  prompt.Triggered:Connect(function(player)
   local buy=onFanBuy
@@ -1950,16 +1958,24 @@ function PlotService.UpdateFans(player:Player,profile:any)
  local fmt=EconomyMath.formatNumber
  local cost="$"..fmt(price,2)
  local prompt=screen:FindFirstChild("ExpandFans") :: ProximityPrompt
- prompt.ObjectText=cost
+ local en=profile.Settings.Language=="EN"
+ prompt.ActionText=if en then "Add seats" else "Добавить места"
+ local delta=tonumber(plot.Model:GetAttribute("GateDelta")) or 0
+ prompt.ObjectText=cost.." · "..cap.." → "..nextCap.." · +$"..fmt(delta)
  local showCap=tostring(cap).." → "..tostring(nextCap)
  for _,g in screen:GetChildren() do
   if g:IsA("SurfaceGui") then
-   (g:FindFirstChild("Capacity") :: TextLabel).Text="Lv."..n.." • "..showCap
+   local heading=g:FindFirstChild("Title") :: TextLabel
+   heading.Text=if en then "SEATING" else "ВМЕСТИМОСТЬ"
+   local action=g:FindFirstChild("Action") :: TextLabel
+   action.Text="[E] "..prompt.ActionText
+   local capacity=g:FindFirstChild("Capacity") :: TextLabel
+   capacity.Text="Lv."..n.." • "..showCap
    local label=g:FindFirstChild("Price") :: TextLabel
-   label.Text=cost.."  •  +$"..fmt(tonumber(plot.Model:GetAttribute("GateDelta")) or 0).." / "..(if profile.Settings.Language=="EN" then "show" else "шоу")
+   label.Text=cost.."  •  +$"..fmt(delta).." / "..(if en then "Cash show" else "шоу «Касса»")
    local ground=math.min(80,cap)
    local split=g:FindFirstChild("Split") :: TextLabel
-   split.Text=ground.." на арене"..(if cap>80 then " + VIP-флот: +"..(cap-ground) else "")
+   split.Text=ground..(if en then " arena seats" else " на арене")..(if cap>80 then " + VIP "..(cap-ground) else "")
   end
  end
 end

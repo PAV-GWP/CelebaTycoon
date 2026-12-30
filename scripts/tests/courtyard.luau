@@ -111,3 +111,57 @@ for _, d in p.OwnedCelebs do
 	assert(d.TracksReleased == 5 and not d.StudioFinishTime, "unwanted recording")
 end
 print("Courtyard PASS, codex", sum)
+
+local E = require("../../src/shared/Config/EconomyConfig")
+local Rules = require("../../src/server/Services/CommerceRules")
+local maxMult = M.externalMult(false, true, E.ExternalMultCap)
+	* 1.5
+	* Rules.mult({
+		Passes = { DoubleCash = true, MegaArena = true },
+		Boosts = { All = 100 },
+		FriendBonusPercent = 50,
+		CasePerks = { NeonStatue = true, LaserArch = true, GoldenPalm = true, MythicStatue = true },
+	}, 1, false)
+local musicXp, signXp = 0, 0
+for _, def in C.List do
+	musicXp += 5 * (E.XpPerTrackBase + E.XpPerTrackTier * def.Tier)
+	signXp += E.XpPerCelebTier * def.Tier
+end
+print("stacked cash, XP recording, XP contracts", maxMult, musicXp, signXp)
+local levels: any = { Stage = 1, Promo = 0, MicSound = 0, LightsFX = 0, Cars = 0 }
+for stage = 1, 15 do
+	local cost = 0
+	local nextGoal = math.huge
+	for _, target in U.StageStatus(levels).Targets do
+		for i = levels[target.Branch] + 1, target.Level do
+			local v = U.ById[target.Branch].Prices[i]
+			if v > 0 then
+				nextGoal = math.min(nextGoal, v)
+			end
+			cost += v
+		end
+		levels[target.Branch] = target.Level
+	end
+	cost += U.ById.Stage.Prices[stage + 1] or 0
+	levels.Stage += 1
+	local xp = math.floor(
+		(E.XpPerConcertBase + 5 * E.XpPerConcertTier)
+			* E.ConcertPrograms.XP.XpMult
+			* (1 + U.ById.Promo.BonusByLevel[stage])
+			* U.StageXP(stage)
+	)
+	local cap = math.max(E.OfflineMinCapCash, math.floor(nextGoal * E.OfflineGoalCapFraction))
+	local ref = math.max(nextGoal, 180 * U.StageIncome(stage))
+	local first = math.max(500, math.floor(0.18 * ref))
+	local repeatCash = math.max(120, math.floor(0.045 * ref))
+	print(
+		"stage/cost/t5XP/cap/obby easy first/repeat/VIP",
+		stage,
+		cost,
+		xp,
+		cap,
+		first,
+		repeatCash,
+		50
+	)
+end

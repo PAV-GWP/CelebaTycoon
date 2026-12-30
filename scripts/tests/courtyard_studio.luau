@@ -124,6 +124,24 @@ return function(server)
 		assert(owed > 0 and p.PendingOfflineCash == owed, "double settlement")
 		eco.PushState(pl, true)
 		print("CourtQA PASS", pl.Name, p.Upgrades.FanCapacity, owed, best.Cash)
+		task.wait(3)
+		assert(eco.ClaimOfflineCash(pl) and not eco.ClaimOfflineCash(pl), "claim replay")
+		local before, version = p.Cash, session.SyncVersion
+		assert(data.SavePlayer(pl, true), "save")
+		task.wait(4)
+		local loaded = data.LoadPlayer(pl)
+		assert(loaded and loaded.UseMock and loaded.Profile.Cash == before, "rejoin")
+		loaded.SyncVersion = version + 1
+		local restored = loaded.Profile
+		assert(
+			restored.Music.Artists[id].Best.Cash == best.Cash
+				and restored.Music.Artists[id].Tracks[1].Status == "Live",
+			"record after rejoin"
+		)
+		assert(restored.PendingOfflineCash == 0 and restored.Upgrades.FanCapacity == 1, "replay")
+		restored.LastLogoutTime = 0
+		eco.PushState(pl, true)
+		print("CourtQA rejoin PASS", pl.Name)
 	end
 	players.PlayerAdded:Connect(test)
 	for _, pl in players:GetPlayers() do

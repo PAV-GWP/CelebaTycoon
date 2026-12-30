@@ -143,7 +143,7 @@ bind(Remotes.C2S.SignCeleb, function(player: Player, rawCelebId: unknown)
 	end
 end)
 
-bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown, slot: unknown)
+bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown, slot: unknown, expected: unknown)
 	local index = Validation.IsPositiveInt(slot)
 	if
 		index
@@ -152,7 +152,14 @@ bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown,
 		and #id <= 32
 		and (op == "Upgrade" or op == "Drop" or op == "Promote" or (op=="DropAll" and id=="all" and index==1))
 	then
-		EconomyService.MusicAction(player, op :: string, id, index)
+		if op=="Promote" then
+            local step=Validation.IsPositiveInt(expected)
+            local session=DataService.GetSession(player)
+            local artist=session and session.Profile.Music.Artists[id]
+            local track=artist and artist.Tracks[index]
+            if not step or not track or step~=track.Promo+1 then return end
+        end
+        EconomyService.MusicAction(player, op :: string, id, index)
 	end
 end)
 bind(Remotes.C2S.SetCelebState, function(player: Player, rawCelebId: unknown, rawState: unknown)

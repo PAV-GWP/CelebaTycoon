@@ -29,6 +29,28 @@ with tempfile.TemporaryDirectory() as d:
 if "--qa" in sys.argv:
     assert not late
     out = Path("../CourtyardQA.rbxlx")
+    key = "/StarterPlayer/StarterPlayerScripts/Client/Controllers/TabletUI"
+    cls, script = target[key]
+    probe = """
+ if game:GetService("RunService"):IsStudio() and game.GameId==0 then
+ task.spawn(function()
+  repeat task.wait(1) until currentState and currentState.Music.Count>0
+  task.wait(14)
+  setOpen(true)
+  for _,tab in {"Home","Artists","Venue","Music","Codex","Career","Style","Settings","Music"} do
+   selectTab(tab,true)
+   task.wait(1)
+   print("CourtQA page",tab,contentArea.Visible,contentArea.AbsoluteSize)
+  end
+  openMusicArtist("twelve_twelve")
+  task.wait(1)
+  print("CourtQA tablet PASS",contentArea:FindFirstChild("ArtistPins",true)~=nil,GuiService.TouchControlsEnabled)
+ end)
+ end
+"""
+    marker = "SetOpen = setOpen,"
+    insert = script.rindex("return {",0,script.index(marker))
+    target[key] = cls,script[:insert]+probe+script[insert:]
     root = "/ServerScriptService/Server"
     key = root+"/Services/DataService"
     cls, script = target[key]

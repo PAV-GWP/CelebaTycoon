@@ -36,6 +36,10 @@ local style = 1
 local CelebConfig = require(Shared.Config.CelebConfig)
 local isActive = false
 local activeConcertId = 0
+local seatsText = ""
+function ConcertController.GetSeats():string
+    return seatsText
+end
 local endsAt = 0
 local fxJumpBoost = 0
 local activeTriggerFn: (() -> ())? = nil
@@ -289,6 +293,7 @@ function ConcertController.Init(
 		elseif eventType == "Started" then
 			isActive = true
 			activeConcertId = payload.ConcertId or 0
+            seatsText=fmtCash(payload.Attendance,2).."/"..fmtCash(payload.Capacity,2)
 			endsAt = payload.EndsAt or (Workspace:GetServerTimeNow() + 25)
 			minigame.start(
 				activeConcertId,
@@ -305,7 +310,7 @@ function ConcertController.Init(
 			refreshArtistRigs()
 			ensureAnimLoop()
 			onToast(
-				(if lang=="RU" then "Пришло фанатов: " else "Fans here: ")
+				(if lang=="RU" then "Зрители " else "Attendance ")
 					.. fmtCash(payload.Attendance,2)
 					.. " / "
 					.. fmtCash(payload.Capacity,2),
@@ -353,15 +358,15 @@ function ConcertController.Init(
 				.. "/"
 				.. fmtCash(payload.Capacity,2)
 			local xp = payload.XpGain or 0
-			local hype = payload.ShowHype or 1
+			local gained = payload.ListenersGain or 0
 			onToast(
 				string.format(
 					if lang == "RU"
-						then "В кассу +$%s · ×%.2f · +%d XP · FX %d/%d"
-						else "Till +$%s · ×%.2f · +%d XP · FX %d/%d",
+						then "В кассу +$%s · +%d XP · +%d слуш. · FX %d/%d"
+						else "Till +$%s · +%d XP · +%d listeners · FX %d/%d",
 					payout,
-					hype,
 					xp,
+                    gained,
 					payload.SuccessfulTaps or 0,
 					payload.TotalCues or 0
 				),

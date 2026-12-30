@@ -383,10 +383,14 @@ local function collections(claimed:{[string]:boolean})
   for _,card in FANS do
    if card.Rarity==rarity then
     total+=1
-    if claimed[card.Id] then count+=1 end
+    if claimed[card.Id] then
+        count+=1
+    end
    end
   end
-  if count==total and total>0 then active+=1 end
+  if count==total and total>0 then
+      active+=1
+  end
   table.insert(sets,{Name=rarity,Count=count,Total=total})
  end
  return sets,1+active*.005

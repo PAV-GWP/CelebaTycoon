@@ -112,7 +112,8 @@ local function run(name: string, interval: number, credit: number, limit: number
 		if
 			t >= 45
 			and price <= p.Cash * 0.3
-			and u.FanCapacity < (if name == "show" then 55 elseif name == "catalog" then 3 else 15)
+			and u.FanCapacity
+				< (if name == "show" then 55 elseif name == "catalog" then 3 else 15)
 		then
 			p.Cash -= price
 			u.FanCapacity += 1
@@ -128,9 +129,19 @@ local function run(name: string, interval: number, credit: number, limit: number
 		end
 		while level < #L and xp >= L[level + 1].XpRequired do
 			level += 1
+			p.Cash += L[level].CashReward
 		end
 		for i, yes in
-			{ false, u.Stage >= 2, u.Stage >= 5, count == 5, u.Stage >= 10, u.Stage >= 15, level >= 10, level >= 30 }
+			{
+				false,
+				u.Stage >= 2,
+				u.Stage >= 5,
+				count == 5,
+				u.Stage >= 10,
+				u.Stage >= 15,
+				level >= 10,
+				level >= 30,
+			}
 		do
 			if yes and not result[i] then
 				result[i] = t
@@ -141,6 +152,10 @@ local function run(name: string, interval: number, credit: number, limit: number
 		end
 		local away = name == "returns" and t % 4200 == 600
 		local dt = if away then 3600 else 5
+		local nextItem = U.StageStatus(u).NextItem
+		cost = if nextItem
+			then U.ById[nextItem.Branch].Prices[nextItem.Level]
+			else U.ById.Stage.Prices[u.Stage] * 0.25
 		local ceiling = if away then math.max(100, math.floor(cost * 0.4)) else math.huge
 		local stats = S.evaluate(
 			p,

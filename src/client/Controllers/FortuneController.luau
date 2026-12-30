@@ -758,7 +758,7 @@ function Controller.Init()
 	task.spawn(function()
 		local last = 0
 		while layer.Parent do
-			chip.Visible = not opened and not blocked()
+			chip.Visible = not opened and not blocked() and os.clock()>=(tonumber(player:GetAttribute("HUDNoticeUntil")) or 0)
 			if os.clock() - last >= 1 then
 				tick()
 				last = os.clock()

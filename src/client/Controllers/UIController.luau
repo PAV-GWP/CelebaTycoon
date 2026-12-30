@@ -411,6 +411,9 @@ function UIController.Init()
 	local toastCounter = 0
 	local function showToast(text: string, color: Color3, onTap:(()->())?)
 		toastCounter += 1
+        if isMobileMode then
+            player:SetAttribute("HUDNoticeUntil",os.clock()+4.3)
+        end
 		local existing: { Frame } = {}
 		for _, ch in toastContainer:GetChildren() do
 			if ch:IsA("Frame") then
@@ -464,7 +467,10 @@ function UIController.Init()
             link.Text=""
             link.ZIndex=txt.ZIndex+1
             link.Parent=card
-            link.Activated:Connect(function() card:Destroy(); onTap() end)
+            link.Activated:Connect(function()
+                card:Destroy()
+                onTap()
+            end)
         end
 
         task.delay(4.0, function()
@@ -1014,8 +1020,8 @@ function UIController.Init()
 		ClaimLevelReward = function(level: number)
 			c2s.ClaimLevelReward:FireServer(level)
 		end,
-		MusicAction = function(op, id, i)
-			c2s.MusicAction:FireServer(op, id, i)
+		MusicAction = function(op, id, i, step)
+			c2s.MusicAction:FireServer(op, id, i, step)
 		end,
 		ClaimCodexReward = function(fanId: string)
 			c2s.ClaimCodexReward:FireServer(fanId)
@@ -1152,21 +1158,16 @@ function UIController.Init()
 		if prior and hasTablet(state) then
          local function notice(ru:string,en:string,tab:TabletUI.TabId)
           showToast((if lang=="RU" then ru else en).."  ›",PALETTE.Green,function()
-           if hasTablet(currentState) and not player:GetAttribute("ObbyRunning") then tablet.OpenTab(tab) end
+           if hasTablet(currentState) and not ConcertController.IsActive() and not player:GetAttribute("ObbyRunning") then
+               tablet.OpenTab(tab)
+           end
           end)
          end
-         for id,a in state.Music.Artists do
-          local d=state.OwnedCelebs[id]
-          local idx=d.TracksReleased+1
-          local t=a.Tracks[idx]
-          local old=prior.Music.Artists[id]
-          if t and t.Status=="Ready" and not (old and old.Tracks[idx] and old.Tracks[idx].Status=="Ready") then
-           notice("Трек готов · выпусти для дохода","Track ready · release to earn","Music")
-           break
-          end
-         end
          for id in prior.Career.Campaigns do
-          if not state.Career.Campaigns[id] then notice("Кампания завершена","Campaign finished","Artists");break end
+          if not state.Career.Campaigns[id] then
+              notice("Кампания завершена","Campaign finished","Artists")
+              break
+          end
          end
          if prior.OnboardingStep<4 and state.OnboardingStep>=4 then
           notice("Больше мест — больше выручка шоу","More seats raise ticket revenue","Venue")
@@ -1176,9 +1177,9 @@ function UIController.Init()
           notice("Касса · забери выручку у стойки","Register · collect at the booth","Venue")
          end
         end
-        fans.Text = (if lang == "RU" then "Слушатели " else "Listeners ")
+		fans.Text = (if lang == "RU" then "Слушатели " else "Listeners ")
 			.. EconomyMath.formatNumber(state.Music.Fans)
-			.. (if lang=="RU" then " · мест " else " · seats ")..EconomyMath.formatNumber(state.Capacity)
+				.. (if lang=="RU" then " · мест " else " · seats ")..EconomyMath.formatNumber(state.Capacity)
 		cashLabel.Text = "$" .. EconomyMath.formatNumber(state.Cash)
 		ratePill.Text = string.format(
 			"+$%s/%s",
@@ -1356,6 +1357,8 @@ function UIController.Init()
 	-- Live HUD
 	task.spawn(function()
 		local wasPlaying = false
+        local prompts=game:GetService("ProximityPromptService")
+        local restorePrompts=false
 		while screenGui.Parent do
 			task.wait(0.2)
 			local t = os.clock()
@@ -1369,7 +1372,13 @@ function UIController.Init()
 			if live and not wasPlaying and tablet.IsOpen() then
 				tablet.SetOpen(false)
 			end
-			wasPlaying = live
+			if live and not wasPlaying then
+                restorePrompts=prompts.Enabled
+                prompts.Enabled=false
+            elseif wasPlaying and not live and restorePrompts then
+                prompts.Enabled=true
+            end
+            wasPlaying = live
 
 
 
@@ -1400,7 +1409,12 @@ function UIController.Init()
 
 			-- Строгая синхронизация верхней капсулы с AudioZoneController!
 			local status = AudioController.GetHudStatus()
-			if status.IsLive and status.ArtistId ~= "" then
+			if live and currentState then
+                local left=math.max(0,math.ceil(ConcertController.GetEndsAt()-Workspace:GetServerTimeNow()))
+                nowLabel.TextScaled=true
+                nowLabel.Text=string.format(if lang=="RU" then "0:%02d · зал %s · слуш. %s" else "0:%02d · seats %s · fans %s",left,ConcertController.GetSeats(),EconomyMath.formatNumber(currentState.Music.Fans))
+            elseif status.IsLive and status.ArtistId ~= "" then
+                nowLabel.TextScaled=false
 				local liveDef = CelebConfig.ById[status.ArtistId]
 				local artistName = if liveDef
 					then ((if lang=="RU" then (liveDef :: any).NameRu else (liveDef :: any).NameEn) or Localization.Get(lang, liveDef.NameKey))
@@ -1408,11 +1422,13 @@ function UIController.Init()
 				local left = math.max(0, math.ceil(status.EndTime - Workspace:GetServerTimeNow()))
 				nowLabel.Text = string.format("LIVE • 0:%02d | %s", left, artistName)
 			elseif status.InsideAnyPlot then
+                nowLabel.TextScaled=false
 				nowLabel.Text = if lang == "RU"
 					then "Сцена свободна"
 					else "Stage empty"
 			else
-				nowLabel.Text = if lang == "RU" then Brand.CityNameRu else Brand.CityNameEn
+				nowLabel.TextScaled=false
+                nowLabel.Text = if lang == "RU" then Brand.CityNameRu else Brand.CityNameEn
 			end
 		end
 	end)
@@ -1434,7 +1450,15 @@ function UIController.Init()
 			return
 		end
 		local accent = PALETTE.Blue
-		if key == "MissingStageComponents" then
+		if key=="NOTIFY_TRACK_READY" then
+         showToast(if lang=="RU" then "Трек готов · выпусти для дохода  ›" else "Track ready · release to earn  ›",PALETTE.Green,function()
+          if hasTablet(currentState) and not ConcertController.IsActive() then
+              tablet.OpenTab("Music")
+          end
+         end)
+         return
+        end
+        if key == "MissingStageComponents" then
 			showToast(
 				if lang == "RU"
 					then "Сначала купи все предметы этапа"
@@ -1517,10 +1541,9 @@ function UIController.Init()
 		elseif
 			key == "NOTIFY_UPGRADE_BOUGHT"
 			or key == "NOTIFY_CELEB_SIGNED"
-			or key == "NOTIFY_TRACK_READY"
 			or key == "NOTIFY_PR_BOOST"
 		then
-			accent = if key == "NOTIFY_TRACK_READY" then PALETTE.Blue else PALETTE.Green
+			accent = PALETTE.Green
 			AudioController.PlaySfx("BuyUpgrade")
 		end
 		showToast(Localization.Get(lang, key), accent)

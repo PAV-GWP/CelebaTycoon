@@ -1,3 +1,15 @@
+# Courtyard — музыкальная карьера
+
+Открыть в Roblox Studio [CourtyardCareer.rbxlx](./CourtyardCareer.rbxlx) через Download raw file. Это полный город с новой экономикой. Тестовые ресурсы при входе выключены. [CelebaCourtyard.rbxlx](./CelebaCourtyard.rbxlx) сохранён в исходном виде для сборки. Оба файла используют тестовое хранилище в Studio.
+
+Для пересборки из корня проекта нужны Python 3 и Rojo в PATH. Команда `python scripts/courtyard.py` пишет `../CourtyardClean.rbxlx`. При изменении исходников скопируйте результат в CourtyardCareer.rbxlx перед коммитом. Режимы `--late` и `--qa` создают отдельные файлы для поздней игры и автоматической проверки. Запускайте их только в локальной Studio. Обычный rojo build собирает только скрипты.
+
+Проверки и расчёты описаны в [PROGRESS.md](./PROGRESS.md). Формулы проверяются командой `lune run scripts/tests/courtyard.luau`, темп прохождения — `lune run scripts/career_sim.luau`.
+
+---
+
+## Архив исходной сборки
+
 # Music Concert Tycoon
 
 **Открывайте [CelebaCourtyard.rbxlx](./CelebaCourtyard.rbxlx) в Roblox Studio.** Это полная сборка с картой, моделями и 95 скриптами. Для загрузки с GitHub выберите Download raw file.

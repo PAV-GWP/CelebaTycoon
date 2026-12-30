@@ -199,7 +199,9 @@ function S.action(p: any, defs: any, op: string, id: string, index: number, now:
     if op=="DropAll" then
         local changed=false
         for key,d in p.OwnedCelebs do
-            if S.action(p,defs,"Drop",key,d.TracksReleased+1,now,fanMult,nil) then changed=true end
+            if S.action(p,defs,"Drop",key,d.TracksReleased+1,now,fanMult,nil) then
+                changed=true
+            end
         end
         return changed
     end

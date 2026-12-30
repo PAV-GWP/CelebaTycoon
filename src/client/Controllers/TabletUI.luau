@@ -3,7 +3,6 @@ local Brand=require(game:GetService("ReplicatedStorage").Shared.Config.BrandConf
 
 -- Evening slate tablet surfaces shared across all open tabs.
 local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -34,7 +33,7 @@ export type TabId =
 	| "Music"
 
 export type Callbacks = {
-	MusicAction: (string, string, number) -> (),
+	MusicAction: (string, string, number, number?) -> (),
  RecordNow: (string) -> (),
 	SignCeleb: (celebId: string) -> (),
 	SetCelebState: (celebId: string, state: string) -> (),
@@ -1259,7 +1258,8 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		local previous=-1
   bind(function()
    local cost=currentState.PrBoostCost or 500
-   previous=currentState.Cash; refreshVenue(previous,currentState.RegisterCash)
+   previous=currentState.Cash
+   refreshVenue(previous,currentState.RegisterCash)
    put(prBtn,"Text","$"..EconomyMath.formatNumber(cost))
    put(prBtn,"BackgroundColor3",if currentState.Cash>=cost then P.Blue else P.Soft)
   end)
@@ -1443,9 +1443,11 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
    bind(function()
     local d=currentState.OwnedCelebs[id]
     local best=currentState.Music.Artists[id].Best
-    local function pin(active:boolean) return if active then "★ " else "◇ " end
+    local function pin(earned:boolean)
+        return if earned then "★ " else "◇ "
+    end
     put(awards,"Text",pin(d.TracksReleased>0)..tr("Дебют","Debut").."   "..pin(d.Listeners>=100).."100   "..pin(d.Listeners>=1000).."1K "..tr("слушателей","listeners").."   "..pin(d.TracksReleased==5)..tr("Альбом","Album"))
-    put(recordLabel,"Text",if best then tr("★ Рекорд $","★ Best $")..EconomyMath.formatNumber(best.Cash).." · "..best.Seats..tr(" зрителей"," attending").."\n"..best.Accuracy..tr("% попаданий · комбо ","% hits · combo ")..best.Combo else tr("◇ Рекорд · проведи шоу","◇ Best show · play a concert"))
+    put(recordLabel,"Text",if best then tr("★ Рекорд $","★ Best $")..EconomyMath.formatNumber(best.Cash).." · "..tr("Зрители ","Audience ")..best.Seats.."\n"..best.Accuracy..tr("% попаданий · комбо ","% hits · combo ")..best.Combo else tr("◇ Рекорд · проведи шоу","◇ Best show · play a concert"))
    end)
    local heading=row(scroll,"CatalogTitle",36,5)
    text(heading,tr("ЛИЧНЫЙ КАТАЛОГ ТРЕКОВ","PERSONAL TRACK CATALOG"),S(.035,.05),S(.94,.9),P.BlueText,15)
@@ -1458,7 +1460,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
     local details=text(track,"",U(.03,30,.53,0),U(.56,-30,.37,0),P.Muted,13)
     local promote=action(track,"Promote"..slot,"",S(.62,.16),S(.35,.68),P.Soft,function()
      local t=currentState.Music.Artists[id].Tracks[slot]
-     if t and t.Status=="Live" and t.Cost and currentState.Cash>=t.Cost then callbacks.MusicAction("Promote",id,slot) end
+     if t and t.Status=="Live" and t.Cost and currentState.Cash>=t.Cost then
+         callbacks.MusicAction("Promote",id,slot,t.Promo+1)
+     end
     end)
     bind(function()
      local live=currentState.Music.Artists[id].Tracks[slot]
@@ -1466,7 +1470,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
      put(title,"Text",if released then live.Title else tr("Слот #","Slot #")..slot)
      put(details,"Text",if released then EconomyMath.formatNumber(live.Plays)..tr(" прослушиваний • Промо "," plays • Promo ")..live.Promo.."/3" else if live and live.Status=="Ready" then tr("Готов к релизу","Ready to release") elseif live and live.Status=="Recording" then tr("В записи","Recording") else tr("Запиши в студии","Record at the studio"))
      put(promote,"Visible",released==true or false)
-     put(promote,"Text",if released and live.Cost then tr("Промо $","Boost $")..EconomyMath.formatNumber(live.Cost).."\n+$"..EconomyMath.formatNumber(live.Delta,2)..tr("/с · ≈","/s · ~")..(live.Payback or "—")..tr(" с"," s") else tr("МАКС","MAX"))
+     put(promote,"Text",if released and live.Cost then tr("Промо $","Boost $")..EconomyMath.formatNumber(live.Cost).."\n+$"..(if live.Delta<100 then string.format("%.2f",live.Delta) else EconomyMath.formatNumber(live.Delta,2))..tr("/с · ≈","/s · ~")..(live.Payback or "—")..tr(" с"," s") else tr("МАКС","MAX"))
      put(promote,"BackgroundColor3",if released and live.Cost and currentState.Cash>=live.Cost then P.Blue else P.Soft)
     end)
    end
@@ -1480,7 +1484,9 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
   local studio=text(overview,"",S(.035,.68),S(.48,.25),P.Muted,13)
   local record=action(overview,"StudioHit","",S(.54,.18),S(.425,.64),P.Green,function()
    local artist=readyArtist()
-   if artist then callbacks.MusicAction("DropAll","all",1) end
+   if artist then
+       callbacks.MusicAction("DropAll","all",1)
+   end
   end)
   bind(function()
    local music=currentState.Music
@@ -1681,12 +1687,32 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
   end
  end
  local restoreTouch = false
+ local starter=game:GetService("StarterGui")
+ local prompts=game:GetService("ProximityPromptService")
+ local restoreList,restorePrompts=false,false
 	local function setOpen(open: boolean)
 		if isOpen == open then
 			return
 		end
 		isOpen = open
-		if open and UserInputService.TouchEnabled and GuiService.TouchControlsEnabled then
+		if open then
+            restorePrompts=prompts.Enabled
+            prompts.Enabled=false
+            pcall(function()
+                restoreList=starter:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+                starter:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList,false)
+            end)
+        else
+            if restorePrompts then
+                prompts.Enabled=true
+            end
+            if restoreList then
+                pcall(function()
+                    starter:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList,true)
+                end)
+            end
+        end
+        if open and GuiService.TouchControlsEnabled then
 			restoreTouch = true
 			GuiService.TouchControlsEnabled = false
 		elseif not open and restoreTouch then
