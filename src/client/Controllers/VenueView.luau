@@ -54,7 +54,7 @@ local function money(n: number)
 	return "$" .. Economy.formatNumber(n)
 end
 
-local function bonus(item: Config.Visual, ru: boolean)
+local function bonus(item: Config.Visual, ru: boolean, stage:number, current:number)
 	local id = item.Branch
 	local lvl = item.Level
 	local pct = math.round(Config.ById[id].BonusByLevel[lvl] * 100)
@@ -65,12 +65,10 @@ local function bonus(item: Config.Visual, ru: boolean)
 			pct
 		)
 	elseif id == "LightsFX" then
-		local width = Timing.width(lvl)
-		return string.format(
-			if ru then "Зона идеала · %g%%" else "Perfect zone · %g%%",
-			width * 100
-		)
-	elseif id == "Promo" then
+		local help=if stage<3 then 35 else 0
+        local function ms(n:number) return Timing.width(n)*500+help end
+        return string.format(if ru then "Perfect ±%g → ±%g мс" else "Perfect ±%g → ±%g ms",ms(current),ms(math.min(15,current+1)))
+    elseif id == "Promo" then
 		return (if ru then "Опыт шоу +" else "Show XP +") .. pct .. "%"
 	end
 	return (if ru then "Шоу и стримы +" else "Shows & streams +") .. pct .. "%"
@@ -273,7 +271,7 @@ function Venue.mount(
 			then " · " .. item.Level .. "/" .. target.Level
 			else ""
 		label(box, name(item) .. suffix, UDim2.new(0, 6, 1, -108), UDim2.new(1, -12, 0, 32), 15)
-		label(box, bonus(item, ru), UDim2.new(0, 6, 1, -75), UDim2.new(1, -12, 0, 20), 12)
+		label(box, bonus(item, ru, stage, levels[item.Branch] or 0), UDim2.new(0, 6, 1, -75), UDim2.new(1, -12, 0, 20), 12)
 		button(box, item, UDim2.new(0, 8, 1, -50), UDim2.new(1, -16, 0, 42), installed, false)
 	end
 	local function resize()
@@ -378,7 +376,16 @@ function Venue.mount(
 	end
 	local nextItem = status.NextItem
 	local cost = if nextItem then Config.ById[nextItem.Branch].Prices[nextItem.Level] else 0
-	local function update(cash: number)
+	local remaining=0
+ for _,target in status.Targets do
+  for n=(levels[target.Branch] or 0)+1,target.Level do remaining+=Config.ById[target.Branch].Prices[n] end
+ end
+ local stagePrice=Config.ById.Stage.Prices[stage+1] or 0
+ local budget=card(scroll,"Budget",UDim2.new(1,-4,0,66),-4)
+ local summary=label(budget,"",UDim2.fromOffset(6,2),UDim2.new(1,-12,1,-4),14)
+ summary.TextWrapped=true
+ local function update(cash: number,register:number?)
+        summary.Text=string.format(if ru then "Детали %s + сцена %s = %s\nКошелёк %s  ·  Касса %s" else "Parts %s + stage %s = %s\nWallet %s  ·  Register %s",money(remaining),money(stagePrice),money(remaining+stagePrice),money(cash),money(register or state.RegisterCash))
 		for _, refresh in updates do
 			refresh(cash)
 		end

@@ -206,7 +206,7 @@ local function tickPlayer(player, p, plot, now)
 			c.Tickets = id
 			tell(
 				player,
-				"Фанаты приглашены! +25% зрителей до заполнения зала"
+				"Фанаты приглашены! +25% к кассе следующего шоу"
 			)
 		elseif job.Goal == "Press" then
 			c.PressUsed = c.PressUsed or {}

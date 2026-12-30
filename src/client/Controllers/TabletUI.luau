@@ -1250,7 +1250,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
 		local previous=-1
   bind(function()
    local cost=currentState.PrBoostCost or 500
-   if previous~=currentState.Cash then previous=currentState.Cash; refreshVenue(previous) end
+   previous=currentState.Cash; refreshVenue(previous,currentState.RegisterCash)
    put(prBtn,"Text","$"..EconomyMath.formatNumber(cost))
    put(prBtn,"BackgroundColor3",if currentState.Cash>=cost then P.Blue else P.Soft)
   end)
@@ -1444,7 +1444,7 @@ function TabletUI.Create(screenGui: ScreenGui, callbacks: Callbacks): TabletHand
      put(title,"Text",if released then live.Title else tr("Слот #","Slot #")..slot)
      put(details,"Text",if released then EconomyMath.formatNumber(live.Plays)..tr(" прослушиваний • Промо "," plays • Promo ")..live.Promo.."/3" else if live and live.Status=="Ready" then tr("Готов к релизу","Ready to release") elseif live and live.Status=="Recording" then tr("В записи","Recording") else tr("Запиши в студии","Record at the studio"))
      put(promote,"Visible",released==true or false)
-     put(promote,"Text",if released and live.Cost then tr("Продвинуть $","Boost $")..EconomyMath.formatNumber(live.Cost) else tr("МАКС","MAX"))
+     put(promote,"Text",if released and live.Cost then tr("Промо $","Boost $")..EconomyMath.formatNumber(live.Cost).."\n+$"..EconomyMath.formatNumber(live.Delta,2)..tr("/с · ≈","/s · ~")..(live.Payback or "—")..tr(" с"," s") else tr("МАКС","MAX"))
      put(promote,"BackgroundColor3",if released and live.Cost and currentState.Cash>=live.Cost then P.Blue else P.Soft)
     end)
    end

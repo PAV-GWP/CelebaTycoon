@@ -1068,7 +1068,8 @@ function UIController.Init()
 	offlineTitle.BackgroundTransparency = 1
 	offlineTitle.TextColor3 = PALETTE.Green
 	offlineTitle.Font = Enum.Font.GothamBlack
-	offlineTitle.TextSize = 21
+	offlineTitle.TextSize = 18
+ offlineTitle.TextScaled=true
 	offlineTitle.TextWrapped = true
 	offlineTitle.Parent = offlineModal
 
@@ -1137,7 +1138,7 @@ function UIController.Init()
 		local settings = settingsState.hydrate(state.Settings)
 		lang = if settings.Language == "EN" then "EN" else "RU"
 
-		fans.Text = (if lang == "RU" then "Фаны " else "Fans ")
+		fans.Text = (if lang == "RU" then "Слушатели " else "Listeners ")
 			.. EconomyMath.formatNumber(state.Music.Fans)
 			.. "  ↑"
 			.. EconomyMath.formatNumber(state.Music.Growth)
@@ -1276,7 +1277,12 @@ function UIController.Init()
 				Localization.Get(lang, "NOTIFY_OFFLINE_CASH"),
 				EconomyMath.formatNumber(state.PendingOfflineCash)
 			)
-			offlineClaimBtn.Text = Localization.Get(lang, "BTN_CLAIM")
+			local info=state.OfflineInfo
+            if info then
+             local eta=if info.Seconds and info.Seconds<=info.MaxTime then string.format("≈%d:%02d",math.floor(info.Seconds/60),info.Seconds%60) else (if lang=="RU" then "не достигнет" else "out of reach")
+             offlineTitle.Text..=string.format(if lang=="RU" then "\nНачислено $%s · лимит $%s · %s" else "\nEarned $%s · cap $%s · %s",EconomyMath.formatNumber(info.Amount),EconomyMath.formatNumber(info.Limit),eta)
+            end
+            offlineClaimBtn.Text = Localization.Get(lang, "BTN_CLAIM")
 		end
 
 		OnboardingController.UpdateWorldHighlight(state)

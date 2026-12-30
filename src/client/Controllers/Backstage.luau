@@ -690,7 +690,7 @@ local function attach(
 			centered(card,title,x,if slim then .045 else .399,w,.148,"E8EEF8",20)
 			centered(card,benefit,x,if slim then .215 else .55,w,if slim then .235 else .115,tint,18)
 			centered(card,disabled or hint,x,if slim then .46 else .677,w,if slim then .175 else .111,"ABBCD5",13)
-			local go=centered(card,if disabled then "ПОКА ЗАКРЫТО" else "ПОЕХАЛИ!",x,if slim then .684 else .812,w,if slim then .264 else .148,"0E1320",16)
+			local go=centered(card,if disabled then "ПОКА ЗАКРЫТО" else (if get().Settings.Language=="EN" then "START" else "ПОЕХАЛИ!"),x,if slim then .684 else .812,w,if slim then .264 else .148,"0E1320",16)
 			go.BackgroundColor3=C(if disabled then "8291AC" else tint)
 			go.BackgroundTransparency=0
 			Instance.new("UICorner",go).CornerRadius=UDim.new(0,10)
@@ -710,7 +710,7 @@ local function attach(
 		local pending=s.Music.Artists[id].Tracks[slot+1]
 		local clip=if slot>=TRACKS then "Все хиты записаны" elseif pending and pending.Status=="Ready" then "Сначала выпусти хит" elseif c.PressUsed and c.PressUsed[id]==slot+1 then "Клип уже снят" else nil
 		choose("Реклама  /  30 секунд",{
-			{"Teaser","Позвать на шоу","+25% зрителей","На следующем шоу","51E1AC",if c.Tickets then "Сначала сыграй шоу" else nil},
+			{"Teaser","Позвать на шоу","+25% к кассе","На следующем шоу","51E1AC",if c.Tickets then "Сначала сыграй шоу" else nil},
 			{"Air","Хит в Спотикайф","+50% за стримы","Последний хит на 2 минуты","79B6FF",if slot<1 then "Сначала выпусти хит" elseif c.Radio and c.Radio.Ends>os.time() then "Хит уже в эфире" else nil},
 			{"Press","Снять клип","+слушатели сразу","Запись короче на 30%","F9B843",clip},
 		},function(goal)
@@ -792,11 +792,17 @@ local function attach(
 			launch("Cash")
 			return
 		end
-		choose("Выбери стиль концерта",{
-			{"Cash","КАССА","×1.5 ДЕНЬГИ","Копи на улучшения","56E1AC"},
-			{"Hype","ХАЙП","×2 ФАНАТЫ","Слушатели растут, касса ×0.9","79B6FF"},
-			{"XP","ОПЫТ","×2 ОПЫТ","Расти быстрее, касса ×0.9","F9B843"},
-		},launch)
+		local ru=s.Settings.Language~="EN"
+        local fmt=require(rep.Shared.Math.EconomyMath).formatNumber
+        local rows={}
+        for _,info in {{"Cash","КАССА","CASH","56E1AC"},{"Hype","ХАЙП","HYPE","79B6FF"},{"XP","ОПЫТ","XP","F9B843"}} do
+            local q=s.Forecasts[info[1]]
+            if not q then toast(if ru then "Выбери артиста" else "Select an artist"); return end
+            table.insert(rows,{info[1],(if ru then info[2] else info[3]).." · "..q.Seats.."/"..s.Capacity,
+                "$"..fmt(q.Low).."–$"..fmt(q.High).." · "..fmt(q.XP).." XP",
+                "+"..q.MinFans.."–"..q.MaxFans..(if ru then " слушателей" else " listeners"),info[4]})
+        end
+        choose(if ru then "Программа · прогноз по качеству шоу" else "Program · estimated by performance",rows,launch)
 	end
  local festival=require(script.Parent.FestivalHUD).mount(layer,hud,{
   get=get,live=live,plot=plot,toast=toast,tablet=tablet,remote=remote,build=inventory,

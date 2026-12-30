@@ -75,10 +75,13 @@ local function addRawXp(
 	return leveledUp
 end
 
-function LevelService.AddXp(player: Player, profile: DataService.PlayerProfile, amount: number): boolean
+function LevelService.XpFactor(profile:any):number
  local factor=if profile.Boosts and (profile.Boosts.All or 0)>os.time() then 2 else 1
  if profile.Passes and profile.Passes.DoubleXP then factor*=2 end
- return addRawXp(player,profile,amount*factor)
+ return factor
+end
+function LevelService.AddXp(player: Player, profile: DataService.PlayerProfile, amount: number): boolean
+ return addRawXp(player,profile,amount*LevelService.XpFactor(profile))
 end
 
 function LevelService.PreviewLevels(profile: DataService.PlayerProfile,count:number): (number,number)

@@ -45,7 +45,9 @@ end
 function EconomyMath.fanPrice(level:number):number
  local n=EconomyMath.fanLevel(level)
  if n<3 then return ({60,140,320})[n+1] end
- if n==16 then return 75000 end
+ if n<=5 then return ({360,400,440})[n-2] end
+ -- Bridge the old 4867 -> 75000 cliff without inflating early purchases.
+ if n>=12 and n<23 then return math.floor((120*1.28^11)*(100000*1.19^7/(120*1.28^11))^((n-11)/12)) end
  if n>=50 then return math.floor(late*1.31^(n-50)) end
  if n>=17 then return math.floor(100000*1.19^(n-16)) end
  return math.floor(120*1.28^n)

@@ -19,6 +19,7 @@ local LevelService = require(script.Parent.LevelService)
 local PlotService = require(script.Parent.PlotService)
 local QuestService = require(script.Parent.QuestService)
 
+local Timing=require(Shared.Systems.ShowTiming)
 local EconomyService = {}
 local fanBoughtAt: {[Player]:number} = {}
 local prBoostReadyAt: { [Player]: number } = {}
@@ -118,6 +119,37 @@ function EconomyService.ShowQuote(profile:any,def:any,attendance:number,program:
  return EconomyMath.showPay(attendance,ticket,combo,program,perks*CelebConfig.RoleBonuses[def.Role].ConcertPayoutMult
   *EconomyService.GetExternalMult(profile)*CommerceRules.showMult(profile))
 end
+-- One quote for the booking, rhythm bounds, board and program selector.
+function EconomyService.Forecast(p:any,def:any,key:string,cap:number,tutorial:boolean):any
+ local program=(EconomyConfig.ConcertPrograms :: any)[if tutorial then "Cash" else key] or EconomyConfig.ConcertPrograms.Cash
+ local fans=p.OwnedCelebs[def.Id].Listeners
+ local seats=Streaming.attendance(cap,fans)
+ local gate=EconomyService.ShowQuote(p,def,seats,program.CashMult,1)
+ local career=p.Career
+ if career and career.Tickets and p.OwnedCelebs[career.Tickets] then gate=math.floor(gate*1.25) end
+ local merch,lounge=false,false
+ if career then
+  for _,item in career.Items do
+   if item.LocalX then
+    merch=merch or item.ItemId=="Merch"
+    lounge=lounge or item.ItemId=="Lounge"
+   end
+  end
+ end
+ local pay=if merch then math.floor(gate*1.05) else gate
+ local base=if tutorial then EconomyConfig.TutorialConcertXp else EconomyConfig.XpPerConcertBase+EconomyConfig.XpPerConcertTier*def.Tier
+ local xp=math.floor(base*program.XpMult*(1+EconomyService.GetUpgradeBonus(p,"Promo"))*UpgradeConfig.StageXP(p.Upgrades.Stage))
+ local mult=program.ListenersMult*CelebConfig.RoleBonuses[def.Role].ListenersMult*EconomyService.FanMult()*(if (p.Boosts.All or 0)>os.time() then 2 else 1)
+ local q={Gate=gate,Low=pay,High=pay+math.floor(gate*1.2),RawXP=xp,XP=xp*LevelService.XpFactor(p),Seats=seats,Fans=fans,Base=def.BaseConcertListeners,Mult=mult,Lounge=lounge} :: any
+ q.MinFans=EconomyService.Gain(q,0)
+ q.PerfectFans=if def.Role=="Streaming" then math.clamp(2+def.Tier,3,8)*EconomyService.FanMult() else 0
+ q.MaxFans=EconomyService.Gain(q,1)+q.PerfectFans*Timing.maxNotes(if p.Upgrades.Stage<3 then 3 else 4)
+ return q
+end
+function EconomyService.Gain(q:any,quality:number):number
+ local _,gain=Streaming.show(q.Seats,q.Seats,quality,q.Fans,q.Base,q.Mult)
+ return if q.Lounge then math.ceil(gain*1.05) else gain
+end
 function EconomyService.GetReferenceNeed(profile:any):number
  local u=profile.Upgrades
  local item=UpgradeConfig.StageStatus(u).NextItem
@@ -137,7 +169,7 @@ function EconomyService.GetReferenceNeed(profile:any):number
  local rate=music(profile,0,false,0).Rate
  if def and profile.OwnedCelebs[def.Id] then
   -- Sustainable Cash program at neutral rhythm, never price in a hypothetical perfect run.
-  rate+=EconomyService.ShowQuote(profile,def,EconomyMath.fanCapacity(u.FanCapacity or 0),EconomyConfig.ConcertPrograms.Cash.CashMult,1)
+  rate+=EconomyService.Forecast(profile,def,"Cash",EconomyMath.fanCapacity(u.FanCapacity or 0),false).Low
    /(EconomyConfig.ConcertDurationSec+EconomyConfig.ConcertCooldownAfterEndSec)
  end
  return math.max(need,math.floor(180*rate))
@@ -160,13 +192,32 @@ function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
 	local profile = session.Profile
 	local stats = music(profile, 0, false, 0)
 	local nextGoal = EconomyService.GetNextGoalCost(profile)
-	local seconds: {[string]:number} = {}
+	local forecasts:any={}
+ local n=profile.Upgrades.FanCapacity or 0
+ local capacity=EconomyMath.fanCapacity(n)
+ local active=profile.ActiveStageCeleb
+ local delta=0
+ if active and profile.OwnedCelebs[active] then
+  local def=CelebConfig.ById[active]
+  for _,key in EconomyConfig.ConcertProgramOrder do
+   forecasts[key]=EconomyService.Forecast(profile,def,key,capacity,profile.OnboardingStep<4)
+  end
+  delta=EconomyService.Forecast(profile,def,"Cash",EconomyMath.fanCapacity(n+1),false).Low-forecasts.Cash.Low
+ end
+ local plot=PlotService.GetPlot(session.Player)
+ if plot and plot.Model and plot.Model:GetAttribute("GateDelta")~=delta then
+  plot.Model:SetAttribute("GateDelta",delta)
+  PlotService.UpdateFans(session.Player,profile)
+ end
+ local seconds: {[string]:number} = {}
 	for id in profile.OwnedCelebs do
 		local def = CelebConfig.ById[id]
 		seconds[id]=CommerceRules.duration(profile,EconomyMath.studioDurationSec(def.StudioDurationSec,CelebConfig.RoleBonuses[def.Role].StudioDurationMult,LevelService.GetLevelDef(profile).StudioSpeedBonus))
 	end
 	return {
 		RecordSeconds = seconds,
+  Forecasts=forecasts, Capacity=capacity, GateDelta=delta,
+  OfflineInfo=(session :: any).OfflineInfo,
   DailyRewards=profile.DailyRewards, Passes=profile.Passes, FriendBonusPercent=profile.FriendBonusPercent,
   Automation=profile.Automation, AutoUpgrade=profile.AutoUpgrade, Boosts=profile.Boosts, StarterPurchased=profile.StarterPurchased, GroupClaimed=profile.GroupClaimed,
   StudioSlots=Streaming.capacity(profile),
@@ -249,8 +300,14 @@ function EconomyService.ApplyOfflineIncomeOnJoin(player: Player)
 		EconomyConfig.OfflineMinCapCash,
 		math.floor(EconomyService.GetNextGoalCost(profile) * EconomyConfig.OfflineGoalCapFraction)
 	)
-	local gained =
-		music(profile, duration, true, math.max(0, cap * CommerceRules.mult(profile,os.time(),true) - profile.PendingOfflineCash)).Paid
+	local limit=cap*CommerceRules.mult(profile,os.time(),true)
+ local remaining=math.max(0,limit-profile.PendingOfflineCash)
+ local settlement=music(profile,duration,true,remaining)
+ local gained=settlement.Paid
+ local rate=settlement.Rate*EconomyConfig.OfflineEfficiency
+ local maxTime=(LevelService.GetLevelDef(profile).OfflineCapHours+(if profile.Passes.VIP then 2 else 0))*3600
+ local info={Limit=math.floor(limit),Seconds=if rate>0 then math.ceil(remaining/rate) else nil,MaxTime=maxTime,Amount=math.floor(gained)}
+ ;(session :: any).OfflineInfo=info
 	if gained > 0 then
 		profile.PendingOfflineCash += gained
 		if profile.PendingOfflineCash >= EconomyConfig.OfflineMinNotifyCash then

@@ -18,12 +18,13 @@ local FanCodexService = require(script.Parent.FanCodexService)
 local LevelService = require(script.Parent.LevelService)
 local MonetizationService = require(script.Parent.MonetizationService)
 local Streaming = require(script.Parent.Streaming)
-local Upgrades=require(Shared.Config.UpgradeConfig)
+
 local PlotService = require(script.Parent.PlotService)
 
 type ActiveConcert = {
 	AutoCursor: number,
 	BasePay: number,
+	Quote:any,
 	BeatCredit: number,
 	Attendance: number,
 	Capacity: number,
@@ -113,21 +114,10 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		return
 	end
 
-	local role = CelebConfig.RoleBonuses[def.Role]
-	local program = EconomyConfig.ConcertPrograms[concert.ProgramId]
-		or EconomyConfig.ConcertPrograms.Cash
-
-	local payout = concert.BasePay
+	local payout = concert.Quote.Low
  local quality = math.clamp((concert.Hype - 1) / math.max(0.6, concert.MicCap - 1), 0, 1)
-	local _, listenersGain = Streaming.show(
-		concert.Attendance,
-		concert.Capacity,
-		quality,
-		celebData.Listeners,
-		def.BaseConcertListeners,
-		program.ListenersMult * role.ListenersMult * EconomyService.FanMult() * (if (profile.Boosts.All or 0)>os.time() then 2 else 1)
-	)
-	local artist = Streaming.artist(profile, concert.CelebId, now)
+ local listenersGain=EconomyService.Gain(concert.Quote,quality)
+ local artist = Streaming.artist(profile, concert.CelebId, now)
 	artist.LastShow = now
 	local shows = player:GetAttribute("ShowsThisServer")
 	player:SetAttribute("ShowsThisServer", (if typeof(shows) == "number" then shows else 0) + 1)
@@ -139,27 +129,8 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	if quality > 0 then
 		artist.BoostUntil = now + math.floor(120 * quality)
 	end
-	local baseXp = if concert.IsTutorial
-		then EconomyConfig.TutorialConcertXp
-		else EconomyConfig.XpPerConcertBase + EconomyConfig.XpPerConcertTier * def.Tier
-	local promoXpBonus = EconomyService.GetUpgradeBonus(profile, "Promo")
-	local xpGain = math.floor(baseXp * program.XpMult * (1 + promoXpBonus) * Upgrades.StageXP(profile.Upgrades.Stage))
-
-	-- Начисляем в кассу (точное число), слушателей и XP
-	if profile.Career then
-		local seen = {}
-		for _, a in profile.Career.Items do
-			if a.LocalX and not seen[a.ItemId] then
-				seen[a.ItemId] = true
-				if a.ItemId == "Merch" then
-					payout = math.floor(payout * 1.05)
-				elseif a.ItemId == "Lounge" then
-					listenersGain = math.ceil(listenersGain * 1.05)
-				end
-			end
-		end
-	end
-	payout += concert.Extra
+	local xpGain=concert.Quote.RawXP
+ payout += concert.Extra
 	profile.RegisterCash += payout - concert.Paid
 	celebData.Listeners += listenersGain
 
@@ -199,8 +170,8 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		Attendance = concert.Attendance,
 		Capacity = concert.Capacity,
 		ShowHype = concert.Hype,
-		ListenersGain = listenersGain,
-		XpGain = xpGain,
+		ListenersGain = listenersGain+concert.Perfects*concert.Quote.PerfectFans,
+		XpGain = xpGain*LevelService.XpFactor(profile),
 		SuccessfulTaps = concert.SuccessfulTaps,
 		TotalCues = concert.TotalCues,
 		CooldownEndsAt = profile.Music.Cooldown,
@@ -248,16 +219,13 @@ function ConcertService.StartConcert(
 
 	local def = CelebConfig.ById[activeCelebId]
 	local capacity=EconomyMath.fanCapacity(profile.Upgrades.FanCapacity or 0)
- local attendance=capacity
- local program=(if isTutorial then EconomyConfig.ConcertPrograms.Cash else EconomyConfig.ConcertPrograms[programId]) or EconomyConfig.ConcertPrograms.Cash
- local basePay=EconomyService.ShowQuote(profile,def,attendance,program.CashMult,1)
+ local quote=EconomyService.Forecast(profile,def,programId,capacity,isTutorial)
+ local attendance=quote.Seats
  if profile.Career and profile.Career.Tickets and profile.OwnedCelebs[profile.Career.Tickets] then
-  -- Presales boost the gate without inventing extra 3D spectators.
-  basePay=math.floor(basePay*1.25)
   profile.Career.Tickets=nil
  end
  local concert: ActiveConcert = {
-		AutoCursor=1,BasePay=basePay,BeatCredit=0,
+		AutoCursor=1,Quote=quote,BasePay=quote.Gate,BeatCredit=0,
 		Attendance = attendance,
 		Capacity = capacity,
 		ConcertId = concertId,
@@ -396,7 +364,7 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 		if result == "Perfect" then
 			concert.Perfects += 1
 			if def.Role == "Streaming" then
-				profile.OwnedCelebs[concert.CelebId].Listeners += math.clamp(2 + def.Tier, 3, 8) * EconomyService.FanMult()
+				profile.OwnedCelebs[concert.CelebId].Listeners += concert.Quote.PerfectFans
 			elseif def.Role == "Studio" then
 				for _, artist in profile.OwnedCelebs do
 					if artist.State == "Studio" and artist.StudioFinishTime then

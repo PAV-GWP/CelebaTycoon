@@ -1,3 +1,15 @@
+## Courtyard 01 - concert quotes, royalties and venue budgets
+
+База a9be0da. Streaming, EconomyMath, EconomyService, LevelService, PlotService, ConcertService, Career, ShowTiming и Backstage, VenueView, TabletUI, UIController. Бонус аудитории до 12%, спрос от 90% с округлением вверх. Промо ($250 + $75 за тир выше первого) × шаг. Зал без инверсии, поздняя кривая с уровня 23 сохранена. Perfect 5→15 от ±130 до ±145 мс плюс 35 мс для трёх дорожек. Оценка окупаемости при текущем темпе, точное время зависит от бустов. Прогноз включает мерч, билеты, бонусы Perfect, XP и базовую кассу. 
+Тест scripts/tests/courtyard.luau и полная сборка прошли. Selene 155 ошибок, 1941 предупреждение. LSP и форматирование остаются красными. Симуляции по порядку этапа 00:
+    regular 90 295 780 1385 2365 7560 1545 11280
+    active 90 260 570 815 1265 3380 900 5175
+    show 90 270 765 860 2430 7955 1035 6390
+    catalog 90 300 835 1490 2055 4555 1630 17565
+    returns 90 280 4290 4660 12600 29670 8405 58800
+    boost 90 200 405 430 800 2775 460 4500
+Дальше карточки достижений и выпуск готовых треков.
+
 ## Courtyard 00 - verify place and model baseline
 
 База a9be0da53f6aab07509e86b67aab009ee15a277b, ветка feature/courtyard-career. SHA-256 совпал с Telegram, все 95 Source совпали после нормализации. Модели берутся из оригинального плейса, assets устарели. Запуск python scripts/courtyard.py из корня с rojo в PATH пишет ../CourtyardClean.rbxlx, --late пишет ../CourtyardLate.rbxlx. В Studio используется mock. Не открывать исходный файл для теста с нуля.

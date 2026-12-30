@@ -24,6 +24,15 @@ function Timing.chart(seed:number, lanes:number): {Cue}
 	end
 	return notes
 end
+-- Upper bound for an unknown future chart, using the shortest permitted gaps.
+function Timing.maxNotes(lanes:number):number
+ local t,n=2.35,0
+ while t<=24.5 do
+  n+=1
+  t+=(if t<8 then 1.35 elseif t<17 then 1.02 else .83)*(if lanes==3 then 1.14 else .82)-.05
+ end
+ return n+2
+end
 function Timing.nearest(t:number, chart:{Cue}, lane:number?): (number,number)
 	local best, distance = 0, math.huge
 	for i,cue in chart do
@@ -35,7 +44,7 @@ function Timing.nearest(t:number, chart:{Cue}, lane:number?): (number,number)
 	return best,distance
 end
 function Timing.width(lights:number):number
-	return .16+.02*math.clamp(lights,0,5)
+	return .16+.02*math.clamp(lights,0,5)+.003*math.clamp(lights-5,0,10)
 end
 function Timing.judge(delta:number,lights:number,lanes:number):string
 	local help=if lanes==3 then .035 else 0

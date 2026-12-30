@@ -171,8 +171,16 @@ function S.finish(p: any, id: string, now: number): boolean
 	d.StudioRemainingSec = nil
 	return true
 end
-function S.price(rate: number, t: any): number
-	return math.max(250, math.floor(rate*45*(t.Promo+1)))
+-- A mature audience adds at most 12%. The first 500 listeners earn half.
+function S.interest(fans:number):number
+ return 1+.12*fans/(500+fans)
+end
+function S.attendance(cap:number,fans:number):number
+ -- Walk-ins cover most seats. Expansion and popularity never reduce demand.
+ return math.min(cap, math.ceil(cap*.90+cap*.10*(fans/(fans+200))))
+end
+function S.price(tier:number,t:any):number
+ return (250+75*(math.clamp(tier,1,5)-1))*(t.Promo+1)
 end
 -- Each request targets an exact track or the expected next upgrade level.
 function S.action(p: any, defs: any, op: string, id: string, index: number, now: number, fanMult: number?, quote: any?): boolean
@@ -210,7 +218,7 @@ function S.action(p: any, defs: any, op: string, id: string, index: number, now:
 	elseif op == "Promote" and t.Status == "Live" and t.Promo < 3 then
 		local view = quote and quote.Artists[id] and quote.Artists[id].Tracks[index]
 		if not view or not view.Cost then return false end
-		local cost = S.price(view.Rate,t)
+		local cost = S.price(def.Tier,t)
 		if cost <= 0 or p.Cash < cost then
 			return false
 		end
@@ -326,6 +334,7 @@ function S.evaluate(
 					else math.clamp((a.BoostUntil - now + duration) / duration, 0, 1)
 				local plays, royalty, pop = S.rate(def.BasePassivePerSec,stageIncome or 1,bonus,levels,t.Promo,
                     premiere(t.Released,now,duration),show,p.Upgrades.Stage)
+    plays*=S.interest(d.Listeners)
     if p.Passes and p.Passes.Turbo then plays*=1.3 end
     if p.Boosts then
      local expiry=math.max(p.Boosts.Streams or 0,p.Boosts.All or 0)
@@ -352,7 +361,9 @@ function S.evaluate(
 				result.PlaysPerHour += plays * 3600
 				view.Rate = plays * royalty * mult
 				view.Popularity = pop
-				view.Cost = if t.Promo < 3 then S.price(view.Rate, t) else nil
+				view.Cost = if t.Promo < 3 then S.price(def.Tier, t) else nil
+                view.Delta = view.Rate*.35/(1+t.Promo*.35)
+                view.Payback = if view.Cost and view.Delta>0 then math.ceil(view.Cost/view.Delta) else nil
 				row.Rate += view.Rate
 				row.Plays += math.floor(t.Plays)
 				if duration > 0 then
@@ -381,9 +392,9 @@ function S.evaluate(
 	result.Paid = paid
 	return result
 end
--- Attendance always equals purchased capacity, including repeat shows.
-function S.show(attendance:number,capacity:number,quality:number,fans:number,base:number,listenerMult:number):(number,number)
- local conversion=(.35+.65*quality)*math.sqrt(attendance/math.max(1,capacity))
+-- Conversion depends on turnout, never the number of empty seats.
+function S.show(attendance:number,_capacity:number,quality:number,fans:number,base:number,listenerMult:number):(number,number)
+ local conversion=(.35+.65*quality)*(1+.05*attendance/(attendance+40))
  return 1,math.floor(base*listenerMult*conversion/(1+fans/(base*30)))
 end
 return S
