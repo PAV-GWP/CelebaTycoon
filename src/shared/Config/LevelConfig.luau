@@ -3,6 +3,8 @@
 export type LevelDef = {
 	read Level: number,
 	read TitleKey: string,
+ read TitleRu: string?,
+ read TitleEn: string?,
 	read XpRequired: number,
 	read OfflineCapHours: number,
 	read PassiveBonus: number,
@@ -50,7 +52,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0,
 		StudioSpeedBonus = 0,
 		UnlockThemeId = nil,
-		CashReward = 400,
+		CashReward = 350,
 	}),
 	table.freeze({
 		Level = 4,
@@ -62,7 +64,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0,
 		StudioSpeedBonus = 0.15,
 		UnlockThemeId = nil,
-		CashReward = 1000,
+		CashReward = 350,
 	}),
 	table.freeze({
 		Level = 5,
@@ -74,7 +76,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0,
 		StudioSpeedBonus = 0.15,
 		UnlockThemeId = "pop_fest",
-		CashReward = 2500,
+		CashReward = 500,
 	}),
 	table.freeze({
 		Level = 6,
@@ -86,7 +88,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0,
 		StudioSpeedBonus = 0.15,
 		UnlockThemeId = nil,
-		CashReward = 6000,
+		CashReward = 700,
 	}),
 	table.freeze({
 		Level = 7,
@@ -98,7 +100,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0.15,
 		StudioSpeedBonus = 0.15,
 		UnlockThemeId = nil,
-		CashReward = 12000,
+		CashReward = 1100,
 	}),
 	table.freeze({
 		Level = 8,
@@ -110,7 +112,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0.15,
 		StudioSpeedBonus = 0.25,
 		UnlockThemeId = "premium",
-		CashReward = 25000,
+		CashReward = 1600,
 	}),
 	table.freeze({
 		Level = 9,
@@ -122,7 +124,7 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0.15,
 		StudioSpeedBonus = 0.25,
 		UnlockThemeId = nil,
-		CashReward = 50000,
+		CashReward = 2200,
 	}),
 	table.freeze({
 		Level = 10,
@@ -134,10 +136,21 @@ local LEVELS: { LevelDef } = {
 		GlobalBonus = 0.25,
 		StudioSpeedBonus = 0.25,
 		UnlockThemeId = nil,
-		CashReward = 100000,
+		CashReward = 3000,
 	}),
 }
 
+local titles={"Продюсер тура","Маэстро эфира","Хозяин клубов","Звёздный продюсер","Король фестиваля","Мастер стадионов","Магнат лейбла","Мировой продюсер","Архитектор шоу","Икона индустрии","Лидер хит-парадов","Голос мегаполиса","Легенда сцены","Гранд-продюсер","Мастер мировых туров","Владелец мегастадионов","Кумир миллионов","Маэстро галактики","Великий магнат","Император музыки"}
+for level=11,30 do
+ local n=level-10
+ table.insert(LEVELS,table.freeze({
+ Level=level,TitleKey="LEVEL_"..level,TitleRu=titles[n],TitleEn="Music Mogul "..level,
+ XpRequired=math.floor(9200*1.27^n/100+.5)*100,
+ OfflineCapHours=math.min(12,6+math.floor(n/3)),PassiveBonus=.10+n*.025,
+ ConcertBonus=.15+n*.03,GlobalBonus=.25+n*.025,StudioSpeedBonus=math.min(.50,.25+n*.0125),
+ UnlockThemeId=nil,CashReward=math.floor(3000*1.48^n/100+.5)*100
+ }))
+end
 local LevelConfig = {
 	MaxLevel = #LEVELS,
 	List = table.freeze(LEVELS),

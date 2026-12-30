@@ -10,6 +10,9 @@ local allowed = {
 	WedgePart = true,
 	CornerWedgePart = true,
 	MeshPart = true,
+	Decal = true,
+	Texture = true,
+	UnionOperation = true,
 	Attachment = true,
 	Beam = true,
 	ParticleEmitter = true,
@@ -71,6 +74,38 @@ local function validate(item: Model)
 			)
 			if d.Transparency < 1 then
 				count += 1
+				if
+					family == "Promo"
+					and d:FindFirstAncestor("Booth")
+					and table.find({
+						"Base",
+						"Plinth",
+						"Panel",
+						"BackWall",
+						"Post",
+						"Window",
+						"BoothCounter",
+						"Roof",
+					}, d.Name)
+				then
+					d.CanCollide = true
+				end
+				if
+					family == "LightsFX" and (d.Name == "Pole" or d.Name == "BackPole")
+					or family == "MicSound" and d.Name == "Cabinet"
+				then
+					d.CanCollide = true
+				end
+				if
+					d.Name == "Upright"
+					or d.Name == "RearSupport"
+					or d.Name == "BoomPost"
+					or (item.Name == "BarrierGate" and d.Name == "Rail")
+					or d.Name == "Body" and family == "Car"
+					or d.Name == "Cabin" and family == "Car"
+				then
+					d.CanCollide = true
+				end
 			else
 				d.CanCollide = false
 			end

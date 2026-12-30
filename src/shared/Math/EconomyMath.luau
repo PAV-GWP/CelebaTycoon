@@ -35,6 +35,35 @@ function EconomyMath.isFinite(value: number): boolean
 	return isFinite(value)
 end
 
+-- Double precision is the only bound. Preserve meaningful finite arithmetic;
+-- levels for which price overflows can never be bought.
+local late=100000*1.19^34
+local lastPriceLevel=50+math.floor((math.log(1.7976931348623157e308)-math.log(late))/math.log(1.31))
+function EconomyMath.fanLevel(value:unknown):number
+ return math.min(lastPriceLevel+1,EconomyMath.sanitizeAmount(value))
+end
+function EconomyMath.fanPrice(level:number):number
+ local n=EconomyMath.fanLevel(level)
+ if n<3 then return ({60,140,320})[n+1] end
+ if n==16 then return 75000 end
+ if n>=50 then return math.floor(late*1.31^(n-50)) end
+ if n>=17 then return math.floor(100000*1.19^(n-16)) end
+ return math.floor(120*1.28^n)
+end
+function EconomyMath.fanCapacity(level:number):number
+ local n=EconomyMath.sanitizeAmount(level)
+ if n<2 then return 1+2*n end
+ return 5*(math.min(n,1.7976931348623157e308/5)-1)
+end
+
+-- A show locks both attendance and ticket value at booking.
+function EconomyMath.ticket(base:number, stage:number, stageBonus:number, micBonus:number):number
+ return base*(1+stageBonus)*2.2^(math.clamp(stage,1,15)-1)*(1+micBonus)
+end
+function EconomyMath.showPay(fans:number, ticket:number, combo:number, program:number, mult:number):number
+ return math.floor(fans*ticket*math.clamp(combo,1,2.2)*program*mult)
+end
+
 -- Generic simulator helpers (preserved & tested)
 function EconomyMath.levelCost(base: number, growth: number, level: number): number
 	return math.floor(base * growth ^ level)
@@ -153,46 +182,6 @@ function EconomyMath.studioDurationSec(
 	return math.max(15, math.floor(reduced + 0.5))
 end
 
-export type ConcertInput = {
-	BaseConcertPayout: number,
-	StageBonus: number,
-	CarBonus: number,
-	StudioTrackBonus: number,
-	LevelConcertBonus: number,
-	LevelGlobalBonus: number,
-	ListenerBonus: number,
-	VipBonus: number,
-	SuccessfulTaps: number,
-	TapBonusPerCue: number,
-	MaxCues: number,
-	ProgramCashMult: number,
-	RoleConcertMult: number,
-	ExternalMult: number,
-}
-
-function EconomyMath.concertPayout(input: ConcertInput): number
-	local additiveBucket = 1.0
-		+ input.StageBonus
-		+ input.CarBonus
-		+ input.StudioTrackBonus
-		+ input.LevelConcertBonus
-		+ input.LevelGlobalBonus
-		+ input.ListenerBonus
-		+ input.VipBonus
-
-	local clampedTaps = math.clamp(math.floor(input.SuccessfulTaps), 0, input.MaxCues)
-	local tapMult = 1.0 + clampedTaps * input.TapBonusPerCue
-
-	return math.floor(
-		input.BaseConcertPayout
-			* additiveBucket
-			* tapMult
-			* input.ProgramCashMult
-			* input.RoleConcertMult
-			* input.ExternalMult
-	)
-end
-
 -- Dynamic offline income capped by both time AND next goal cost
 function EconomyMath.offlineCashDynamic(
 	secondsAway: number,
@@ -291,7 +280,7 @@ function EconomyMath.formatNumber(value: number, decimals: number?): string
 	if value ~= value then
 		return "nan"
 	elseif value == math.huge then
-		return "inf"
+		return "∞"
 	elseif value == -math.huge then
 		return "-inf"
 	end

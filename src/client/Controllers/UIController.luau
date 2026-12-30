@@ -1,11 +1,12 @@
 --!strict
+local Brand=require(game:GetService("ReplicatedStorage").Shared.Config.BrandConfig)
 
 -- Фаза 3: Чистый Bento UI / iPadOS HUD (без старого мусора КЭШ/ХАЙП/ОПЫТ, без постоянной
 -- синей кнопки КОНЦЕРТ и без дебаг-кнопок $0/1/2/3).
---   • Верхний центр: тёмная капсула (#141824, 92%) + эквалайзер + таймер LIVE + Mute/Settings
+--   • Верхний центр: тёмная капсула (#182032, 92%) + эквалайзер + таймер LIVE + Mute/Settings
 --   • Правый верх: единая белая карточка текущей цели (из QuestService) + до 3 iOS-тостов (4 сек)
 --   • Левый низ (ПК): [F]/[C]/[M] + Баланс + Уровень/XP без обрезки текста
---   • Планшет у правого края после находки.
+--   • Планшет и меню фестиваля в левой панели.
 --   • На мобильных хоткеи скрыты.
 
 local GuiService = game:GetService("GuiService")
@@ -17,6 +18,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Prism = require(script.Parent.PrismUI)
 local HudLayout = require(Shared.Systems.HudLayout)
 local CelebConfig = require(Shared:WaitForChild("Config"):WaitForChild("CelebConfig"))
 local EconomyConfig = require(Shared:WaitForChild("Config"):WaitForChild("EconomyConfig"))
@@ -29,24 +31,25 @@ local AudioController = require(script.Parent.AudioController)
 local ConcertController = require(script.Parent.ConcertController)
 local OnboardingController = require(script.Parent.OnboardingController)
 local TabletUI = require(script.Parent.TabletUI)
+local BentoControls = require(script.Parent.Parent.UI.Components.BentoControls)
 
 local UIController = {}
 
 local PALETTE = {
-	Outline = Color3.fromHex("#6E5E52"),
-	Capsule = Color3.fromHex("#241F1F"),
+	Outline = Color3.fromHex("#3B4A68"),
+	Capsule = Color3.fromHex("#182032"),
 	DarkCard = Color3.fromHex("#1E293B"),
-	White = Color3.fromHex("#322B28"),
-	Soft = Color3.fromHex("#493F39"),
-	TextDark = Color3.fromHex("#FFF7E8"),
-	TextMuted = Color3.fromHex("#D7C7B5"),
+	White = Color3.fromHex("#182032"),
+	Soft = Color3.fromHex("#2A354E"),
+	TextDark = Color3.fromHex("#E8EEF8"),
+	TextMuted = Color3.fromHex("#AEBFD9"),
 	TextLight = Color3.fromHex("#F8FAFC"),
 	Green = Color3.fromHex("#10B981"),
-	GreenSoft = Color3.fromHex("#2E4339"),
+	GreenSoft = Color3.fromHex("#173D3C"),
 	GreenText = Color3.fromHex("#A9E4BE"),
 	Blue = Color3.fromHex("#2563EB"),
 	Gold = Color3.fromHex("#D19656"),
-	AmberSoft = Color3.fromHex("#52402C"),
+	AmberSoft = Color3.fromHex("#413744"),
 	AmberText = Color3.fromHex("#F4D598"),
 	Alert = Color3.fromHex("#EF4444"),
 	Slate = Color3.fromHex("#475569"),
@@ -68,30 +71,30 @@ local function stroke(parent: GuiObject, color: Color3, thickness: number, trans
 	return s
 end
 
-local function attachSpring(btn: GuiButton)
-	local sc = Instance.new("UIScale")
-	sc.Scale = 1
-	sc.Parent = btn
-	btn.MouseButton1Down:Connect(function()
-		if GuiService.ReducedMotionEnabled then
-			return
-		end
-		TweenService:Create(
-			sc,
-			TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Scale = 0.95 }
-		):Play()
-	end)
-	local function back()
-		TweenService:Create(
-			sc,
-			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Scale = 1 }
-		):Play()
-	end
-	btn.MouseButton1Up:Connect(back)
-	btn.MouseLeave:Connect(back)
-end
+local function attachSpring(btn: GuiButton) Prism.spring(btn,true) end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 local function makeButton(
 	parent: Instance,
@@ -121,17 +124,17 @@ local function makeButton(
 	return btn
 end
 
-local function countClaimableLevels(state: any): number
-	local n = 0
-	for _, lvlDef in LevelConfig.List do
-		if
-			state.ManagerLevel >= lvlDef.Level and not state.ClaimedLevels[tostring(lvlDef.Level)]
-		then
-			n += 1
-		end
-	end
-	return n
-end
+
+
+
+
+
+
+
+
+
+
+
 
 local function spawnCashPopup(screenGui: ScreenGui, text: string, color: Color3)
 	local lbl = Instance.new("TextLabel")
@@ -142,7 +145,7 @@ local function spawnCashPopup(screenGui: ScreenGui, text: string, color: Color3)
 	lbl.Font = Enum.Font.GothamBlack
 	lbl.TextSize = 22
 	lbl.TextColor3 = color
-	lbl.TextStrokeColor3 = Color3.fromHex("#FFF7E8")
+	lbl.TextStrokeColor3 = Color3.fromHex("#E8EEF8")
 	lbl.TextStrokeTransparency = 0.55
 	lbl.Text = text
 	lbl.ZIndex = 30
@@ -161,6 +164,7 @@ end
 
 function UIController.Init()
 	local player = Players.LocalPlayer
+ player:GetAttributeChangedSignal("FansBought"):Connect(function() AudioController.PlaySfx("BuyUpgrade") end)
 	local playerGui = player:WaitForChild("PlayerGui")
 	local remotesFolder = ReplicatedStorage:WaitForChild(Remotes.FolderName) :: Folder
 
@@ -185,7 +189,8 @@ function UIController.Init()
 		Localization.DetectFromLocale(LocalizationService.RobloxLocaleId)
 	local lastVersion = 0
 	local currentState: any = nil
-	local muted = false
+	local settingsState =
+		BentoControls.SettingsState(c2s.UpdateSettings, AudioController.ApplySettings)
 	local goalCollapsed = false
 	local introduced = false
 	local tablet: TabletUI.TabletHandle
@@ -199,17 +204,18 @@ function UIController.Init()
 	screenGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- ===== Top-Center: Dark Capsule (#141824, 92% opacity) =====
+	-- ===== Top-Center: Dark Capsule (#182032, 92% opacity) =====
 	local nowPill = Instance.new("Frame")
 	nowPill.Name = "NowPlayingPill"
 	nowPill.Size = UDim2.fromOffset(296, 46)
 	nowPill.AnchorPoint = Vector2.new(0.5, 0)
 	nowPill.Position = UDim2.new(0.5, 0, 0, 8)
 	nowPill.BackgroundColor3 = PALETTE.Capsule
-	nowPill.BackgroundTransparency = 0.08
+	
 	nowPill.Parent = screenGui
+	nowPill.BackgroundTransparency = 0.08
 	corner(nowPill, 23)
-	stroke(nowPill, Color3.fromHex("#2C354A"), 1, 0.25)
+	stroke(nowPill, PALETTE.Outline, 1.5, 0.25)
 
 	local eqWrap = Instance.new("Frame")
 	eqWrap.Size = UDim2.fromOffset(22, 20)
@@ -239,7 +245,7 @@ function UIController.Init()
 	nowLabel.TextColor3 = PALETTE.TextLight
 	nowLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nowLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	nowLabel.Text = "Селеба Сити"
+	nowLabel.Text = Brand.CityNameRu
 	nowLabel.Parent = nowPill
 
 	local pillDiv = Instance.new("Frame")
@@ -253,19 +259,10 @@ function UIController.Init()
 	local muteBtn = makeButton(
 		nowPill,
 		"MuteBtn",
-		"🔊",
+		"",
 		UDim2.fromOffset(30, 30),
 		Color3.fromHex("#222A3C"),
-		function()
-			muted = not muted
-			if currentState then
-				AudioController.ApplySettings(
-					currentState.Settings.MusicVolume,
-					currentState.Settings.SfxVolume,
-					muted
-				)
-			end
-		end
+		settingsState.toggle
 	)
 	muteBtn.AnchorPoint = Vector2.new(1, 0.5)
 	muteBtn.Position = UDim2.new(1, -39, 0.5, 0)
@@ -274,7 +271,7 @@ function UIController.Init()
 	local settingsBtn = makeButton(
 		nowPill,
 		"SettingsBtn",
-		"⚙",
+		"",
 		UDim2.fromOffset(30, 30),
 		Color3.fromHex("#222A3C"),
 		function()
@@ -284,6 +281,16 @@ function UIController.Init()
 	settingsBtn.AnchorPoint = Vector2.new(1, 0.5)
 	settingsBtn.Position = UDim2.new(1, -6, 0.5, 0)
 	corner(settingsBtn, 8)
+ Prism.icon(settingsBtn,"Settings",UDim2.fromScale(.02,.02),UDim2.fromScale(.96,.96),nil)
+ Prism.icon(muteBtn,"Sound",UDim2.fromScale(.02,.02),UDim2.fromScale(.96,.96),nil)
+
+	local slash = Instance.new("Frame")
+	slash.Size=UDim2.fromOffset(25,3)
+	slash.Position=UDim2.fromOffset(3,14)
+	slash.BackgroundColor3=Color3.fromHex("FF5266")
+	slash.Rotation=-45
+	slash.BorderSizePixel=0
+	slash.Parent=muteBtn
 
 	-- ===== Top-Right: Single Unified Goal Card + up to 3 iOS Toasts (4s fade) =====
 	local rightStack = Instance.new("Frame")
@@ -305,11 +312,12 @@ function UIController.Init()
 	goalCard.LayoutOrder = 1
 	goalCard.Size = UDim2.new(1, 0, 0, 80)
 	goalCard.BackgroundColor3 = PALETTE.White
-	goalCard.BackgroundTransparency = 0.13
+	
 	goalCard.ClipsDescendants = true
 	goalCard.Parent = rightStack
-	corner(goalCard, 16)
-	stroke(goalCard, PALETTE.Outline, 1)
+	goalCard.BackgroundTransparency = 0.08
+	corner(goalCard, 14)
+	stroke(goalCard, PALETTE.Outline, 1.5, 0.25)
 
 	local goalStripe = Instance.new("Frame")
 	goalStripe.Size = UDim2.new(0, 4, 1, -18)
@@ -420,10 +428,11 @@ function UIController.Init()
 		card.LayoutOrder = toastCounter
 		card.Size = UDim2.new(1, 0, 0, 44)
 		card.BackgroundColor3 = PALETTE.White
-		card.BackgroundTransparency = 0.13
+		
 		card.Parent = toastContainer
-		corner(card, 14)
-		stroke(card, PALETTE.Outline, 1)
+		card.BackgroundTransparency = 0.08
+	corner(card, 14)
+		stroke(card, PALETTE.Outline, 1.5, 0.25)
 
 		local badge = Instance.new("TextLabel")
 		badge.Size = UDim2.fromOffset(22, 22)
@@ -492,13 +501,14 @@ function UIController.Init()
 	-- Полупрозрачный блок хоткеев (ТОЛЬКО F, C, M — без TAB!)
 	local keysBox = Instance.new("Frame")
 	keysBox.Name = "KeybindHints"
-	keysBox.LayoutOrder = 1
+ keysBox.LayoutOrder = 0
 	keysBox.Size = UDim2.fromOffset(224, 86)
 	keysBox.BackgroundColor3 = PALETTE.Capsule
-	keysBox.BackgroundTransparency = 0.22
+	
 	keysBox.Parent = leftHud
+	keysBox.BackgroundTransparency = 0.08
 	corner(keysBox, 14)
-	stroke(keysBox, Color3.fromHex("#334155"), 1, 0.35)
+	stroke(keysBox, PALETTE.Outline, 1.5, 0.25)
 
 	local keysHdr = Instance.new("TextLabel")
 	keysHdr.Size = UDim2.new(1, -16, 0, 14)
@@ -549,10 +559,11 @@ function UIController.Init()
 	cashCard.LayoutOrder = 2
 	cashCard.Size = UDim2.new(1, 0, 0, 56)
 	cashCard.BackgroundColor3 = PALETTE.White
-	cashCard.BackgroundTransparency = 0.13
+	
 	cashCard.Parent = leftHud
-	corner(cashCard, 18)
-	stroke(cashCard, PALETTE.Outline, 1)
+	cashCard.BackgroundTransparency = 0.08
+	corner(cashCard, 14)
+	stroke(cashCard, PALETTE.Outline, 1.5, 0.25)
 
 	local dollarIcon = Instance.new("TextLabel")
 	dollarIcon.Size = UDim2.fromOffset(34, 34)
@@ -578,7 +589,31 @@ function UIController.Init()
 	cashLabel.Size = UDim2.new(1, -148, 0, 26)
 	cashLabel.Position = UDim2.fromOffset(54, 4)
 	cashLabel.Parent = cashCard
-	local fans = cashLabel:Clone()
+ cashLabel.TextScaled=true
+ Instance.new("UITextSizeConstraint",cashLabel).MaxTextSize=20
+	local fans = cashLabel:Clone(); local existingLimit=fans:FindFirstChildOfClass("UITextSizeConstraint"); if existingLimit then existingLimit:Destroy() end
+ local pulseScale=Instance.new("UIScale");pulseScale.Name="CashJuice";pulseScale.Parent=cashCard
+ local cashTween:Tween?=nil
+ local flashTween:Tween?=nil
+ local cashToken=0
+ local function pulseCash()
+  cashToken+=1
+  local token=cashToken
+  if cashTween then cashTween:Cancel() end
+  if flashTween then flashTween:Cancel() end
+  cashCard.BackgroundColor3=Color3.fromHex("078955")
+  flashTween=TweenService:Create(cashCard,TweenInfo.new(.84,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{BackgroundColor3=PALETTE.White})
+  flashTween:Play()
+  if GuiService.ReducedMotionEnabled then return end
+  pulseScale.Scale=1
+  cashTween=TweenService:Create(pulseScale,TweenInfo.new(.14,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Scale=1.07})
+  cashTween:Play()
+  task.delay(.14,function()
+   if token~=cashToken then return end
+   cashTween=TweenService:Create(pulseScale,TweenInfo.new(.28,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1})
+   cashTween:Play()
+  end)
+ end
 	fans.Name = "Audience"
 	fans.TextSize = 12
 	fans.TextScaled = true
@@ -597,6 +632,8 @@ function UIController.Init()
 	ratePill.BackgroundColor3 = PALETTE.GreenSoft
 	ratePill.Font = Enum.Font.GothamBold
 	ratePill.TextSize = 11
+ ratePill.TextScaled=true
+ Instance.new("UITextSizeConstraint",ratePill).MaxTextSize=11
 	ratePill.TextColor3 = PALETTE.GreenText
 	ratePill.Text = "+$0/s"
 	corner(ratePill, 8)
@@ -608,10 +645,11 @@ function UIController.Init()
 	lvlCard.LayoutOrder = 3
 	lvlCard.Size = UDim2.new(1, 0, 0, 58)
 	lvlCard.BackgroundColor3 = PALETTE.White
-	lvlCard.BackgroundTransparency = 0.13
+	
 	lvlCard.Parent = leftHud
-	corner(lvlCard, 18)
-	stroke(lvlCard, PALETTE.Outline, 1)
+	lvlCard.BackgroundTransparency = 0.08
+	corner(lvlCard, 14)
+	stroke(lvlCard, PALETTE.Outline, 1.5, 0.25)
 
 	local lvlBadge = Instance.new("TextLabel")
 	lvlBadge.Size = UDim2.fromOffset(42, 22)
@@ -631,7 +669,8 @@ function UIController.Init()
 	levelLabel.TextColor3 = PALETTE.TextDark
 	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
 	levelLabel.TextScaled = true
-	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	levelLabel.TextTruncate = Enum.TextTruncate.None
+ levelLabel.TextWrapped=true
 	levelLabel.Font = Enum.Font.GothamBold
 	levelLabel.Text = "Уличный промоутер"
 	local ltConstraint = Instance.new("UITextSizeConstraint")
@@ -677,210 +716,215 @@ function UIController.Init()
 				or next(state.OwnedCelebs) ~= nil
 			)
 	end
-	local peekTablet = Instance.new("TextButton")
-	peekTablet.Name = "BackstageTablet"
-	peekTablet.AnchorPoint = Vector2.new(1, 0)
-	peekTablet.Text = ""
-	peekTablet.Visible = false
-	peekTablet.AutoButtonColor = false
-	peekTablet.BackgroundColor3 = Color3.fromHex("211F1D")
-	peekTablet.Parent = screenGui
-	corner(peekTablet, 17)
-	stroke(peekTablet, Color3.fromHex("827669"), 2)
-	local glass = Instance.new("Frame")
-	glass.Size = UDim2.new(1, -14, 1, -18)
-	glass.Position = UDim2.fromOffset(7, 10)
-	glass.BackgroundColor3 = Color3.new(1, 1, 1)
-	glass.Parent = peekTablet
-	corner(glass, 11)
-	local wash = Instance.new("UIGradient")
-	wash.Color = ColorSequence.new(Color3.fromHex("332E2A"), Color3.fromHex("634736"))
-	wash.Rotation = 32
-	wash.Parent = glass
-	local lens = Instance.new("Frame")
-	lens.Size = UDim2.fromOffset(5, 5)
-	lens.Position = UDim2.new(0.5, -2, 0, 3)
-	lens.BackgroundColor3 = Color3.fromHex("56627A")
-	lens.Parent = peekTablet
-	corner(lens, 3)
-	local function lockLabel(size: number): TextLabel
-		local label = Instance.new("TextLabel")
-		label.BackgroundTransparency = 1
-		label.TextColor3 = Color3.fromHex("FFF3DF")
-		label.Font = Enum.Font.GothamMedium
-		label.TextSize = size
-		label.Text = ""
-		label.Parent = glass
-		return label
-	end
-	local power = Instance.new("TextButton")
-	power.Text = ""
-	power.BackgroundColor3 = Color3.fromHex("A99683")
-	power.Size = UDim2.fromOffset(5, 22)
-	power.Position = UDim2.new(1, -1, 0, 19)
-	power.Parent = peekTablet
-	corner(power, 2)
-	local openHint = lockLabel(12)
-	openHint.TextXAlignment = Enum.TextXAlignment.Left
-	openHint.Size = UDim2.fromOffset(78, 16)
-	openHint.Position = UDim2.fromOffset(9, 4)
-	local clock = lockLabel(31)
-	clock.Size = UDim2.new(1, 0, 0, 40)
-	clock.Position = UDim2.fromOffset(0, 23)
-	clock.Text = os.date("%H:%M") :: string
-	local lockStatus = lockLabel(11)
-	lockStatus.Size = UDim2.new(1, 0, 0, 18)
-	lockStatus.Position = UDim2.fromOffset(0, 64)
-	local cell = Instance.new("Frame")
-	cell.BackgroundTransparency = 1
-	cell.Size = UDim2.fromOffset(19, 9)
-	cell.Position = UDim2.new(1, -30, 0, 8)
-	cell.Parent = glass
-	corner(cell, 2)
-	stroke(cell, PALETTE.TextLight, 1)
-	local charge = Instance.new("Frame")
-	charge.BorderSizePixel = 0
-	charge.Size = UDim2.fromOffset(13, 5)
-	charge.Position = UDim2.fromOffset(2, 2)
-	charge.BackgroundColor3 = PALETTE.TextLight
-	charge.Parent = cell
-	local pin = charge:Clone()
-	pin.Size = UDim2.fromOffset(2, 4)
-	pin.Position = UDim2.fromOffset(21, 2)
-	pin.Parent = cell
-	local coach = Instance.new("TextButton")
-	coach.Font = Enum.Font.GothamMedium
-	coach.TextSize = 13
-	coach.TextColor3 = Color3.fromHex("FFE6BB")
-	coach.AutoButtonColor = false
-	coach.Parent = peekTablet
-	coach.AnchorPoint = Vector2.new(1, 1)
-	coach.Position = UDim2.new(1, 0, 0, -9)
-	coach.BackgroundColor3 = Color3.fromHex("302A25")
-	coach.BackgroundTransparency = 0.08
-	coach.Visible = false
-	coach.ZIndex = 6
-	corner(coach, 10)
-	local openedOnce = false
-	local liftedOnce = false
-	local lifting = false
-	local function coachText(touch: boolean, ru: boolean): string
-		if touch then
-			return if ru then "Нажми, чтобы открыть" else "Tap to open"
-		end
-		return if ru then "F — открыть" else "F — Open"
-	end
-	local raised = false
-	local motion: Tween? = nil
-	local function positionTablet()
-		local touch = UserInputService.TouchEnabled
-		local layout = HudLayout.resolve(screenGui.AbsoluteSize.X, screenGui.AbsoluteSize.Y, touch)
-		local gap, width = layout.TabletGap, layout.TabletWidth
-		peekTablet.Size = UDim2.fromOffset(width, 142)
-		openHint.Text = if touch then "" else "F · Open"
-		clock.TextSize = if touch then 22 else 31
-		clock.Position = UDim2.fromOffset(0, if touch then 9 else 23)
-		local target = UDim2.new(
-			1,
-			-gap,
-			1,
-			if raised and not touch then -101 elseif lifting then -84 else -56
-		)
-		if motion and motion.PlaybackState == Enum.PlaybackState.Playing then
-			return
-		end
-		peekTablet.Position = target
-	end
-	local function slide(up: boolean)
-		local gap = -peekTablet.Position.X.Offset
-		if motion then
-			motion:Cancel()
-		end
-		local target = UDim2.new(1, -gap, 1, if up then -101 elseif lifting then -84 else -56)
-		if GuiService.ReducedMotionEnabled then
-			peekTablet.Position = target
-			return
-		end
-		local tw = TweenService:Create(
-			peekTablet,
-			TweenInfo.new(
-				if lifting then 0.38 else 0.19,
-				Enum.EasingStyle.Quad,
-				Enum.EasingDirection.Out
-			),
-			{ Position = target }
-		)
-		motion = tw
-		tw:Play()
-	end
-	local function hover(up: boolean)
-		if UserInputService.TouchEnabled or raised == up then
-			return
-		end
-		raised = up
-		slide(up)
-	end
-	local function updateCoach(visible: boolean)
-		coach.Visible = visible and not openedOnce
-		if not coach.Visible then
-			return
-		end
-		local touch = UserInputService.TouchEnabled
-		coach.Text = coachText(touch, lang == "RU")
-		coach.Size = UDim2.fromOffset(if touch then 169 else 116, 30)
-		if not liftedOnce then
-			liftedOnce = true
-			lifting = true
-			slide(raised)
-			task.delay(1.65, function()
-				lifting = false
-				slide(raised)
-			end)
-		end
-	end
-	peekTablet.MouseEnter:Connect(function()
-		hover(true)
-	end)
-	peekTablet.MouseLeave:Connect(function()
-		hover(false)
-	end)
 
-	local peekBadge = Instance.new("TextLabel")
-	peekBadge.Size = UDim2.fromOffset(22, 22)
-	peekBadge.AnchorPoint = Vector2.new(0.5, 0.5)
-	peekBadge.Position = UDim2.fromOffset(6, 6)
-	peekBadge.BackgroundColor3 = PALETTE.Alert
-	peekBadge.Font = Enum.Font.GothamBlack
-	peekBadge.TextSize = 11
-	peekBadge.TextColor3 = Color3.new(1, 1, 1)
-	peekBadge.Text = "1"
-	peekBadge.Visible = false
-	peekBadge.ZIndex = 5
-	corner(peekBadge, 11)
-	stroke(peekBadge, PALETTE.TextLight, 1.5)
-	peekBadge.Parent = peekTablet
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 	local lastToggle = -1
+	local backstage: any
 	local function toggleKit()
+  if playerGui:GetAttribute("FestivalModal") or ConcertController.IsActive() or not currentState then return end
+  if not tablet.IsOpen() and not hasTablet(currentState) then
+   showToast(if lang=="RU" then "Сначала найди планшет во дворе" else "Find the tablet first", PALETTE.Blue)
+   return
+  end
+		if backstage then
+			backstage.exit()
+		end
 		if os.clock() - lastToggle < 0.16 then
 			return
 		end
 		lastToggle = os.clock()
-		if
-			not tablet.IsOpen() and (not hasTablet(currentState) or ConcertController.IsActive())
-		then
-			return
-		end
 		AudioController.PlaySfx("UiClick")
 		tablet.Toggle()
-		if tablet.IsOpen() then
-			openedOnce = true
-		end
-		peekTablet.Visible = false
-	end
-	peekTablet.Activated:Connect(toggleKit)
-	power.Activated:Connect(toggleKit)
-	coach.Activated:Connect(toggleKit)
+ end
+
+
+
+
+
+
+
 
 	-- ===== Responsive PC vs Mobile Layout =====
 	local hudScales = {}
@@ -900,32 +944,57 @@ function UIController.Init()
 			sc.Scale = layout.Scale
 		end
 		ConcertController.SetMobileLayout(isMobileMode)
-		positionTablet()
+  local w,h = screenGui.AbsoluteSize.X,screenGui.AbsoluteSize.Y
+  local compact=h<475
+  keysBox.Visible = not isMobileMode and h>=730
+  leftHud.Size=UDim2.fromOffset(if isMobileMode then 238 else 278,if keysBox.Visible then 256 else 162)
+  if compact then
+   hudScales[1].Scale=math.clamp((h-148)/165,.52,.86)
+   leftHud.AnchorPoint=Vector2.zero
+   leftHud.Position=UDim2.fromOffset(if w<445 then 68 else 72,if w<445 then 95 else 60)
+  else
+   leftHud.AnchorPoint=Vector2.new(0,1)
+   leftHud.Position=UDim2.new(0,14,1,if UserInputService.TouchEnabled then -112 else -14)
+  end
+  rightStack.Position=UDim2.new(1,-12,0,if w<445 then 92 elseif w<880 then 55 else 62)
+  rightStack.Size=if isMobileMode then UDim2.fromOffset(232,220) else UDim2.fromOffset(266,260)
 
-		if isMobileMode then
-			keysBox.Visible = false
-			leftHud.AnchorPoint = Vector2.new(0, 0)
-			leftHud.Position = UDim2.fromOffset(12, layout.Top)
-			leftHud.Size = UDim2.fromOffset(238, 122)
-			rightStack.Position = UDim2.new(1, -12, 0, layout.Top)
-			rightStack.Size = UDim2.fromOffset(232, 220)
-		else
-			keysBox.Visible = true
-			leftHud.AnchorPoint = Vector2.new(0, 1)
-			leftHud.Position = UDim2.new(0, 14, 1, -14)
-			leftHud.Size = UDim2.fromOffset(278, 224)
-			rightStack.Position = UDim2.new(1, -14, 0, 62)
-			rightStack.Size = UDim2.fromOffset(266, 260)
-		end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 	end
 
 	-- ===== Landscape iPadOS Tablet (design untouched!) =====
 	tablet = TabletUI.Create(screenGui, {
+  RecordNow = function(id: string)
+   c2s.SetCelebState:FireServer(id,"Studio")
+  end,
 		SignCeleb = function(celebId: string)
 			c2s.SignCeleb:FireServer(celebId)
 		end,
 		SetCelebState = function(celebId: string, state: string)
-			c2s.SetCelebState:FireServer(celebId, state)
+			if state == "Ads" then
+				backstage.campaign(celebId)
+			elseif state=="Studio" then
+				backstage.studio(celebId,function(op:string, index:number)
+					if op=="Drop" then c2s.MusicAction:FireServer("Drop",celebId,index)
+					else c2s.SetCelebState:FireServer(celebId,"Studio") end
+				end)
+			else
+				c2s.SetCelebState:FireServer(celebId, state)
+			end
 		end,
 		BuyUpgrade = function(upgradeId: string)
 			c2s.BuyUpgrade:FireServer(upgradeId)
@@ -946,167 +1015,39 @@ function UIController.Init()
 			c2s.SetCustomization:FireServer(presetId, themeId)
 		end,
 		StartConcert = function()
-			c2s.StartConcert:FireServer("Cash")
+			backstage.program()
 		end,
-		ToggleLanguage = function()
-			if not currentState then
-				return
-			end
-			local nextLang: "RU" | "EN" = if currentState.Settings.Language == "RU"
-				then "EN"
-				else "RU"
-			c2s.UpdateSettings:FireServer(
-				currentState.Settings.MusicVolume,
-				currentState.Settings.SfxVolume,
-				nextLang
-			)
+		ToggleLanguage = settingsState.language,
+		MountSettings = function(parent)
+			settingsState.mount(parent, false)
 		end,
-		StepMusicVolume = function()
-			if not currentState then
-				return
-			end
-			local nextVol = currentState.Settings.MusicVolume + 0.25
-			if nextVol > 1.01 then
-				nextVol = 0
-			end
-			c2s.UpdateSettings:FireServer(
-				math.clamp(nextVol, 0, 1),
-				currentState.Settings.SfxVolume,
-				currentState.Settings.Language
-			)
-		end,
-		StepSfxVolume = function()
-			if not currentState then
-				return
-			end
-			local nextVol = currentState.Settings.SfxVolume + 0.25
-			if nextVol > 1.01 then
-				nextVol = 0
-			end
-			c2s.UpdateSettings:FireServer(
-				currentState.Settings.MusicVolume,
-				math.clamp(nextVol, 0, 1),
-				currentState.Settings.Language
-			)
-		end,
-		ToggleMute = function()
-			muted = not muted
-			if currentState then
-				AudioController.ApplySettings(
-					currentState.Settings.MusicVolume,
-					currentState.Settings.SfxVolume,
-					muted
-				)
-			end
-		end,
-		IsMuted = function()
-			return muted
-		end,
-		IsConcertActive = function()
+		GetEndsAt=ConcertController.GetEndsAt,
+  IsConcertActive = function()
 			return ConcertController.IsActive()
 		end,
-		ShopNote = function()
-			showToast(Localization.Get(lang, "SHOP_NOTE"), PALETTE.Blue)
+		Close = function()
+			tablet.SetOpen(false)
 		end,
 	})
 
 	-- ===== Quick Settings Panel =====
 	settingsPanel = Instance.new("Frame")
 	settingsPanel.Name = "SettingsPanel"
-	settingsPanel.Size = UDim2.fromOffset(238, 206)
+	settingsPanel.Size = UDim2.fromOffset(280, 278)
 	settingsPanel.AnchorPoint = Vector2.new(0.5, 0)
 	settingsPanel.Position = UDim2.new(0.5, 0, 0, 62)
-	settingsPanel.BackgroundColor3 = PALETTE.White
+	settingsPanel.BackgroundColor3 = Color3.fromHex("182032")
 	settingsPanel.Visible = false
 	settingsPanel.ZIndex = 15
 	settingsPanel.Parent = screenGui
-	corner(settingsPanel, 16)
-	stroke(settingsPanel, PALETTE.Outline, 1)
+	settingsPanel.BackgroundTransparency = 0.08
+	corner(settingsPanel, 14)
+	stroke(settingsPanel, PALETTE.Outline, 1.5, 0.25)
 
-	local setLayout = Instance.new("UIListLayout")
-	setLayout.Padding = UDim.new(0, 7)
-	setLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	setLayout.Parent = settingsPanel
-	local setPad = Instance.new("UIPadding")
-	setPad.PaddingTop = UDim.new(0, 10)
-	setPad.PaddingLeft = UDim.new(0, 10)
-	setPad.PaddingRight = UDim.new(0, 10)
-	setPad.Parent = settingsPanel
-
-	local langToggleBtn = makeButton(
-		settingsPanel,
-		"LangBtn",
-		"RU / EN",
-		UDim2.new(1, 0, 0, 38),
-		PALETTE.Blue,
-		function()
-			if not currentState then
-				return
-			end
-			local nextLang: "RU" | "EN" = if currentState.Settings.Language == "RU"
-				then "EN"
-				else "RU"
-			c2s.UpdateSettings:FireServer(
-				currentState.Settings.MusicVolume,
-				currentState.Settings.SfxVolume,
-				nextLang
-			)
-		end
-	)
-	local musicStepBtn = makeButton(
-		settingsPanel,
-		"MusicVolBtn",
-		"Music: 70%",
-		UDim2.new(1, 0, 0, 38),
-		PALETTE.Soft,
-		function()
-			if not currentState then
-				return
-			end
-			local nextVol = currentState.Settings.MusicVolume + 0.25
-			if nextVol > 1.01 then
-				nextVol = 0
-			end
-			c2s.UpdateSettings:FireServer(
-				math.clamp(nextVol, 0, 1),
-				currentState.Settings.SfxVolume,
-				currentState.Settings.Language
-			)
-		end
-	)
-	musicStepBtn.TextColor3 = PALETTE.TextDark
-	local sfxStepBtn = makeButton(
-		settingsPanel,
-		"SfxVolBtn",
-		"SFX: 80%",
-		UDim2.new(1, 0, 0, 38),
-		PALETTE.Soft,
-		function()
-			if not currentState then
-				return
-			end
-			local nextVol = currentState.Settings.SfxVolume + 0.25
-			if nextVol > 1.01 then
-				nextVol = 0
-			end
-			c2s.UpdateSettings:FireServer(
-				currentState.Settings.MusicVolume,
-				math.clamp(nextVol, 0, 1),
-				currentState.Settings.Language
-			)
-		end
-	)
-	sfxStepBtn.TextColor3 = PALETTE.TextDark
-	local closeSetBtn = makeButton(
-		settingsPanel,
-		"CloseSettings",
-		Localization.Get(lang, "BTN_CLOSE"),
-		UDim2.new(1, 0, 0, 34),
-		PALETTE.Slate,
-		function()
-			settingsPanel.Visible = false
-		end
-	)
+	settingsState.mount(settingsPanel, true)
+	settingsState.bind(muteBtn, function(settings)
+		slash.Visible = settings.Muted or settings.MusicVolume == 0
+	end)
 
 	-- ===== Offline Cash Modal =====
 	local offlineModal = Instance.new("Frame")
@@ -1142,10 +1083,59 @@ function UIController.Init()
 		end
 	)
 	offlineClaimBtn.Position = UDim2.fromOffset(12, 82)
-
-	local function renderState(state: any)
+ if script.Parent:FindFirstChild("FestivalPanels") then
+  offlineClaimBtn.Size=UDim2.fromOffset(132,48)
+  local twice=makeButton(offlineModal,"OfflineDouble","Забрать ×2 →",UDim2.fromOffset(132,48),PALETTE.Blue,function()
+   tablet.SetOpen(false)
+   local channel=playerGui:FindFirstChild("FestivalAction")
+   if channel and channel:IsA("BindableEvent") then channel:Fire("OfflineDouble") end
+  end)
+  twice.Position=UDim2.fromOffset(156,82)
+ end
+	backstage = require(script.Parent.Backstage)(
+		screenGui,
+		remotesFolder:WaitForChild("Career") :: RemoteEvent,
+		function(mode: string)
+			c2s.StartConcert:FireServer(mode)
+		end,
+		function()
+			return currentState
+		end,
+		tablet,
+		ConcertController.IsActive,
+		function(message: string)
+			showToast(message, PALETTE.Blue)
+  end, toggleKit, hasTablet
+	)
+	player:GetAttributeChangedSignal("XPLevelUpPulse"):Connect(function()
+  local celebration=Instance.new("ScreenGui")
+  celebration.Name="LevelCelebration";celebration.DisplayOrder=209;celebration.ResetOnSpawn=false
+  local h=Instance.new("TextLabel")
+  h.AnchorPoint=Vector2.new(.5,.5);h.Position=UDim2.fromScale(.5,.23)
+  h.Size=UDim2.fromOffset(244,49);h.BackgroundColor3=Color3.fromHex("151D36")
+  h.Font=Enum.Font.GothamBlack;h.TextSize=25;h.TextColor3=Color3.fromHex("FFDF72")
+  h.Text="★  LEVEL UP!  ★";corner(h,15);h.Parent=celebration
+  celebration.Parent=playerGui
+  if not GuiService.ReducedMotionEnabled then
+   for i=1,36 do
+    local a=i*math.pi/9
+    local r=if i%2==1 then 100 else 67
+    local p=Instance.new("Frame");p.AnchorPoint=Vector2.new(.5,.5)
+    p.Position=UDim2.new(.5,if i<=18 then -108 else 108,.23,0)
+    p.Size=UDim2.fromOffset(10,4);p.BorderSizePixel=0;p.Rotation=math.deg(a)
+    p.BackgroundColor3=Color3.fromHex(({"FFCB50","6AFACF","FF93CB"})[i%3+1]);p.Parent=celebration
+    TweenService:Create(p,TweenInfo.new(.86,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),{Position=p.Position+UDim2.fromOffset(math.cos(a)*r,math.sin(a)*r),BackgroundTransparency=1}):Play()
+   end
+  end
+  AudioController.PlaySfx("LevelUp")
+  task.delay(1.55,function() celebration:Destroy() end)
+ end)
+ local function renderState(state: any)
+  player:SetAttribute("AutoBeat",state.Passes and state.Passes.AutoBeat==true and state.Automation and state.Automation.AutoBeat==true or false)
 		currentState = state
-		lang = state.Settings.Language or lang
+		backstage.sync(state)
+		local settings = settingsState.hydrate(state.Settings)
+		lang = if settings.Language == "EN" then "EN" else "RU"
 
 		fans.Text = (if lang == "RU" then "Фаны " else "Fans ")
 			.. EconomyMath.formatNumber(state.Music.Fans)
@@ -1170,8 +1160,8 @@ function UIController.Init()
 				1
 			)
 		lvlBadge.Text = "Lv." .. state.ManagerLevel
-		levelLabel.Text = Localization.Get(lang, lvlDef.TitleKey)
-		xpRight.Text = string.format("%d / %d XP", state.XP, nextXp)
+		levelLabel.Text = (if lang=="RU" then (lvlDef :: any).TitleRu else (lvlDef :: any).TitleEn) or Localization.Get(lang, lvlDef.TitleKey)
+		xpRight.Text = EconomyMath.formatNumber(state.XP).." / "..EconomyMath.formatNumber(nextXp).." XP"
 		TweenService:Create(
 			xpFill,
 			TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
@@ -1188,18 +1178,16 @@ function UIController.Init()
 				goalSmall.Text = if lang == "RU" then q.SubRu else q.SubEn
 			elseif q.Id == "first_concert" then
 				goalSmall.Text = if touch
-					then (if lang == "RU"
-						then "У ПУЛЬТА · УДЕРЖИВАЙ"
-						else "HOLD AT THE DESK")
+					then (if lang == "RU" then "ПЛАНШЕТ → ШОУ" else "TABLET → SHOW")
 					else (if lang == "RU"
-						then "ЗАЖМИ E · ИЛИ C ИЗДАЛЕКА"
-						else "HOLD E · OR C ANYWHERE")
+						then "[F] ПЛАНШЕТ → ШОУ · [C]"
+						else "[F] TABLET → SHOW · [C]")
 			elseif q.Id == "first_concert_fx" then
 				goalSmall.Text = if touch
-					then (if lang == "RU" then "КОСНИСЬ FX ВНИЗУ" else "TAP FX BELOW")
+					then (if lang == "RU" then "ЛОВИ НОТЫ ВНИЗУ" else "TAP THE KEYS")
 					else (if lang == "RU"
-						then "ПРОБЕЛ ВО ВРЕМЯ FX"
-						else "SPACE DURING FX")
+						then "ЛОВИ НОТЫ • 1–4"
+						else "HIT NOTES • 1–4")
 			elseif q.Id == "release" then
 				goalSmall.Text = if lang == "RU"
 					then "СПОТИКАЙФ → СТУДИЯ"
@@ -1277,18 +1265,9 @@ function UIController.Init()
 			else "Start concert"
 		hintLabels[3].Text = if lang == "RU" then "Выключить звук" else "Toggle mute"
 
-		local claimCnt = countClaimableLevels(state)
-		peekBadge.Visible = claimCnt > 0
-		peekBadge.Text = tostring(claimCnt)
 
-		langToggleBtn.Text = "Lang: " .. lang
-		musicStepBtn.Text =
-			string.format("Music: %d%%", math.floor(state.Settings.MusicVolume * 100 + 0.5))
-		sfxStepBtn.Text =
-			string.format("SFX: %d%%", math.floor(state.Settings.SfxVolume * 100 + 0.5))
-		closeSetBtn.Text = Localization.Get(lang, "BTN_CLOSE")
-		muteBtn.Text = if muted then "🔇" else "🔊"
-		AudioController.ApplySettings(state.Settings.MusicVolume, state.Settings.SfxVolume, muted)
+
+
 
 		offlineModal.Visible = (state.PendingOfflineCash or 0) >= EconomyConfig.OfflineMinNotifyCash
 		if offlineModal.Visible then
@@ -1305,51 +1284,56 @@ function UIController.Init()
 		applyResponsiveLayout()
 	end
 
-	-- Хоткеи ПК: F (планшет), C (концерт), M (mute), Space в мини-игре — TAB свободен для лидерборда!
+	-- Хоткеи ПК: F (планшет), C (концерт), M (mute), 1–4 в мини-игре — TAB свободен для лидерборда!
 	UserInputService.InputBegan:Connect(function(input: InputObject, gpe: boolean)
-		if gpe then
+  if gpe or playerGui:GetAttribute("FestivalModal") then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.F then
+		if input.KeyCode==Enum.KeyCode.J and game:GetService("RunService"):IsStudio()
+   and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+   and not UserInputService:GetFocusedTextBox() and not tablet.IsOpen() then
+   local r=ReplicatedStorage:FindFirstChild("StudioLocalArena")
+   if r and r:IsA("RemoteEvent") then r:FireServer() end
+  elseif input.KeyCode == Enum.KeyCode.F then
 			toggleKit()
-		elseif input.KeyCode == Enum.KeyCode.C then
+		elseif input.KeyCode == Enum.KeyCode.C and player:GetAttribute("MobilityMode")~="Carpet" then
 			AudioController.PlaySfx("UiClick")
-			c2s.StartConcert:FireServer("Cash")
+			backstage.program()
 		elseif input.KeyCode == Enum.KeyCode.M then
-			muted = not muted
-			if currentState then
-				AudioController.ApplySettings(
-					currentState.Settings.MusicVolume,
-					currentState.Settings.SfxVolume,
-					muted
-				)
-			end
-			muteBtn.Text = if muted then "🔇" else "🔊"
+			settingsState.toggle()
 		end
 	end)
 
-	screenGui.Parent = playerGui
+ Prism.watch(screenGui)
+ Prism.observeOpen(settingsPanel)
+ Prism.observeOpen(offlineModal)
+ screenGui.Parent = playerGui
 	applyResponsiveLayout()
 
 	-- Live HUD
 	task.spawn(function()
+		local wasPlaying = false
 		while screenGui.Parent do
 			task.wait(0.2)
 			local t = os.clock()
 			local live = ConcertController.IsActive()
-			if tablet.IsOpen() then
-				openedOnce = true
-			end
-			if live and tablet.IsOpen() then
+            local compactShow=live and (screenGui.AbsoluteSize.Y<495 or screenGui.AbsoluteSize.X<820)
+            leftHud.Visible=not compactShow
+            goalCard.Visible=not live
+
+
+
+			if live and not wasPlaying and tablet.IsOpen() then
 				tablet.SetOpen(false)
 			end
-			if live or tablet.IsOpen() then
-				hover(false)
-			end
-			if peekTablet.Visible then
-				clock.Text = os.date("%H:%M") :: string
-				lockStatus.Text = if lang == "RU" then "Готов к работе" else "Ready"
-			end
+			wasPlaying = live
+
+
+
+
+
+
+
 			for idx, bar in eqBars do
 				local h = if live
 					then 6 + math.abs(math.sin(t * 9 + idx * 1.4)) * 13
@@ -1358,15 +1342,25 @@ function UIController.Init()
 				bar.BackgroundColor3 = if live then PALETTE.Gold else PALETTE.Green
 			end
 
-			peekTablet.Visible = hasTablet(currentState) and not live and not tablet.IsOpen()
-			updateCoach(peekTablet.Visible)
+
+
+
+
+
+
+
+
+
+
+
+
 
 			-- Строгая синхронизация верхней капсулы с AudioZoneController!
 			local status = AudioController.GetHudStatus()
 			if status.IsLive and status.ArtistId ~= "" then
 				local liveDef = CelebConfig.ById[status.ArtistId]
 				local artistName = if liveDef
-					then Localization.Get(lang, liveDef.NameKey)
+					then ((if lang=="RU" then (liveDef :: any).NameRu else (liveDef :: any).NameEn) or Localization.Get(lang, liveDef.NameKey))
 					else status.ArtistId
 				local left = math.max(0, math.ceil(status.EndTime - Workspace:GetServerTimeNow()))
 				nowLabel.Text = string.format("LIVE • 0:%02d | %s", left, artistName)
@@ -1375,7 +1369,7 @@ function UIController.Init()
 					then "Сцена свободна"
 					else "Stage empty"
 			else
-				nowLabel.Text = if lang == "RU" then "Селеба Сити" else "Celeba City"
+				nowLabel.Text = if lang == "RU" then Brand.CityNameRu else Brand.CityNameEn
 			end
 		end
 	end)
@@ -1426,6 +1420,7 @@ function UIController.Init()
 			showToast(msg, col)
 			return
 		elseif key == "NOTIFY_CASH_COLLECTED" then
+   if type(params)=="table" and type(params.amount)=="number" and params.amount>0 then pulseCash(); require(script.Parent.JuiceController).Cash(params.amount,cashCard,"+$"..EconomyMath.formatNumber(params.amount)) end
 			local now = os.clock()
 			if now - lastCashPopup < 4 and not (type(params) == "table" and params.firstShow) then
 				return

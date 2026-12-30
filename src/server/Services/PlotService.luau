@@ -5,6 +5,9 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Streaming=require(script.Parent.Streaming)
+local Grid=require(ReplicatedStorage.Shared.Systems.Placement)
+local CarFactory = require(script.Parent.Parent.Systems.CarFactory)
 local Visuals = require(script.Parent.Parent.Systems.UpgradeVisuals)
 local Workspace = game:GetService("Workspace")
 
@@ -16,6 +19,7 @@ local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
 local AssetHelper = require(Shared.Systems.AssetHelper)
 
+local Mosaic = require(script.Parent.Parent.Systems.EntranceMosaic)
 local Yard = require(script.Parent.Parent.Systems.StarterYard)
 local CharacterFactory = require(script.Parent.Parent.Systems.CharacterFactory)
 
@@ -33,14 +37,12 @@ export type PlotHandle = {
 	GateAngle: number,
 	GateRunning: boolean,
 	Origin: CFrame,
-	FenceWood: { BasePart },
-	FenceBrick: { BasePart },
 	CollectPad: BasePart?, -- now refers to TicketBooth counter window anchor!
 	RegisterLabel: TextLabel?,
 	RegisterGui: BillboardGui?,
 	CashStacks: { BasePart },
 	CashBurstEmitter: ParticleEmitter?,
-	OwnerLabel: TextLabel?,
+	Plaque: Mosaic.Plaque,
 	TrashParts: { [string]: BasePart },
 	TrashGroups: { [string]: { BasePart } },
 	TrashPrompts: { [string]: ProximityPrompt },
@@ -62,7 +64,6 @@ export type PlotHandle = {
 	BoomArmPivot: CFrame,
 	BoomArm: BasePart?,
 	FanBarrier: BasePart?,
-	ConcertPrompt: ProximityPrompt?,
 	ArtistModels: { [string]: Model },
 	ArtistStageCF: CFrame,
 	ArtistStudioCF: CFrame,
@@ -70,7 +71,10 @@ export type PlotHandle = {
 	SmokeEmitters: { ParticleEmitter },
 	FireEmitters: { ParticleEmitter },
 	EncoreEmitters: { ParticleEmitter },
-	SpawnCFrame: CFrame,
+	Spawn: SpawnLocation,
+	Playbill: Folder,
+	CashStand: Folder,
+	Claim: number,
 }
 
 local Dusk = require(game:GetService("ReplicatedStorage").Shared.Systems.DuskLighting)
@@ -78,16 +82,16 @@ local PlotService = {}
 local plots: { PlotHandle } = {}
 local plotByPlayer: { [Player]: PlotHandle } = {}
 local onTrashPromptFn: ((player: Player, trashId: string) -> ())? = nil
-local onConcertPromptFn: ((player: Player) -> ())? = nil
+local onFanBuy: ((Player)->(boolean,string?))? = nil
 local onPadTouchFn: ((player: Player) -> ())? = nil
 
 function PlotService.BindWorldPromptHandlers(
 	onTrash: (player: Player, trashId: string) -> (),
-	onConcert: (player: Player) -> (),
-	onPadTouch: (player: Player) -> ()
+	onPadTouch: (player: Player) -> (),
+ buyFans: (Player)->(boolean,string?)
 )
+ onFanBuy=buyFans
 	onTrashPromptFn = onTrash
-	onConcertPromptFn = onConcert
 	onPadTouchFn = onPadTouch
 end
 
@@ -215,19 +219,21 @@ local function makeBillboard(
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 0.14
-	label.BackgroundColor3 = Color3.fromHex("#141824")
+	label.BackgroundTransparency = 0.08
+	label.BackgroundColor3 = Color3.fromHex("#182032")
 	label.TextColor3 = color
 	label.TextSize = 14
 	label.TextWrapped = true
 	label.Font = Enum.Font.GothamBold
 	label.Text = text
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
+	corner.CornerRadius = UDim.new(0, 14)
 	corner.Parent = label
 	local st = Instance.new("UIStroke")
-	st.Color = Color3.fromHex("#2C354A")
-	st.Thickness = 1
+	st.Color = Color3.fromHex("#3B4A68")
+ st.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+ st.Transparency=.25
+ st.Thickness = 1.5
 	st.Parent = label
 	label.Parent = gui
 	gui.Parent = parent
@@ -577,6 +583,7 @@ local function buildCarModel(
 		true
 	)
 	m.PrimaryPart = body
+	body.PivotOffset = CFrame.new(0,-1.45,0) * CFrame.Angles(0,math.pi,0)
 	makePart(
 		"Cabin",
 		Vector3.new(5.8, 1.6, length * 0.52),
@@ -708,7 +715,7 @@ local function buildTicketBooth(
 	plotCF: CFrame,
 	parent: Instance
 ): (BasePart, TextLabel, BillboardGui, ParticleEmitter)
-	local bcf = plotCF * CFrame.new(-15, 0, 29.5) * CFrame.Angles(0, math.rad(34), 0)
+	local bcf = plotCF * CFrame.new(-15, 0, 33)
 	local booth = Instance.new("Model")
 	booth.Name = "TicketBooth"
 
@@ -880,101 +887,7 @@ local function buildTicketBooth(
 	return windowAnchor, label, gui, cashBurst
 end
 
--- Забор 96×72 с открытым главным входом (+Z, 18 studs) И боковым въездом со шлагбаумом (+X, зона парковки!)
-local function buildFenceWithCarGate(
-	plotCF: CFrame,
-	parent: Instance
-): ({ BasePart }, { BasePart }, CFrame, BasePart)
-	local wood: { BasePart } = {}
-	local brick: { BasePart } = {}
-
-	local segments = {
-		{ Pos = Vector3.new(0, 0, -35.5), Size = Vector3.new(96, 1, 1) }, -- задняя стена
-		{ Pos = Vector3.new(-47.5, 0, 0), Size = Vector3.new(1, 1, 72) }, -- левая стена
-		-- Правая стена: оставляем широкий проезд Z = -4..+18 (22 studs!) прямо к дороге!
-		{ Pos = Vector3.new(47.5, 0, -20), Size = Vector3.new(1, 1, 32) },
-		{ Pos = Vector3.new(47.5, 0, 27), Size = Vector3.new(1, 1, 18) },
-		-- Передняя стена (главный вход -9..+9 = 18 studs)
-		{ Pos = Vector3.new(-28.5, 0, 35.5), Size = Vector3.new(39, 1, 1) },
-		{ Pos = Vector3.new(28.5, 0, 35.5), Size = Vector3.new(39, 1, 1) },
-	}
-	for _, s in segments do
-		table.insert(
-			wood,
-			makePart(
-				"WoodFence",
-				Vector3.new(s.Size.X, 4.2, s.Size.Z),
-				plotCF * CFrame.new(s.Pos + Vector3.new(0, 2.1, 0)),
-				Color3.fromRGB(128, 88, 54),
-				parent,
-				Enum.Material.WoodPlanks,
-				true,
-				false
-			)
-		)
-		table.insert(
-			brick,
-			makePart(
-				"BrickBase",
-				Vector3.new(s.Size.X, 1.8, s.Size.Z + 0.4),
-				plotCF * CFrame.new(s.Pos + Vector3.new(0, 0.9, 0)),
-				Color3.fromRGB(144, 86, 64),
-				parent,
-				Enum.Material.Brick,
-				true,
-				false
-			)
-		)
-		table.insert(
-			brick,
-			makePart(
-				"IronTop",
-				Vector3.new(s.Size.X, 2.6, 0.28),
-				plotCF * CFrame.new(s.Pos + Vector3.new(0, 3.1, 0)),
-				Color3.fromRGB(36, 36, 42),
-				parent,
-				Enum.Material.Metal,
-				false,
-				false
-			)
-		)
-	end
-
-	-- Кирпичные столбы с фонарями у главного входа
-	for _, sx in { -10, 10 } do
-		table.insert(
-			brick,
-			makePart(
-				"GatePillar",
-				Vector3.new(2.2, 5.2, 2.2),
-				plotCF * CFrame.new(sx, 2.6, 35.5),
-				Color3.fromRGB(144, 86, 64),
-				parent,
-				Enum.Material.Brick,
-				true,
-				false
-			)
-		)
-		local g = makePart(
-			"GateLamp",
-			Vector3.new(1.1, 1.1, 1.1),
-			plotCF * CFrame.new(sx, 5.8, 35.5),
-			Color3.fromRGB(255, 214, 148),
-			parent,
-			Enum.Material.Neon,
-			false,
-			false
-		)
-		g.Shape = Enum.PartType.Ball
-		local l = Instance.new("PointLight")
-		l.Color = Color3.fromRGB(255, 210, 145)
-		l.Brightness = 0.85
-		l.Range = 16
-		l.Shadows = false
-		l.Parent = g
-		table.insert(brick, g)
-	end
-
+local function buildCarGate(plotCF: CFrame, parent: Instance): (CFrame, BasePart)
 	-- Шлагбаум на боковом въезде в зону парковки (local X = +47.5, Z = -4..+18)
 	makePart(
 		"BoomPost",
@@ -1024,7 +937,7 @@ local function buildFenceWithCarGate(
 	w.Parent = tip
 	tip.Anchored = false
 
-	return wood, brick, boomPivot, boomArm
+	return boomPivot, boomArm
 end
 
 local function gateAngle(plot: PlotHandle, angle: number)
@@ -1042,10 +955,22 @@ local function gateAngle(plot: PlotHandle, angle: number)
 end
 
 -- One gate clock per plot, including simultaneous unlocks and release mid-drive.
+local function park(car: Model, solid: boolean)
+	for _, part in car:GetDescendants() do
+		if
+			part:IsA("BasePart")
+			and (part.Name == "Body" or part.Name == "Cabin" or part.Name == "Chassis")
+		then
+			part.CanCollide = solid
+			part.CanQuery = solid
+		end
+	end
+end
 local function animateCarEntry(plot: PlotHandle, tier: number, car: Model)
 	local arrivals = plot.Arrivals
 	local running = plot.GateRunning
 	arrivals[tier] = car
+	park(car, false)
 	car:PivotTo(plot.CarSpawnCFs[tier])
 	if not running then
 		plot.GateRunning = true
@@ -1080,6 +1005,7 @@ local function animateCarEntry(plot: PlotHandle, tier: number, car: Model)
 			t = math.min(1, t + dt / 1.85)
 			car:PivotTo(plot.CarSpawnCFs[tier]:Lerp(plot.CarTargetCFs[tier], t * t * (3 - 2 * t)))
 		until t == 1
+		park(car, true)
 		arrivals[tier] = nil
 	end)
 end
@@ -1113,7 +1039,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	)
 	model.PrimaryPart = floorBase
 
-	local fenceWood, fenceBrick, boomPivot, boomArm = buildFenceWithCarGate(plotCF, model)
+	local boomPivot, boomArm = buildCarGate(plotCF, model)
 
 	-- Благоустроенная асфальтовая парковка справа с выездом прямо на дорогу!
 	makePart(
@@ -1126,7 +1052,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		false,
 		false
 	)
-	for _, lz in { -4, 7, 18 } do
+	for _, lz in { -3.6, 4.2, 12, 19.8 } do
 		makePart(
 			"ParkLine",
 			Vector3.new(18, 0.1, 0.4),
@@ -1342,7 +1268,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	local carTiers: { Model } = {}
 	local carTargetCFs: { CFrame } = {}
 	local carSpawnCFs: { CFrame } = {}
-	local slotZ = { 0.1, 7.3, 14.5 }
+	local slotZ = { 0.3, 8.1, 15.9, 23.7 }
 	local cols =
 		{ Color3.fromRGB(186, 68, 72), Color3.fromRGB(68, 122, 204), Color3.fromRGB(24, 24, 30) }
 	local lens = { 11.4, 12.8, 14.8 }
@@ -1350,15 +1276,15 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		local customCar = if t == 3
 			then AssetHelper.TryCloneCustomAsset(
 				"LuxuryCar",
-				plotCF * CFrame.new(33, 0.08, slotZ[t]) * CFrame.Angles(0, math.rad(-90), 0),
+				plotCF * CFrame.new(33, 0, slotZ[t]) * CFrame.Angles(0, math.rad(90), 0),
 				model
 			)
 			else nil
 		local m = customCar or buildCarModel(cols[t], lens[t], "Car_T" .. t, model)
 		local targetCF = plotCF
-			* CFrame.new(33, 0.08, slotZ[t])
-			* CFrame.Angles(0, math.rad(-90), 0)
-		local spawnCF = plotCF * CFrame.new(68, 0.08, slotZ[t]) * CFrame.Angles(0, math.rad(-90), 0)
+			* CFrame.new(33, 0, slotZ[t])
+			* CFrame.Angles(0, math.rad(90), 0)
+		local spawnCF = plotCF * CFrame.new(68, 0, slotZ[t]) * CFrame.Angles(0, math.rad(90), 0)
 		m:PivotTo(targetCF)
 		setModelPartsVisible(m, false)
 		table.insert(carTiers, m)
@@ -1366,7 +1292,14 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		table.insert(carSpawnCFs, spawnCF)
 	end
 
-	local fanBarrier = makePart(
+	for t = 4,8 do
+  local z=slotZ[(t-1)%4+1]
+  local cf=plotCF*CFrame.new(33,if t==4 then .105 else 7.46,z)*CFrame.Angles(0,math.pi/2,0)
+  carTargetCFs[t]=cf
+  -- Gallery cars roll out from the back of the display; avoid driving through the fence.
+  carSpawnCFs[t]=plotCF*CFrame.new(43,if t==4 then 5.6 else 10.1,z)*CFrame.Angles(0,math.pi/2,0)
+ end
+ local fanBarrier = makePart(
 		"FanBarrier",
 		Vector3.new(32, 2.4, 0.45),
 		plotCF * CFrame.new(0, 1.2, -10.5),
@@ -1376,36 +1309,6 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		false,
 		false
 	)
-
-	local djDesk = makePart(
-		"DJDesk",
-		Vector3.new(4.2, 2.8, 2.2),
-		plotCF * CFrame.new(-12.5, 1.4, -10.8),
-		Color3.fromRGB(36, 40, 52),
-		model,
-		Enum.Material.Metal,
-		true,
-		false
-	)
-	makePart(
-		"DJPanel",
-		Vector3.new(3.6, 0.3, 1.6),
-		plotCF * CFrame.new(-12.5, 2.9, -10.8),
-		Color3.fromHex("D5A679"),
-		model,
-		Enum.Material.Neon,
-		false,
-		false
-	)
-	local concertPrompt = Instance.new("ProximityPrompt")
-	concertPrompt.Name = "StartConcertPrompt"
-	concertPrompt.ActionText = "Начать шоу"
-	concertPrompt.ObjectText = "Пульт сцены"
-	concertPrompt.HoldDuration = 0.25
-	concertPrompt.MaxActivationDistance = 12
-	concertPrompt.RequiresLineOfSight = false
-	concertPrompt.Enabled = false
-	concertPrompt.Parent = djDesk
 
 	local confettiEmitters: { ParticleEmitter } = {}
 	local smokeEmitters: { ParticleEmitter } = {}
@@ -1532,24 +1435,22 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		table.insert(cashStacks, note)
 	end
 
-	local signPart = makePart(
-		"OwnerSign",
-		Vector3.new(8.6, 3.2, 0.65),
-		plotCF * CFrame.new(14, 3.2, 34.4),
-		Color3.fromRGB(36, 38, 52),
-		model,
-		Enum.Material.Metal,
-		true,
-		false
-	)
-	local ownerLabel = makeBillboard(
-		signPart,
-		"Свободная площадка — Занять",
-		Vector3.new(0, 2.8, 0),
-		Color3.new(1, 1, 1),
-		45,
-		UDim2.fromOffset(230, 40)
-	)
+	local plaque = Mosaic.build(model, plotCF)
+	local entry = Instance.new("SpawnLocation")
+	entry.Name = "PlotSpawn"
+	entry.Size = Vector3.new(4, 0.15, 2)
+	entry.CFrame = plotCF * CFrame.new(0, 0.504, 44)
+	entry.Enabled = true
+	entry.Neutral = false
+	entry.AllowTeamChangeOnTouch = false
+	entry.Duration = 0
+	entry.Anchored = true
+	entry.Transparency = 1
+	entry.CanCollide = false
+	entry.CanTouch = false
+	entry.CanQuery = false
+	entry.CastShadow = false
+	entry.Parent = model
 
 	local kitNames =
 		{ "Старый микрофон", "Планшет", "Сценический кабель" }
@@ -1634,11 +1535,6 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	artistsFolder.Name = "StageArtists"
 	artistsFolder.Parent = model
 	local artistModels: { [string]: Model } = {}
-	for _, celebDef in CelebConfig.List do
-		artistModels[celebDef.Id] =
-			CharacterFactory.CreateArtist(celebDef.Id, artistStageCF, artistsFolder, true)
-	end
-
 	-- AudioBounds (resized per stage) + строгие серверные атрибуты
 	local zone = makePart(
 		"AudioBounds",
@@ -1652,6 +1548,7 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 	)
 	zone.Transparency = 1
 	zone.CanQuery = false
+	model:SetAttribute("ConcertSessionId", 0)
 	model:SetAttribute("IsConcertActive", false)
 	model:SetAttribute("ConcertEndTime", 0)
 	model:SetAttribute("ActiveArtistId", "")
@@ -1673,14 +1570,12 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		GateAngle = 0,
 		GateRunning = false,
 		Origin = plotCF,
-		FenceWood = fenceWood,
-		FenceBrick = fenceBrick,
 		CollectPad = boothWindow,
 		RegisterLabel = registerLabel,
 		RegisterGui = registerGui,
 		CashStacks = cashStacks,
 		CashBurstEmitter = cashBurst,
-		OwnerLabel = ownerLabel,
+		Plaque = plaque,
 		TrashParts = trashParts,
 		TrashGroups = trashGroups,
 		TrashPrompts = trashPrompts,
@@ -1702,7 +1597,6 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		BoomArmPivot = boomPivot,
 		BoomArm = boomArm,
 		FanBarrier = fanBarrier,
-		ConcertPrompt = concertPrompt,
 		ArtistModels = artistModels,
 		ArtistStageCF = artistStageCF,
 		ArtistStudioCF = artistStudioCF,
@@ -1710,7 +1604,10 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 		SmokeEmitters = smokeEmitters,
 		FireEmitters = fireEmitters,
 		EncoreEmitters = encoreEmitters,
-		SpawnCFrame = plotCF * CFrame.new(0, 4.5, 29),
+		Spawn = entry,
+		Claim = 0,
+		Playbill = starterYard:FindFirstChild("Playbill") :: Folder,
+		CashStand = starterYard:FindFirstChild("CashStand") :: Folder,
 	}
 
 	for trashId, pp in trashPrompts do
@@ -1720,11 +1617,6 @@ local function buildPlot(index: number, plotCF: CFrame, parent: Folder): PlotHan
 			end
 		end)
 	end
-	concertPrompt.Triggered:Connect(function(player: Player)
-		if handle.Owner == player and onConcertPromptFn then
-			onConcertPromptFn(player)
-		end
-	end)
 	local boothPrompt = boothWindow:FindFirstChildOfClass("ProximityPrompt")
 	if boothPrompt then
 		boothPrompt.Triggered:Connect(function(player: Player)
@@ -1751,12 +1643,8 @@ local function applyVisualLevels(
 	animateCars: boolean
 )
 	local upgraded = stageLvl >= 2
-	Yard.resize(plot, stageLvl, promoLvl, carsLvl)
-	-- The stage sets the footprint. Recording milestones set studio tier; Promo unlocks the booth.
-	local studioTier = if upgraded and releasedTracks >= 3
-		then 2
-		elseif upgraded and releasedTracks > 0 then 1
-		else 0
+	local studioTier=Streaming.tier(stageLvl,releasedTracks)
+ Yard.resize(plot, stageLvl, promoLvl, carsLvl, studioTier)
 	local set, recording, sound, fx, ad =
 		Visuals.apply(plot, stageLvl, studioTier, micLvl, lightsLvl, promoLvl, carsLvl)
 	plot.Model:SetAttribute("LightsLevel", lightsLvl)
@@ -1784,40 +1672,32 @@ local function applyVisualLevels(
 		local deck = set:FindFirstChild("Deck")
 		local anchor = plot.Model:FindFirstChild("ArtistAnchor")
 		if deck and deck:IsA("BasePart") and anchor and anchor:IsA("BasePart") then
-			local height = plot.Origin:PointToObjectSpace(deck.Position).Y + deck.Size.Y / 2
+			local height = plot.Origin:PointToObjectSpace(deck.CFrame.Position).Y + deck.Size.Y / 2
 			plot.ArtistStageCF = plot.Origin
-				* CFrame.new(0, height, if upgraded then -21 else -4)
+				* CFrame.new(0, height, if stageLvl>=8 then -63 elseif stageLvl==7 then -44 elseif stageLvl==6 then -31 elseif upgraded then -21 else -4)
 				* CFrame.Angles(0, math.pi, 0)
-			anchor.CFrame = plot.ArtistStageCF
+			local stand = sound and sound:FindFirstChild("MicStand",true)
+   local pole=stand and (stand:FindFirstChild("Pole",true) or stand:FindFirstChild("Foot",true) or stand)
+   if pole and pole:IsA("PVInstance") then
+    local pt=plot.Origin:PointToObjectSpace(pole:GetPivot().Position)
+    plot.ArtistStageCF=plot.Origin*CFrame.new(pt.X,height,pt.Z-1.92)*CFrame.Angles(0,math.pi,0)
+   end
+   anchor.CFrame = plot.ArtistStageCF
 		end
 	end
-	plot.ArtistStudioCF = plot.Origin
-		* (if studioTier == 0 then CFrame.new(-15, 0, 9) else CFrame.new(-38, 0.8, 4))
-		* CFrame.Angles(0, -math.pi / 2, 0)
-	if recording and studioTier > 0 then
-		plot.ArtistStudioCF = recording:GetPivot()
-			* (if studioTier == 2 then CFrame.new(5, 0.4, -1) else CFrame.new(0, 0.4, 0.4))
-	end
-	local studioAnchor = plot.Model:FindFirstChild("StudioArtistAnchor")
+	local seats=Grid.studioSeats(studioTier,plot.Model:GetAttribute("VIPStudio")==true)
+ plot.Model:SetAttribute("ExtraSeat",seats[#seats])
+ local origin=if recording then recording:GetPivot() else plot.Origin*CFrame.new(-13,0,10)
+ plot.ArtistStudioCF=origin*seats[1]
+ plot.Model:SetAttribute("StudioSlots",#seats)
+ local studioAnchor = plot.Model:FindFirstChild("StudioArtistAnchor")
 	if studioAnchor and studioAnchor:IsA("BasePart") then
 		studioAnchor.CFrame = plot.ArtistStudioCF
 	end
 	local fullBooth = promoLvl >= 1
 	plot.Model:SetAttribute("BoxOfficeOpen", fullBooth)
-	local cash = plot.Model:FindFirstChild("CashStand")
-	if cash then
-		for _, part in cash:GetChildren() do
-			if part:IsA("BasePart") then
-				local solid = part:GetAttribute("WasSolid")
-				if solid == nil then
-					solid = part.CanCollide
-					part:SetAttribute("WasSolid", solid)
-				end
-				part.Transparency = if fullBooth then 1 else 0
-				part.CanCollide = not fullBooth and solid == true
-			end
-		end
-	end
+	plot.CashStand.Parent = if fullBooth then nil else plot.Model
+	plot.Playbill.Parent = if promoLvl == 1 then plot.Model else nil
 	local legacyBooth = fullBooth and not ad
 	local booth = plot.Model:FindFirstChild("TicketBooth")
 	if booth then
@@ -1845,24 +1725,15 @@ local function applyVisualLevels(
 		end
 	end
 	if plot.FloorBase then
-		plot.FloorBase.Material = if upgraded
-			then Enum.Material.Cobblestone
-			else Enum.Material.Ground
-		plot.FloorBase.Color = if upgraded
-			then Color3.fromRGB(168, 152, 134)
-			else Color3.fromHex("A18A6B")
-	end
-	for _, p in plot.FenceWood do
-		p.Transparency = 1
-		p.CanCollide = false
-	end
-	for _, p in plot.FenceBrick do
-		p.Transparency = if stageLvl == 5 then 0 else 1
-		p.CanCollide = stageLvl == 5 and p.Name ~= "GateLamp"
-		local lamp = p:FindFirstChildOfClass("PointLight")
-		if lamp then
-			lamp.Enabled = stageLvl == 5
-		end
+		plot.FloorBase.Material = ({
+			Enum.Material.Ground,
+			Enum.Material.Cobblestone,
+			Enum.Material.Slate,
+			Enum.Material.Pavement,
+			Enum.Material.Concrete,
+		})[math.min(stageLvl,5)]
+		plot.FloorBase.Color =
+			Color3.fromHex(({ "A18A6B", "A89886", "6A647D", "706883", "464961","474167","805E49","433265","342B50","2C3856","423648","2C2C47","192D50","645C7F","201B42" })[stageLvl])
 	end
 	for _, p in plot.StudioShed do
 		p.Transparency = if not showShed then 1 elseif p.Name == "ShedGlass" then 0.76 else 0
@@ -1870,7 +1741,7 @@ local function applyVisualLevels(
 	end
 	for _, p in plot.StudioLoft do
 		p.Transparency = if showLoft then (if p.Name == "LoftGlass" then 0.62 else 0) else 1
-		p.CanCollide = showLoft and p.Name ~= "LoftGlass" and p.Name ~= "LoftCeilingLamp"
+		p.CanCollide = showLoft and p.Name ~= "LoftCeilingLamp"
 		local lamp = p:FindFirstChildOfClass("PointLight")
 		if lamp then
 			lamp.Enabled = showLoft
@@ -1925,7 +1796,8 @@ local function applyVisualLevels(
 	end
 
 	-- Плавный заезд машины с дороги через поднимающийся шлагбаум при покупке/улучшении Cars!
-	for t = 1, 3 do
+	CarFactory.deck(plot.Model,plot.Origin,carsLvl)
+ for t = 1, 8 do
 		local unlocked = carsLvl >= t
 		local wasLocked = plot.LastCarsLvl < t
 		local installed = Visuals.install(
@@ -1936,12 +1808,16 @@ local function applyVisualLevels(
 			plot.CarTargetCFs[t]
 		)
 		local car = installed or plot.CarTiers[t]
-		setModelPartsVisible(plot.CarTiers[t], unlocked and not installed)
-		if unlocked then
+		if plot.CarTiers[t] then
+   setModelPartsVisible(plot.CarTiers[t], unlocked and not installed)
+   park(plot.CarTiers[t], false)
+  end
+  if unlocked and car then
 			if animateCars and wasLocked then
 				animateCarEntry(plot, t, car)
 			elseif plot.Arrivals[t] ~= car then
 				car:PivotTo(plot.CarTargetCFs[t])
+				park(car, true)
 			end
 		end
 	end
@@ -1953,18 +1829,14 @@ local function resetPlotToEmpty(plot: PlotHandle)
 	plot.GateRunning = false
 	gateAngle(plot, 0)
 	plot.LastCarsLvl = 0
+	plot.Model:SetAttribute("VIPStudio",false)
 	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, 0, false)
-	if plot.OwnerLabel then
-		plot.OwnerLabel.Text = "Свободная площадка — Занять"
-	end
+	Mosaic.update(plot.Plaque, nil, 1)
 	if plot.RegisterGui then
 		plot.RegisterGui.Enabled = false
 	end
 	for _, bundle in plot.CashStacks do
 		bundle.Transparency = 1
-	end
-	if plot.ConcertPrompt then
-		plot.ConcertPrompt.Enabled = false
 	end
 	for id, pp in plot.TrashPrompts do
 		pp.Enabled = false
@@ -1976,6 +1848,9 @@ local function resetPlotToEmpty(plot: PlotHandle)
 end
 
 function PlotService.Init()
+	if #plots > 0 then
+		return
+	end
 	local existingFolder = Workspace:FindFirstChild("Plots")
 	local plotsFolder: Folder
 	if existingFolder and existingFolder:IsA("Folder") then
@@ -1989,18 +1864,18 @@ function PlotService.Init()
 
 	-- Расширенная сетка 96×72: центральный бульвар 84 studs + боковые проезды Z = ±60, ±180
 	local layout = {
-		{ X = -78, Z = -120, Yaw = 90 },
-		{ X = -78, Z = 0, Yaw = 90 },
-		{ X = -78, Z = 120, Yaw = 90 },
-		{ X = 78, Z = -120, Yaw = -90 },
-		{ X = 78, Z = 0, Yaw = -90 },
-		{ X = 78, Z = 120, Yaw = -90 },
+		{ X = -84, Z = -128, Yaw = 90 },
+		{ X = -84, Z = 0, Yaw = 90 },
+		{ X = -84, Z = 128, Yaw = 90 },
+		{ X = 84, Z = -128, Yaw = -90 },
+		{ X = 84, Z = 0, Yaw = -90 },
+		{ X = 84, Z = 128, Yaw = -90 },
 	}
 	for i = 1, math.min(EconomyConfig.PlotCount, #layout) do
 		local slot = layout[i]
 		local plotCF = CFrame.new(slot.X, 0, slot.Z) * CFrame.Angles(0, math.rad(slot.Yaw), 0)
 		local p = buildPlot(i, plotCF, plotsFolder)
-		for _, name in { "CashStand", "FieldRecorder" } do
+		for _, name in { "CashStand", "FieldRecorder", "Playbill" } do
 			local asset = p.StarterYard:FindFirstChild(name)
 			if asset then
 				asset.Parent = p.Model
@@ -2011,18 +1886,101 @@ function PlotService.Init()
 	end
 end
 
+local function buildCapacity(plot:PlotHandle)
+ local base=plot.Origin*CFrame.new(-22.8,0,37.55)*CFrame.Angles(0,.15,0)
+ local board=Instance.new("Model");board.Name="FanCapacityBoard"
+ local function part(n:string,w:number,h:number,d:number,y:number,color:string,solid:boolean)
+  return makePart(n,Vector3.new(w,h,d),base*CFrame.new(0,y,0),Color3.fromHex(color),board,Enum.Material.Metal,solid,false)
+ end
+ part("Foot",5.4,.46,2.4,.27,"263350",true)
+ part("Stripe",5.15,.11,2.2,.53,"78FFCD",false).Material=Enum.Material.Neon
+ part("Pillar",1.1,2.1,.7,1.5,"172236",true)
+ part("Trim",6.4,4.4,.51,4.65,"33DBB6",false)
+ for _,side in {-1,1} do
+  local clip=part("Mount",.32,.68,.28,2.62,"33DBB6",false)
+  clip.CFrame=base*CFrame.new(side*2.34,2.62,0)
+ end
+ local screen=part("Screen",6.2,4.2,.65,4.65,"101D32",true)
+ for _,face in {Enum.NormalId.Back,Enum.NormalId.Front} do
+  local gui=Instance.new("SurfaceGui")
+  gui.Name="Capacity"..face.Name;gui.Face=face;gui.LightInfluence=.5
+  gui.CanvasSize=Vector2.new(720,500);gui.SizingMode=Enum.SurfaceGuiSizingMode.FixedSize;gui.Parent=screen
+  for i,key in {"Title","Capacity","Price","Action","Split"} do
+   local l=Instance.new("TextLabel");l.Name=key;l.Font=Enum.Font.GothamBlack;l.TextScaled=true
+   l.Size=UDim2.fromScale(.94,if i==5 then .122 elseif i==1 then .15 else .158)
+   l.Position=UDim2.fromScale(.03,({.023,.211,.551,.806,.397})[i])
+   l.Text=if i==1 then "МАКС. ФАНАТЫ" elseif i==4 then "[E] Увеличить фанатов" else ""
+   l.TextColor3=Color3.fromHex(({"75FFDA","FFFFFF","FFDA61","102135","86F8FF"})[i])
+   l.BackgroundTransparency=if i==4 then 0 else 1;l.BackgroundColor3=Color3.fromHex("64F7C8")
+   l.Parent=gui
+  end
+ end
+ local e=Instance.new("ParticleEmitter");e.Enabled=false;e.Name="Pop";e.Texture="rbxasset://textures/particles/sparkles_main.dds";e.SpreadAngle=Vector2.new(80,80)
+ e.Speed=NumberRange.new(4,8);e.Lifetime=NumberRange.new(.45,.7);e.LightEmission=1;e.Color=ColorSequence.new(Color3.fromHex("76FFD9"),Color3.fromHex("FFD464"));e.Parent=screen
+ local prompt=Instance.new("ProximityPrompt");prompt.Name="ExpandFans";prompt.ActionText="Увеличить фанатов";prompt.KeyboardKeyCode=Enum.KeyCode.E;prompt.HoldDuration=0;prompt.MaxActivationDistance=8;prompt.RequiresLineOfSight=false;prompt.UIOffset=Vector2.new(0,-110);prompt.Parent=screen
+ local stamp=0
+ prompt.Triggered:Connect(function(player)
+  local buy=onFanBuy
+  if plot.Owner~=player or not buy or not board.Parent then return end
+  local ok,reason=buy(player)
+  stamp+=1
+  local now=stamp
+  if ok then player:SetAttribute("FansBought", (player:GetAttribute("FansBought") or 0)+1);e:Emit(24) end
+  local prior=screen:FindFirstChild("FanReceipt")
+  if prior then prior:Destroy() end
+  local gui=Instance.new("BillboardGui");gui.Name="FanReceipt";gui.Size=UDim2.fromOffset(245,42);gui.StudsOffsetWorldSpace=Vector3.new(0,3.8,0);gui.MaxDistance=44;gui.AlwaysOnTop=true;gui.Parent=screen
+  local text=Instance.new("TextLabel");text.Size=UDim2.fromScale(1,1);text.BackgroundTransparency=1;text.Font=Enum.Font.GothamBlack;text.TextStrokeTransparency=.12;text.TextColor3=Color3.fromHex(if ok then "8DFFD3" else "FFAB80");text.TextSize=20
+  text.Text=if ok then "+Макс. фанаты!" elseif reason=="InsufficientCash" then "Не хватает денег" else "Пока недоступно";text.Parent=gui
+  game:GetService("TweenService"):Create(gui,TweenInfo.new(.7),{StudsOffsetWorldSpace=Vector3.new(0,6,0)}):Play()
+  task.delay(.84,function() if now==stamp then gui:Destroy() end end)
+ end)
+ board.Parent=plot.Model
+ return board
+end
+function PlotService.UpdateFans(player:Player,profile:any)
+ local plot=plotByPlayer[player]
+ if not plot or plot.Owner~=player then return end
+ local b=plot.Model:FindFirstChild("FanCapacityBoard") or buildCapacity(plot)
+ local screen=b:FindFirstChild("Screen") :: BasePart
+ local n=profile.Upgrades.FanCapacity or 0
+ local cap=EconomyMath.fanCapacity(n)
+ local nextCap=EconomyMath.fanCapacity(n+1)
+ local price=EconomyMath.fanPrice(n)
+ plot.Model:SetAttribute("FanCapacity",cap)
+ local fmt=EconomyMath.formatNumber
+ local cost="$"..fmt(price,2)
+ local prompt=screen:FindFirstChild("ExpandFans") :: ProximityPrompt
+ prompt.ObjectText=cost
+ local showCap=tostring(cap).." → "..tostring(nextCap)
+ for _,g in screen:GetChildren() do
+  if g:IsA("SurfaceGui") then
+   (g:FindFirstChild("Capacity") :: TextLabel).Text="Lv."..n.." • "..showCap
+   local label=g:FindFirstChild("Price") :: TextLabel
+   label.Text=cost
+   local ground=math.min(80,cap)
+   local split=g:FindFirstChild("Split") :: TextLabel
+   split.Text=ground.." на арене"..(if cap>80 then " + VIP-флот: +"..(cap-ground) else "")
+  end
+ end
+end
+
 function PlotService.AssignPlot(player: Player): PlotHandle?
 	if plotByPlayer[player] then
 		return plotByPlayer[player]
 	end
 	for _, plot in plots do
 		if plot.Owner == nil then
+			plot.Claim += 1
 			plot.Owner = player
+			player.TeamColor = plot.Spawn.TeamColor
+			player.RespawnLocation = plot.Spawn
 			plotByPlayer[player] = plot
 			plot.Model:SetAttribute("OwnerUserId", player.UserId)
-			if plot.OwnerLabel then
-				plot.OwnerLabel.Text = player.DisplayName
-			end
+			plot.Model:SetAttribute(
+				"OwnerDisplayName",
+				if player.DisplayName:match("%S") then player.DisplayName else player.Name
+			)
+			Mosaic.update(plot.Plaque, player, 1)
 			return plot
 		end
 	end
@@ -2038,10 +1996,26 @@ function PlotService.ReleasePlot(player: Player)
 	if not plot then
 		return
 	end
+	plot.Claim += 1
+	player.RespawnLocation = nil :: any
+	plot.Model:SetAttribute("FanCapacity",nil)
+ plot.Model:SetAttribute("ShowAttendance",nil)
+ for _, n in { "VenueExtras", "VIP", "FanCapacityBoard" } do
+		local m = plot.Model:FindFirstChild(n)
+		if m then
+			m:Destroy()
+		end
+	end
 	plot.Owner = nil
+	local board = plot.Model:FindFirstChild("BillArtist", true)
+	if board and board:IsA("TextLabel") then
+		board.Text = "СКОРО ШОУ"
+	end
 	plotByPlayer[player] = nil
-	plot.Model:SetAttribute("OwnerUserId", nil)
 	plot.Model:SetAttribute("IsConcertActive", false)
+	plot.Model:SetAttribute("ConcertActive", false)
+	plot.Model:SetAttribute("OwnerUserId", nil)
+	plot.Model:SetAttribute("OwnerDisplayName", nil)
 	plot.Model:SetAttribute("ConcertEndTime", 0)
 	plot.Model:SetAttribute("ActiveArtistId", "")
 	plot.Model:SetAttribute("StageLevel", 1)
@@ -2064,6 +2038,7 @@ function PlotService.EmitCashBurst(player: Player)
 end
 
 function PlotService.ApplyProfileVisuals(player: Player, profile: any)
+ PlotService.UpdateFans(player,profile)
 	local plot = plotByPlayer[player]
 	if not plot then
 		return
@@ -2091,6 +2066,7 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		releasedTracks += owned.TracksReleased
 	end
 
+	plot.Model:SetAttribute("VIPStudio",profile.Passes~=nil and profile.Passes.VIP==true)
 	applyVisualLevels(
 		plot,
 		profile.Upgrades.Stage or 1,
@@ -2104,10 +2080,35 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		true
 	)
 
-	plot.Model:SetAttribute("ActiveArtistId", profile.ActiveStageCeleb or "")
+	local stageArtists=plot.Model:FindFirstChild("StageArtists")
+ if stageArtists then
+  local ads=0
+  local shown={}
+  for _,def in CelebConfig.List do
+    local id=def.Id
+    local owned=profile.OwnedCelebs[id]
+    local campaign=owned and profile.Career and profile.Career.Campaigns[id]
+    if owned and (profile.ActiveStageCeleb==id or owned.State=="Studio" or (campaign and ads<Streaming.adCapacity(profile.Upgrades.Stage))) then
+      if campaign then ads+=1 end
+      shown[id]=true
+      if not plot.ArtistModels[id] then plot.ArtistModels[id]=CharacterFactory.CreateArtist(id,plot.ArtistStageCF,stageArtists,true) end
+    end
+  end
+  for id,m in plot.ArtistModels do if not shown[id] then m:Destroy();plot.ArtistModels[id]=nil end end
+ end
+ local activeId = profile.ActiveStageCeleb or ""
+	if not profile.OwnedCelebs[activeId] then
+		activeId = ""
+	end
+	plot.Model:SetAttribute("ActiveArtistId", activeId)
 	plot.Model:SetAttribute("StageLevel", profile.Upgrades.Stage or 1)
-	local artist = CelebConfig.ById[profile.ActiveStageCeleb or ""]
-	local title = if artist then Localization.Get("EN", artist.NameKey) else "CELEBA"
+	Mosaic.update(plot.Plaque, player, profile.Upgrades.Stage or 1)
+	local artist = CelebConfig.ById[activeId]
+	local title = if artist then Localization.Get("EN", artist.NameKey) else "Скоро шоу"
+	local board = plot.Model:FindFirstChild("BillArtist", true)
+	if board and board:IsA("TextLabel") then
+		board.Text = title
+	end
 	for _, slot in { "Stage", "Promo" } do
 		local display = plot.Installed[slot]
 		if display then
@@ -2119,25 +2120,44 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 			end
 		end
 	end
-	if plot.ConcertPrompt then
-		plot.ConcertPrompt.Enabled = profile.ActiveStageCeleb ~= nil
-			and not plot.Model:GetAttribute("IsConcertActive")
-	end
 
-	local studioPlaced = false
+	local promoPlaced = 0
+ local spots=Streaming.adCapacity(profile.Upgrades.Stage)
 	for celebId, m in plot.ArtistModels do
 		local owned = profile.OwnedCelebs[celebId]
 		local footOffset = (m:GetAttribute("FootOffset") :: number?) or 3.0
-		if profile.ActiveStageCeleb == celebId then
+		m:SetAttribute("StudioSlot",nil)
+  m:SetAttribute("ArtistMode","Idle")
+  if activeId == celebId then
 			m:PivotTo(plot.ArtistStageCF * CFrame.new(0, footOffset, 0))
 			m:SetAttribute("VisibleOnStage", true)
 			m:SetAttribute("ArtistMode", "OnStage")
 			CharacterFactory.SetModelVisible(m, true)
-		elseif owned and owned.State == "Studio" and not studioPlaced then
-			studioPlaced = true
-			m:PivotTo(plot.ArtistStudioCF * CFrame.new(0, footOffset, 0))
+		elseif
+			owned
+			and owned.State == "Studio"
+			and owned.StudioSlot and plot.Installed.Studio
+  then
+   local slot=owned.StudioSlot
+   local studio=plot.Installed.Studio :: Model
+   local anchor=studio:FindFirstChild("StudioAnchor_"..slot) :: BasePart
+   local seat=if anchor then anchor.CFrame else studio:GetPivot() * (plot.Model:GetAttribute("ExtraSeat") or CFrame.new(4,.4,1.35))
+   m:SetAttribute("StudioSlot",slot)
+   m:PivotTo(seat * CFrame.new(0, footOffset, 0))
 			m:SetAttribute("VisibleOnStage", true)
 			m:SetAttribute("ArtistMode", "Studio")
+			CharacterFactory.SetModelVisible(m, true)
+		elseif
+			owned
+			and profile.Career
+			and profile.Career.Campaigns[celebId]
+			and promoPlaced < spots
+		then
+			m:PivotTo(
+				Grid.adFrame(plot.Origin,promoPlaced+1,spots)*CFrame.new(0,footOffset,0))
+   promoPlaced += 1
+			m:SetAttribute("VisibleOnStage", true)
+			m:SetAttribute("ArtistMode", "Promo")
 			CharacterFactory.SetModelVisible(m, true)
 		else
 			m:SetAttribute("VisibleOnStage", false)
@@ -2175,11 +2195,23 @@ function PlotService.SetConcertActive(
 	player: Player,
 	active: boolean,
 	endTime: number?,
-	artistId: string?
+	artistId: string?,
+	showId: number?,
+	fill: number?
 )
 	local plot = plotByPlayer[player]
 	if not plot then
 		return
+	end
+	if active and plot.Model:GetAttribute("IsConcertActive") ~= true then
+		plot.Model:SetAttribute(
+			"ConcertSessionId",
+			((plot.Model:GetAttribute("ConcertSessionId") :: number?) or 0) + 1
+		)
+		plot.Model:SetAttribute("ShowId", showId)
+		plot.Model:SetAttribute("AudienceFill", fill or 1)
+		plot.Model:SetAttribute("FanRoster", "")
+		plot.Model:SetAttribute("MagnetId", "")
 	end
 	plot.Model:SetAttribute("ConcertActive", active)
 	plot.Model:SetAttribute("IsConcertActive", active)
@@ -2187,16 +2219,13 @@ function PlotService.SetConcertActive(
 	if artistId ~= nil then
 		plot.Model:SetAttribute("ActiveArtistId", artistId)
 	end
-	if plot.ConcertPrompt then
-		plot.ConcertPrompt.Enabled = not active
-	end
 	for _, sl in plot.SpotLights do
 		sl.Brightness = if active then 2.0 else 1.15
 	end
 	for _, ce in plot.ConfettiEmitters do
 		ce.Enabled = active
 			and not plot.Installed.LightsFX
-			and plot.Model:GetAttribute("LightsLevel") == 5
+			and (plot.Model:GetAttribute("LightsLevel") or 0) >= 5
 		ce.Rate = if active then 22 else 0
 	end
 end
@@ -2253,10 +2282,30 @@ function PlotService.TeleportToPlot(player: Player, character: Model)
 	if not plot then
 		return
 	end
-	local root = character:WaitForChild("HumanoidRootPart", 5)
-	if root and root:IsA("BasePart") then
-		character:PivotTo(plot.SpawnCFrame)
-	end
+	player.RespawnLocation = plot.Spawn
+	local claim = plot.Claim
+	task.defer(function()
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if
+			not root
+			or not root:IsA("BasePart")
+			or not player.Parent
+			or not character.Parent
+			or player.Character ~= character
+			or plotByPlayer[player] ~= plot
+			or plot.Claim ~= claim
+			or plot.Owner ~= player
+			or player.RespawnLocation ~= plot.Spawn
+		then
+			return
+		end
+		local target = plot.Spawn.CFrame * CFrame.new(0, 3, 0)
+		local distance = (root.Position - target.Position).Magnitude
+		if
+			distance > 15 or (distance < 7 and root.CFrame.LookVector:Dot(target.LookVector) < 0.6)
+		then
+			character:PivotTo(target)
+		end
+	end)
 end
-
 return PlotService

@@ -92,6 +92,7 @@ local function attach(r: any, a: Attachment)
 		b.LightEmission = 0.3
 		b.Color = ColorSequence.new(lens.Color)
 		b.Parent = a
+		if laser then b.Enabled=false; table.insert(r.dome,b) end
 		table.insert(r.created, b)
 		table.insert(r.created, target)
 		local mount = lens.Parent
@@ -113,6 +114,7 @@ local function clear(plot: Model)
 		return
 	end
 	cache[plot] = nil
+ if r.crown and r.crown.Parent then r.crown:PivotTo(r.crownBase) end
 	for _, d in r.created do
 		d:Destroy()
 	end
@@ -142,7 +144,7 @@ local function bind(plot: Model)
 	end
 	clear(plot)
 	local artist = if typeof(id) == "string" then Artists.ById[id] else nil
-	local title = if artist then Localization.Get("EN", artist.NameKey) else "CELEBA"
+	local title = if artist then Localization.Get("EN", artist.NameKey) else "Скоро шоу"
 	local rig: any = {
 		stage = stage,
 		fx = fx,
@@ -161,6 +163,91 @@ local function bind(plot: Model)
 		title = title,
 	}
 	cache[plot] = rig
+	rig.dome = {}
+ rig.washes={}
+ if stage and (plot:GetAttribute("StageLevel") or 0)>=8 and not World:GetAttribute("LightMode") then
+  local deck=stage:FindFirstChild("Deck")
+  if deck and deck:IsA("BasePart") then
+   local crown=stage:FindFirstChild("OrbitCrown")
+   if crown and crown:IsA("Model") then rig.crown=crown;rig.crownBase=crown:GetPivot() end
+   for _,part in stage:GetChildren() do
+    if part.Name~="PARMount" or not part:IsA("BasePart") then continue end
+    local source=Instance.new("Attachment",part)
+    local target=Instance.new("Attachment",deck)
+    local beam=Instance.new("Beam")
+    local x=deck.CFrame:PointToObjectSpace(part.Position).X
+    local tint=Color3.fromHex(if math.abs(x)>19 then "FFD491" elseif x<0 then "80E2FF" else "E3B2FF")
+    beam.Color=ColorSequence.new(tint)
+    beam.Width0=.7;beam.Width1=5.1;beam.FaceCamera=true;beam.Segments=2
+    beam.LightEmission=.94;beam.LightInfluence=0
+    beam.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,.27),NumberSequenceKeypoint.new(.16,.76),NumberSequenceKeypoint.new(1,.96)})
+    beam.Attachment0=source;beam.Attachment1=target;beam.Parent=part
+    table.insert(rig.washes,{target=target,x=x})
+    table.insert(rig.created,beam);table.insert(rig.created,source);table.insert(rig.created,target)
+   end
+  end
+ end
+	local anchor=plot:FindFirstChild("ArtistAnchor")
+	if anchor and anchor:IsA("BasePart") then
+		local roof=Instance.new("Attachment")
+		local level=math.clamp((plot:GetAttribute("StageLevel") :: number?) or 1,1,15)
+		local roofHeight=if stage then stage:GetAttribute("RoofHeight") else nil
+		roof.Position=Vector3.new(0,if typeof(roofHeight)=="number" then roofHeight else ({4,7,14,16,30})[math.min(level,5)],0)
+		roof.Parent=anchor
+		rig.roof=nozzle(roof,"Firework")
+		rig.rain=nozzle(roof,"Confetti")
+		local jet=Instance.new("Attachment")
+		jet.Position=Vector3.new(-3,0,0)
+		jet.Parent=anchor
+		rig.spark=nozzle(jet,"Spark")
+		local light=Instance.new("PointLight")
+		light.Brightness=0
+		light.Range=16
+		light.Shadows=false
+		light.Parent=jet
+		rig.keyLight=light
+		table.insert(rig.created,roof)
+		table.insert(rig.created,jet)
+	end
+	local floor = plot:FindFirstChild("FloorBase")
+	local origin = plot:GetAttribute("YardOrigin")
+	if
+		floor
+		and floor:IsA("BasePart")
+		and typeof(origin) == "CFrame"
+		and ((plot:GetAttribute("StageLevel") :: number?) or 1) >= 10
+	then
+		for i = 1, 8 do
+			local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+			a.Parent = floor
+			b.Parent = floor
+			a.WorldPosition = origin:PointToWorldSpace(
+				Vector3.new(if i % 2 == 0 then 41 else -41, 12, -50 + i * 5)
+			)
+			b.WorldPosition = origin:PointToWorldSpace(
+				Vector3.new(if i % 2 == 0 then -41 else 41, 12, -50 + i * 5)
+			)
+			a.Axis = Vector3.yAxis
+			b.Axis = -Vector3.yAxis
+			local beam = Instance.new("Beam")
+			beam.Attachment0 = a
+			beam.Attachment1 = b
+			beam.CurveSize0 = 26
+			beam.CurveSize1 = 26
+			beam.Segments = 16
+			beam.FaceCamera = true
+			beam.Width0 = 0.11
+			beam.Width1 = 0.11
+			beam.Enabled = false
+			beam.LightEmission = 0.65
+			beam.Color =
+				ColorSequence.new(Color3.fromHex(if i % 2 == 0 then "FF579F" else "46FFF2"))
+			beam.Parent = a
+			table.insert(rig.created, a)
+			table.insert(rig.created, b)
+			table.insert(rig.dome, beam)
+		end
+	end
 	for _, m in { stage, fx, sound, ad } do
 		if m then
 			for _, d in m:GetDescendants() do
@@ -186,39 +273,44 @@ local function bind(plot: Model)
 	end
 	return rig
 end
-function Effects.hit(plot: Model?, result: string, hype: number)
-	if not plot or plot:GetAttribute("IsConcertActive") ~= true then
-		return
-	end
-	local r = bind(plot)
-	for label in r.signs do
-		if label.Name == "ArtistLabel" then
-			label.Text = string.format(
-				"%s • LV %d • ×%.2f",
-				r.title,
-				(plot:GetAttribute("StageLevel") :: number?) or 1,
-				hype
-			)
+local lanes = {"36D7EC","588CFF","23E7BB","56BCFF"}
+function Effects.hit(plot:Model?,result:string,hype:number?,lane:number,kind:string,ignition:boolean)
+	if not plot or plot:GetAttribute("IsConcertActive")~=true then return end
+	local r=bind(plot)
+	if hype then
+		for label in r.signs do
+			if label.Name=="ArtistLabel" then label.Text=string.format("%s • ×%.2f",r.title,hype) end
 		end
 	end
-	if result == "Miss" then
-		return
+	if result=="Miss" or (result=="Confirmed" and not ignition) then return end
+	local gold=ignition or kind=="Gold"
+	r.flash=os.clock()+(if gold then .32 else .17)
+	r.tint=Color3.fromHex(if gold then "FFD05C" else lanes[lane])
+	local simple=World:GetAttribute("LightMode")
+	local budget=if simple then 8 elseif gold then 82 else 36
+	local level=(plot:GetAttribute("LightsLevel") :: number?) or 0
+	if not simple and gold and r.roof then
+		r.roof:Emit(if ignition then 30 else 14)
+		r.rain:Emit(if ignition then 20 else 8)
 	end
-	r.flash = os.clock() + 0.18
-	for p, kind in r.jets do
-		if kind == "Smoke" then
-			p:Emit(9)
-		elseif kind == "Spark" and result == "Perfect" then
-			p:Emit(18)
-		elseif kind == "Flame" and result == "Perfect" then
-			p:Emit(14)
-		elseif (kind == "Confetti" or kind == "Firework") and hype >= 2 then
-			p:Emit(18)
-		end
+	if ignition then
+		for _,beam in r.dome do beam.Enabled=not simple end
 	end
+	for p,jet in r.jets do
+		local count=if jet=="Smoke" then 3
+			elseif jet=="Spark" then 6
+			elseif jet=="Flame" and level>=3 and (gold or result=="Perfect") then 7
+			elseif gold and (jet=="Firework" or jet=="Confetti") then 10 else 0
+		if count>0 and budget>0 then p:Emit(math.min(count,budget)); budget-=count end
+	end
+	if r.spark then r.spark:Emit(if simple then 3 elseif gold then 18 else 7) end
 end
 local function update(r: any, t: number)
-	local beat = t * r.bpm / 60
+	if r.crown and r.crown.Parent then r.crown:PivotTo(r.crownBase*CFrame.Angles(0,t*.32,0)) end
+ for i,w in r.washes do
+  w.target.Position=Vector3.new(w.x*.52+math.sin(t*1.35+i)*6,.8,11+math.cos(t+i*1.4)*7)
+ end
+ local beat = t * r.bpm / 60 * (if r.peak then 1.65 else 1)
 	for _, h in r.heads do
 		local swing = math.sin(t * 1.35 + h.phase * 1.6)
 		local at = h.base * CFrame.Angles(0.17 + 0.11 * math.sin(t + h.phase), 0.54 * swing, 0)
@@ -227,15 +319,20 @@ local function update(r: any, t: number)
 	end
 	local pulse = 0.72 + 0.28 * math.cos(beat * math.pi * 2)
 	for led, c in r.led do
-		led.Color = Color3.new(c.R * pulse, c.G * pulse, c.B * pulse)
+		led.Color = if t<r.flash then r.tint else Color3.new(c.R * pulse, c.G * pulse, c.B * pulse)
 	end
 	for bar, size in r.bars do
 		bar.Size = UDim2.fromScale(
 			size.X.Scale,
-			0.13 + 0.68 * math.abs(math.sin(beat * 2 + bar.Position.X.Scale * 9))
+			0.055 + 0.28 * math.abs(math.sin(beat * 2 + bar.Position.X.Scale * 9))
 		)
 	end
+	if r.keyLight then
+		r.keyLight.Brightness=if t<r.flash then 1.4 else 0
+		if r.tint then r.keyLight.Color=r.tint end
+	end
 	for _, lamp in r.par do
+		lamp.Color=if t<r.flash then r.tint else Color3.fromHex("FFCF98")
 		lamp.Brightness = if t < r.flash then 1.65 else 0.85 + 0.28 * pulse
 	end
 end
@@ -270,8 +367,18 @@ Run.Heartbeat:Connect(function()
 		if not plot.Parent or plot:GetAttribute("IsConcertActive") ~= true then
 			clear(plot)
 		else
+			local deadline = plot:GetAttribute("ConcertEndTime")
+			if typeof(deadline) == "number" then
+				local now = World:GetServerTimeNow()
+				r.peak = deadline - now < 4
+					or ((plot:GetAttribute("FeverUntil") :: number?) or 0) > now
+				for _, beam in r.dome do
+					beam.Enabled = r.peak and not World:GetAttribute("LightMode")
+				end
+			end
 			update(r, t)
 		end
 	end
 end)
 return Effects
+

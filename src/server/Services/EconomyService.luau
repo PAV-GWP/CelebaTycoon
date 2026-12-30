@@ -1,4 +1,5 @@
 --!strict
+local CommerceRules = require(script.Parent.CommerceRules)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +20,7 @@ local PlotService = require(script.Parent.PlotService)
 local QuestService = require(script.Parent.QuestService)
 
 local EconomyService = {}
+local fanBoughtAt: {[Player]:number} = {}
 local prBoostReadyAt: { [Player]: number } = {}
 local concertCooldownProvider: ((player: Player) -> number)? = nil
 local serverHypeEndsAt = 0
@@ -34,12 +36,15 @@ function EconomyService.SetConcertCooldownProvider(provider: (player: Player) ->
 	concertCooldownProvider = provider
 end
 
-function EconomyService.GetExternalMult(): number
-	return EconomyMath.externalMult(
-		false,
-		os.time() < serverHypeEndsAt,
-		EconomyConfig.ExternalMultCap
-	)
+function EconomyService.FanMult():number
+ return if os.time()<serverHypeEndsAt then 2 else 1
+end
+
+function EconomyService.GetExternalMult(profile:any?): number
+ local now=os.time()
+ local giant=(ReplicatedStorage:GetAttribute("GiantUntil") or 0)>now
+ return EconomyMath.externalMult(false,now<serverHypeEndsAt,EconomyConfig.ExternalMultCap)
+  *(if giant then 1.5 else 1)*(if profile then CommerceRules.mult(profile,now,false) else 1)
 end
 
 function EconomyService.GetUpgradeBonus(
@@ -55,22 +60,30 @@ function EconomyService.GetUpgradeBonus(
 end
 
 function EconomyService.GetNextGoalCost(profile: DataService.PlayerProfile): number
-	for _, celeb in CelebConfig.List do
-		if not profile.OwnedCelebs[celeb.Id] then
-			return celeb.ContractPrice
-		end
-	end
-	-- После открытия всех артистов ориентир — следующий доступный апгрейд или база.
-	for _, upgradeId in UpgradeConfig.Order do
-		local def = UpgradeConfig.ById[upgradeId]
-		local current = profile.Upgrades[upgradeId]
-		if current < def.MaxLevel then
-			return def.Prices[current + 1]
-		end
-	end
-	return 100000
+ local stage=profile.Upgrades.Stage
+ local item=UpgradeConfig.StageStatus(profile.Upgrades).NextItem
+ local goal=if item then UpgradeConfig.ById[item.Branch].Prices[item.Level] else nil
+ if goal==0 then
+  local stageStatus=UpgradeConfig.StageStatus(profile.Upgrades)
+  for _,row in stageStatus.Targets do
+   local cost=UpgradeConfig.ById[row.Branch].Prices[profile.Upgrades[row.Branch]+1]
+   if cost and cost>0 and (goal==0 or cost<goal) and profile.Upgrades[row.Branch]<row.Level then goal=cost end
+  end
+ end
+ for _,celeb in CelebConfig.List do
+  if not profile.OwnedCelebs[celeb.Id] and profile.ManagerLevel>=celeb.Requirements.ManagerLevel then
+   local eligible=true
+   for _,k in UpgradeConfig.Order do
+    if profile.Upgrades[k]<((celeb.Requirements :: any)[k] or 0) then eligible=false;break end
+   end
+   if eligible and (not goal or goal<=0 or celeb.ContractPrice<goal) then goal=celeb.ContractPrice end
+  end
+ end
+ return math.max(100,goal or UpgradeConfig.ById.Stage.Prices[stage]*.25)
+
 end
 
+EconomyService.GetNextGoalPrice=EconomyService.GetNextGoalCost
 local function music(
 	profile: DataService.PlayerProfile,
 	span: number,
@@ -87,20 +100,57 @@ local function music(
 		profile,
 		CelebConfig,
 		bonus,
-		if offline then 1 else EconomyService.GetExternalMult(),
+		if offline then CommerceRules.mult(profile,os.time(),true) else EconomyService.GetExternalMult(profile),
 		os.time(),
 		span,
 		if offline then EconomyConfig.OfflineEfficiency else 1,
-		cap
+		cap,
+ UpgradeConfig.StageIncome(profile.Upgrades.Stage),
+ if offline then 1 else EconomyService.FanMult()
 	)
 end
+-- The reference quote and concert booking use the exact same price path.
+function EconomyService.ShowQuote(profile:any,def:any,attendance:number,program:number,combo:number):number
+ local lvl=LevelService.GetLevelDef(profile)
+ local ticket=EconomyMath.ticket(def.BaseArtistTicket,profile.Upgrades.Stage,
+  EconomyService.GetUpgradeBonus(profile,"Stage"),EconomyService.GetUpgradeBonus(profile,"MicSound"))
+ local perks=1+.1*(lvl.ConcertBonus+lvl.GlobalBonus+EconomyService.GetUpgradeBonus(profile,"Cars"))
+ return EconomyMath.showPay(attendance,ticket,combo,program,perks*CelebConfig.RoleBonuses[def.Role].ConcertPayoutMult
+  *EconomyService.GetExternalMult(profile)*CommerceRules.showMult(profile))
+end
+function EconomyService.GetReferenceNeed(profile:any):number
+ local u=profile.Upgrades
+ local item=UpgradeConfig.StageStatus(u).NextItem
+ local nextCost=if item then UpgradeConfig.ById[item.Branch].Prices[item.Level] else 0
+ local price=EconomyMath.fanPrice(u.FanCapacity or 0)
+ local need=math.max(nextCost,if EconomyMath.isFinite(3*price) then 3*price else 0)
+ for _,def in CelebConfig.List do
+  if not profile.OwnedCelebs[def.Id] and profile.ManagerLevel>=def.Requirements.ManagerLevel then
+   local eligible=true
+   for _,k in UpgradeConfig.Order do
+    if u[k]<((def.Requirements :: any)[k] or 0) then eligible=false; break end
+   end
+   if eligible then need=math.max(need,def.ContractPrice); break end
+  end
+ end
+ local def=profile.ActiveStageCeleb and CelebConfig.ById[profile.ActiveStageCeleb]
+ local rate=music(profile,0,false,0).Rate
+ if def and profile.OwnedCelebs[def.Id] then
+  -- Sustainable Cash program at neutral rhythm, never price in a hypothetical perfect run.
+  rate+=EconomyService.ShowQuote(profile,def,EconomyMath.fanCapacity(u.FanCapacity or 0),EconomyConfig.ConcertPrograms.Cash.CashMult,1)
+   /(EconomyConfig.ConcertDurationSec+EconomyConfig.ConcertCooldownAfterEndSec)
+ end
+ return math.max(need,math.floor(180*rate))
+end
+
 function EconomyService.MusicAction(player: Player, op: string, id: string, index: number)
 	local session = DataService.GetSession(player)
 	if
 		session
 		and (op ~= "Upgrade" or session.Profile.OwnedCelebs.twelve_twelve ~= nil)
-		and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time())
+		and Streaming.action(session.Profile, CelebConfig.ById, op, id, index, os.time(), EconomyService.FanMult(), if op=="Promote" then music(session.Profile,0,false,0) else nil)
 	then
+		PlotService.ApplyProfileVisuals(player, session.Profile)
 		LevelService.SyncLeaderstats(player, session.Profile)
 		EconomyService.PushState(player, true)
 	end
@@ -110,9 +160,20 @@ function EconomyService.BuildClientSnapshot(session: DataService.SessionRecord)
 	local profile = session.Profile
 	local stats = music(profile, 0, false, 0)
 	local nextGoal = EconomyService.GetNextGoalCost(profile)
+	local seconds: {[string]:number} = {}
+	for id in profile.OwnedCelebs do
+		local def = CelebConfig.ById[id]
+		seconds[id]=CommerceRules.duration(profile,EconomyMath.studioDurationSec(def.StudioDurationSec,CelebConfig.RoleBonuses[def.Role].StudioDurationMult,LevelService.GetLevelDef(profile).StudioSpeedBonus))
+	end
 	return {
+		RecordSeconds = seconds,
+  DailyRewards=profile.DailyRewards, Passes=profile.Passes, FriendBonusPercent=profile.FriendBonusPercent,
+  Automation=profile.Automation, AutoUpgrade=profile.AutoUpgrade, Boosts=profile.Boosts, StarterPurchased=profile.StarterPurchased, GroupClaimed=profile.GroupClaimed,
+  StudioSlots=Streaming.capacity(profile),
 		Version = session.SyncVersion,
 		Music = stats,
+		Career = profile.Career,
+		Stars = next(profile.ClaimedCodexRewards or {}) ~= nil,
 		Cash = math.floor(profile.Cash),
 		TotalEarned = math.floor(profile.TotalEarned),
 		RegisterCash = math.floor(profile.RegisterCash),
@@ -183,13 +244,13 @@ function EconomyService.ApplyOfflineIncomeOnJoin(player: Player)
 	if elapsed <= 0 then
 		return
 	end
-	local duration = math.min(elapsed, LevelService.GetLevelDef(profile).OfflineCapHours * 3600)
+	local duration = math.min(elapsed, (LevelService.GetLevelDef(profile).OfflineCapHours + (if profile.Passes.VIP then 2 else 0)) * 3600)
 	local cap = math.max(
 		EconomyConfig.OfflineMinCapCash,
 		math.floor(EconomyService.GetNextGoalCost(profile) * EconomyConfig.OfflineGoalCapFraction)
 	)
 	local gained =
-		music(profile, duration, true, math.max(0, cap - profile.PendingOfflineCash)).Paid
+		music(profile, duration, true, math.max(0, cap * CommerceRules.mult(profile,os.time(),true) - profile.PendingOfflineCash)).Paid
 	if gained > 0 then
 		profile.PendingOfflineCash += gained
 		if profile.PendingOfflineCash >= EconomyConfig.OfflineMinNotifyCash then
@@ -299,6 +360,30 @@ function EconomyService.CollectRegister(player: Player, requireDistance: boolean
 	return true
 end
 
+function EconomyService.BuyFanCapacity(player:Player):(boolean,string?)
+ local session=DataService.GetSession(player)
+ local plot=PlotService.GetPlot(player)
+ if not session or not plot or plot.Model:GetAttribute("OwnerUserId")~=player.UserId then return false,"NoPlot" end
+ local board=plot.Model:FindFirstChild("FanCapacityBoard")
+ local screen=board and board:FindFirstChild("Screen",true)
+ local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+ if not screen or not screen:IsA("BasePart") or not root or not root:IsA("BasePart") or (root.Position-screen.Position).Magnitude>14 then return false,"TooFar" end
+ local now=os.clock()
+ if now-(fanBoughtAt[player] or -math.huge)<.16 then return false,"Cooldown" end
+ fanBoughtAt[player]=now
+ local profile=session.Profile
+ local n=EconomyMath.fanLevel(profile.Upgrades.FanCapacity)
+ local price=EconomyMath.fanPrice(n)
+ if not EconomyMath.isFinite(price) then return false,"NumberLimit" end
+ if profile.Cash<price then return false,"InsufficientCash" end
+ profile.Cash-=price
+ profile.Upgrades.FanCapacity=n+1
+ PlotService.UpdateFans(player,profile)
+ LevelService.SyncLeaderstats(player,profile)
+ EconomyService.PushState(player,true)
+ return true,nil
+end
+
 function EconomyService.BuyUpgrade(
 	player: Player,
 	upgradeId: UpgradeConfig.UpgradeId
@@ -347,7 +432,7 @@ function EconomyService.BuyUpgrade(
 	if upgradeId == "Stage" and profile.OnboardingStep == 4 then
 		profile.OnboardingStep = 5
 	end
-	local xpGain = if price == 0 then 0 else EconomyConfig.XpPerUpgradeLevel * nextLvl
+	local xpGain = if price == 0 then 0 else EconomyConfig.XpPerUpgradeLevel * nextLvl * UpgradeConfig.StageXP(nextLvl)
 	local leveled = LevelService.AddXp(player, profile, xpGain)
 	PlotService.ApplyProfileVisuals(player, profile)
 	if leveled then
@@ -383,7 +468,7 @@ function EconomyService.BuyPrBoost(player: Player): boolean
 
 	profile.Cash -= cost
 	prBoostReadyAt[player] = now + EconomyConfig.PrBoostCooldownSec
-	profile.OwnedCelebs[activeId].Listeners += EconomyConfig.PrBoostListenersReward
+	profile.OwnedCelebs[activeId].Listeners += EconomyConfig.PrBoostListenersReward * EconomyService.FanMult()
 	local leveled = LevelService.AddXp(player, profile, EconomyConfig.PrBoostXpReward)
 	EconomyService.Notify(player, "NOTIFY_PR_BOOST")
 	if leveled then
@@ -426,8 +511,7 @@ function EconomyService.SetCustomization(
 	if not colorDef or not themeDef then
 		return false
 	end
-	if colorDef.RequiresVip then
-		-- В P0 VIP не подключён
+	if colorDef.RequiresVip and not profile.Passes.VIP then
 		return false
 	end
 	if profile.ManagerLevel < themeDef.RequiredLevel then
@@ -444,7 +528,8 @@ function EconomyService.UpdateSettings(
 	player: Player,
 	musicVol: number,
 	sfxVol: number,
-	lang: "RU" | "EN"
+	lang: "RU" | "EN",
+	muted: boolean?
 ): boolean
 	local session = DataService.GetSession(player)
 	if not session then
@@ -454,6 +539,9 @@ function EconomyService.UpdateSettings(
 	profile.Settings.MusicVolume = musicVol
 	profile.Settings.SfxVolume = sfxVol
 	profile.Settings.Language = lang
+	if muted ~= nil then
+		profile.Settings.Muted = muted
+	end
 	EconomyService.PushState(player, true)
 	return true
 end
@@ -461,12 +549,14 @@ end
 function EconomyService.ActivateServerHype(durationSec: number)
 	local now = os.time()
 	serverHypeEndsAt = math.max(serverHypeEndsAt, now) + math.max(60, durationSec)
+ ReplicatedStorage:SetAttribute("ServerHypeUntil",serverHypeEndsAt)
 	for _, player in Players:GetPlayers() do
 		EconomyService.PushState(player, true)
 	end
 end
 
 function EconomyService.ClearPlayer(player: Player)
+	fanBoughtAt[player] = nil
 	prBoostReadyAt[player] = nil
 end
 

@@ -24,16 +24,10 @@ function Dusk.tune(part: Instance)
 end
 
 function Dusk.install(lighting: Lighting)
-	pcall(function()
-		(lighting :: any).Technology = (Enum :: any).LightingTechnology.Future
-	end)
-	pcall(function()
-		(lighting :: any).LightingStyle = Enum.LightingStyle.Realistic
-	end)
-	lighting.ClockTime, lighting.GeographicLatitude, lighting.Brightness = 18.15, 28, 1.65
-	lighting.Ambient, lighting.OutdoorAmbient = C(62, 58, 86), C(96, 90, 122)
-	lighting.ColorShift_Top, lighting.ColorShift_Bottom = C(235, 165, 195), C(58, 52, 85)
-	lighting.ExposureCompensation = -0.15
+	lighting.ClockTime, lighting.GeographicLatitude, lighting.Brightness = 17.45, 28, 2.15
+	lighting.Ambient, lighting.OutdoorAmbient = C(98, 92, 134), C(132, 122, 158)
+	lighting.ColorShift_Top, lighting.ColorShift_Bottom = C(255, 185, 210), C(95, 86, 130)
+	lighting.ExposureCompensation = 0.05
 	lighting.EnvironmentDiffuseScale, lighting.EnvironmentSpecularScale = 0.65, 0.45
 	lighting.GlobalShadows = true
 	for _, child in lighting:GetChildren() do
@@ -49,18 +43,14 @@ function Dusk.install(lighting: Lighting)
 	end
 	local sky = Instance.new("Sky")
 	sky.Name = "CelebaTwilight"
-	sky.SkyboxBk, sky.SkyboxDn, sky.SkyboxFt =
-		"rbxassetid://264908339", "rbxassetid://264907909", "rbxassetid://264909420"
-	sky.SkyboxLf, sky.SkyboxRt, sky.SkyboxUp =
-		"rbxassetid://264909758", "rbxassetid://264908886", "rbxassetid://264907379"
-	sky.CelestialBodiesShown, sky.StarCount, sky.Parent = false, 0, lighting
+	sky.CelestialBodiesShown, sky.StarCount, sky.Parent = true, 0, lighting
 	local atm = Instance.new("Atmosphere")
-	atm.Name, atm.Density, atm.Offset = "CelebaAtmosphere", 0.18, 0.2
+	atm.Name, atm.Density, atm.Offset = "CelebaAtmosphere", 0.16, 0.28
 	atm.Color, atm.Decay, atm.Glare, atm.Haze, atm.Parent =
-		C(195, 155, 200), C(92, 72, 130), 0.15, 0.9, lighting
+		C(245, 190, 215), C(135, 105, 175), 0.30, 1.2, lighting
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name, bloom.Intensity, bloom.Size, bloom.Threshold, bloom.Parent =
-		"CelebaBloom", 0.14, 14, 1.85, lighting
+		"CelebaBloom", 0.18, 16, 1.65, lighting
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name, cc.Brightness, cc.Contrast, cc.Saturation, cc.TintColor, cc.Parent =
 		"CelebaColor", 0, 0.08, 0.12, C(248, 242, 255), lighting

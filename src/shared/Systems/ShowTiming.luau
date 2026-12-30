@@ -1,33 +1,45 @@
 --!strict
-local Timing = {}
-Timing.Cooldown = 1.25
-Timing.Duration = 25
-
-function Timing.cap(micLevel: number): number
-	return ({ 1.6, 1.9, 2.25, 2.6, 3 })[math.clamp(math.floor(micLevel), 1, 5)]
+local Timing = { Duration = 25, Cooldown = 0.19, InputWindow = 0.35 }
+export type Cue = {Time:number, Lane:number, Kind:"Normal"|"Gold"|"Long"}
+function Timing.cap(micLevel:number): number
+	return if micLevel<=5 then ({1.6,1.9,2.25,2.6,3})[math.clamp(math.floor(micLevel),1,5)] else 3+math.clamp(math.floor(micLevel)-5,0,10)*.06
 end
-
--- The integral of an accelerating speed drives one continuous left-right runner.
-function Timing.sample(elapsed: number, lights: number, seed: number): (number, number, number)
-	local t = math.clamp(elapsed, 0, Timing.Duration)
-	local phase = (0.66 * t * (1 + 0.175 * t / Timing.Duration)) % 2
-	local runner = if phase <= 1 then phase else 2 - phase
-	local center = 0.5 + 0.235 * math.sin(0.83 * t + seed * 0.319) + 0.05 * math.sin(1.69 * t)
-	local width = 0.08 + 0.015 * (math.clamp(math.floor(lights), 1, 5) - 1)
-	return runner, center, width
+function Timing.chart(seed:number, lanes:number): {Cue}
+	assert(lanes==3 or lanes==4)
+	local state = seed % 2147483646 + 1
+	local function roll(n:number)
+		state = state * 48271 % 2147483647
+		return state % n
+	end
+	local notes:{Cue} = {}
+	local t, last = 2.35, 0
+	while t <= 24.5 do
+		local i = #notes + 1
+		local lane = if last == 0 then 1 + roll(lanes) else 1 + (last + roll(lanes-1)) % lanes
+		local kind:"Normal"|"Gold"|"Long" = if i%5==0 then "Gold" elseif lanes==4 and i%4==0 then "Long" else "Normal"
+		table.insert(notes,{Time=t,Lane=lane,Kind=kind})
+		last=lane
+		local gap = if t<8 then 1.35 elseif t<17 then 1.02 else 0.83
+		t += gap * (if lanes==3 then 1.14 else 0.82) + (roll(3)-1)*0.05
+	end
+	return notes
 end
-
-function Timing.resolve(
-	elapsed: number,
-	lights: number,
-	seed: number,
-	hype: number,
-	maximum: number
-): (string, number)
-	local runner, center, width = Timing.sample(elapsed, lights, seed)
-	local error = math.abs(runner - center)
-	local hit = if error <= width * 0.5 then "Perfect" elseif error <= 0.13 then "Good" else "Miss"
-	local delta = if hit == "Perfect" then 0.4 elseif hit == "Good" then 0.2 else -0.15
-	return hit, math.round(math.clamp(hype + delta, 1, maximum) * 100) / 100
+function Timing.nearest(t:number, chart:{Cue}, lane:number?): (number,number)
+	local best, distance = 0, math.huge
+	for i,cue in chart do
+		local d=math.abs(t-cue.Time)
+		if (not lane or lane==cue.Lane) and d<distance then
+			best, distance=i,d
+		end
+	end
+	return best,distance
+end
+function Timing.width(lights:number):number
+	return .16+.02*math.clamp(lights,0,5)
+end
+function Timing.judge(delta:number,lights:number,lanes:number):string
+	local help=if lanes==3 then .035 else 0
+	if math.abs(delta)<=Timing.width(lights)*.5+help then return "Perfect" end
+	return if math.abs(delta)<=.215+help then "Good" else "Miss"
 end
 return Timing

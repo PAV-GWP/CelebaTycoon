@@ -1,4 +1,5 @@
 --!strict
+local Brand=require(game:GetService("ReplicatedStorage").Shared.Config.BrandConfig)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6,6 +7,8 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage.Shared
+local CelebConfig=require(Shared.Config.CelebConfig)
+local Streaming=require(script.Services.Streaming)
 local LevelConfig = require(Shared.Config.LevelConfig)
 local Remotes = require(Shared.Net.Remotes)
 
@@ -66,20 +69,33 @@ PlotService.BindWorldPromptHandlers(function(player: Player, trashId: string)
 		EconomyService.ClearTrash(player, trashId)
 	end
 end, function(player: Player)
-	if
-		RateLimiter.Consume(player, Remotes.C2S.StartConcert, 1) and DataService.CanMutate(player)
-	then
-		ConcertService.StartConcert(player, "Cash")
-	end
-end, function(player: Player)
 	if DataService.CanMutate(player) then
 		EconomyService.CollectRegister(player, false)
 	end
-end)
+end, EconomyService.BuyFanCapacity)
 
+require(script.Systems.StageFactory).Init()
+require(script.Systems.StudioFactory).Init()
+require(script.Systems.EquipmentFactory).Init()
+require(script.Systems.CarFactory).Init()
+-- Apply the brand only to explicitly tagged, authored captions.
+for _,container in {workspace:WaitForChild("CelebaCityDecor"),ReplicatedStorage:WaitForChild("CustomAssets")} do
+ for _,v in container:GetDescendants() do
+  if v:IsA("TextLabel") then
+   local key=v:GetAttribute("MusicBrandKey")
+   local name=if key then (Brand::any)[key] else nil
+   if name then v.Text=if v:GetAttribute("MusicStars") then "★  "..name.."  ★" else name end
+  end
+ end
+end
 WorldService.Init()
 PlotService.Init()
 MonetizationService.Init()
+require(script.Services.FortuneWheelService).Init()
+require(script.Services.MobilityService).Init()
+require(script.Services.AutomationService).Init()
+require(script.Services.PlazaHub).Init()
+require(script.Services.ObbyService).Init()
 DataService.StartAutoSave()
 DataService.BindShutdown()
 EconomyService.StartPassiveLoop()
@@ -99,6 +115,9 @@ local function bind(remoteName: string, handler: (player: Player, ...unknown) ->
 	end)
 end
 
+local career = require(script.Services.Career)
+career.start(c2s.Career)
+bind(Remotes.C2S.Career, career.request)
 bind(Remotes.C2S.ClearTrash, function(player: Player, rawTrashId: unknown)
 	local trashId = Validation.IsTrashId(rawTrashId)
 	if trashId then
@@ -128,7 +147,7 @@ bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown,
 	local index = Validation.IsPositiveInt(slot)
 	if
 		index
-		and index <= 5
+		and index <= (if op=="Upgrade" then #Streaming.Prices else CelebConfig.MaxTracksPerCeleb)
 		and type(id) == "string"
 		and #id <= 32
 		and (op == "Upgrade" or op == "Drop" or op == "Promote")
@@ -169,12 +188,18 @@ end)
 
 bind(
 	Remotes.C2S.UpdateSettings,
-	function(player: Player, rawMusic: unknown, rawSfx: unknown, rawLang: unknown)
+	function(player: Player, rawMusic: unknown, rawSfx: unknown, rawLang: unknown, muted: unknown)
 		local music = Validation.IsVolume(rawMusic)
 		local sfx = Validation.IsVolume(rawSfx)
 		local lang = Validation.IsLang(rawLang)
 		if music and sfx and lang then
-			EconomyService.UpdateSettings(player, music, sfx, lang)
+			EconomyService.UpdateSettings(
+				player,
+				music,
+				sfx,
+				lang,
+				if typeof(muted) == "boolean" then muted else nil
+			)
 		end
 	end
 )
@@ -184,10 +209,11 @@ bind(Remotes.C2S.StartConcert, function(player: Player, rawProgram: unknown)
 	ConcertService.StartConcert(player, program)
 end)
 
-bind(Remotes.C2S.ConcertHit, function(player: Player, rawConcertId: unknown)
+bind(Remotes.C2S.ConcertHit, function(player: Player, rawConcertId: unknown, rawLane: unknown, rawNote: unknown)
 	local id = Validation.IsPositiveInt(rawConcertId)
-	if id then
-		ConcertService.Hit(player, id)
+	local lane, note = Validation.IsPositiveInt(rawLane), Validation.IsPositiveInt(rawNote)
+	if id and lane and note then
+		ConcertService.Hit(player, id, lane, note)
 	end
 end)
 bind(Remotes.C2S.ClaimConcertGuest, function(player: Player, rawConcertId: unknown)
@@ -197,6 +223,7 @@ bind(Remotes.C2S.ClaimConcertGuest, function(player: Player, rawConcertId: unkno
 	end
 end)
 bind(Remotes.C2S.ClaimCodexReward, function(player: Player, rawFanId: unknown)
+	if rawFanId=="All" then FanCodexService.ClaimAll(player); return end
 	local fanId = Validation.IsFanCodexId(rawFanId)
 	if fanId then
 		FanCodexService.ClaimReward(player, fanId)
@@ -212,21 +239,75 @@ local function grantStudioTestResources(player: Player)
 		return
 	end
 	local session = DataService.GetSession(player)
-	if not session then
+	if not session or not session.UseMock or player:GetAttribute("StudioTestResourcesGranted") then
 		return
 	end
+	player:SetAttribute("StudioTestResourcesGranted", true)
 	local p = session.Profile
-	p.Cash += 50000000
-	p.TotalEarned += 50000000
+	p.Cash += 3000000000000
 	p.RegisterCash += 100000
-	LevelService.AddXp(player, p, 100000)
-	PlotService.ApplyProfileVisuals(player, p)
-	EconomyService.PushState(player, true)
-	print("[StudioTest] Granted +$50M, +$100K register, Lv.10 to", player.Name)
+	LevelService.AddXp(player, p, LevelConfig.List[LevelConfig.MaxLevel].XpRequired)
+	print("[StudioTest] Granted $3T and full manager XP to", player.Name)
 end
 
+local function pushStudioTestResources(player: Player)
+	grantStudioTestResources(player)
+	local session = DataService.GetSession(player)
+	if session and session.UseMock then
+		EconomyService.PushState(player, true)
+	end
+end
+
+-- Local preview only. Never write preview progression to a real player's data.
+local function previewArena(player:Player)
+ if not RunService:IsStudio() or not DataService.IsMockMode() then return end
+ local session=DataService.GetSession(player)
+ if not session or not session.UseMock or player:GetAttribute("PreviewArenaGranted") then return end
+ local plot=PlotService.GetPlot(player)
+ if not plot or plot.Model:GetAttribute("IsConcertActive") then return end
+ player:SetAttribute("PreviewArenaGranted",true)
+ local p=session.Profile
+ grantStudioTestResources(player)
+ local upgrades=require(Shared.Config.UpgradeConfig)
+ for _,key in upgrades.Order do p.Upgrades[key]=upgrades.ById[key].MaxLevel end
+ for _,id in require(Shared.Config.EconomyConfig).TrashIds do p.TrashCleared[id]=true end
+ local artists=require(Shared.Config.CelebConfig)
+ p.Career.Seen=true;p.OnboardingStep=5
+ local head=artists.Order[#artists.Order]
+ for _,id in artists.Order do
+   local artist=p.OwnedCelebs[id] or {State="Ads",TracksReleased=0,Listeners=0}
+   if artist.State=="OnStage" then artist.State="Ads" end
+   artist.Listeners=math.max(artist.Listeners or 0,200000)
+   if id==head then
+    artist.State="OnStage";artist.StudioSlot=nil;artist.StudioFinishTime=nil;artist.StudioRemainingSec=nil
+    p.Career.Campaigns[id]=nil
+   end
+   p.OwnedCelebs[id]=artist
+ end
+ p.ActiveStageCeleb=head
+ local streaming=require(script.Services.Streaming)
+ p.Music=streaming.restore(p.Music,p.OwnedCelebs,os.time())
+ p.Music.Cooldown=0
+ streaming.restoreSeats(p,os.time())
+ PlotService.ApplyProfileVisuals(player,p)
+ EconomyService.PushState(player,true)
+end
 if RunService:IsStudio() then
-	local cmd = Instance.new("TextChatCommand")
+ local previewKey=Instance.new("RemoteEvent")
+ previewKey.Name="StudioLocalArena"
+ previewKey.OnServerEvent:Connect(function(player)
+  if player:GetAttribute("StudioTestResourcesGranted")==true and not player:GetAttribute("PreviewArenaGranted") then
+   previewArena(player)
+  end
+ end)
+ previewKey.Parent=ReplicatedStorage
+ local preview=Instance.new("TextChatCommand")
+ preview.Name="StudioArenaPreview";preview.PrimaryAlias="/arena15";preview.Parent=TextChatService
+ preview.Triggered:Connect(function(src)
+  local pl=Players:GetPlayerByUserId(src.UserId)
+  if pl then previewArena(pl) end
+ end)
+ local cmd = Instance.new("TextChatCommand")
 	cmd.Name = "StudioRichCommand"
 	cmd.PrimaryAlias = "/rich"
 	cmd.SecondaryAlias = "/testrich"
@@ -234,17 +315,31 @@ if RunService:IsStudio() then
 	cmd.Triggered:Connect(function(textSource: TextSource)
 		local player = Players:GetPlayerByUserId(textSource.UserId)
 		if player then
-			grantStudioTestResources(player)
+			pushStudioTestResources(player)
 		end
 	end)
 end
 
+-- PlayerAdded and the bootstrap snapshot can contain the same instance.
+local joining: { [Player]: { RBXScriptConnection } } = {}
 local function onPlayerAdded(player: Player)
+	if joining[player] or not player:IsDescendantOf(Players) then
+		return
+	end
+	local links: { RBXScriptConnection } = {}
+	joining[player] = links
+	links[1] = player.CharacterAdded:Connect(function(char: Model)
+		onCharacterAdded(player, char)
+	end)
+	PlotService.AssignPlot(player)
+	if player.Character then
+		onCharacterAdded(player, player.Character)
+	end
 	if RunService:IsStudio() then
-		player.Chatted:Connect(function(msg: string)
+		links[2] = player.Chatted:Connect(function(msg: string)
 			local norm = string.gsub(string.lower(msg), "%s+", "")
-			if norm == "/rich" or norm == "/testrich" then
-				grantStudioTestResources(player)
+			if norm=="/arena15" then previewArena(player) elseif norm == "/rich" or norm == "/testrich" then
+				pushStudioTestResources(player)
 			end
 		end)
 	end
@@ -253,44 +348,54 @@ local function onPlayerAdded(player: Player)
 	if cooldown > 0 then
 		task.wait(cooldown)
 	end
-	if not player:IsDescendantOf(Players) then
+	if joining[player] ~= links or not player:IsDescendantOf(Players) then
 		return
 	end
-
 	local session = DataService.LoadPlayer(player)
 	if not session then
+		PlotService.ReleasePlot(player)
 		warn("[Server] Could not load profile for", player.UserId)
 		return
 	end
 
-	PlotService.AssignPlot(player)
+	if joining[player] ~= links or not player:IsDescendantOf(Players) then
+		DataService.SavePlayer(player, true)
+		return
+	end
 	MonetizationService.CheckPlayerPasses(player)
+	if joining[player] ~= links then
+		return
+	end
 	CelebService.ResolveOfflineStudio(player)
 	EconomyService.ApplyOfflineIncomeOnJoin(player)
+	if RunService:IsStudio() and script:GetAttribute("StudioAutoTestResources") == true then
+		grantStudioTestResources(player)
+	end
 	LevelService.SyncLeaderstats(player, session.Profile)
 	PlotService.ApplyProfileVisuals(player, session.Profile)
 	EconomyService.PushState(player, true)
-
-	player.CharacterAdded:Connect(function(char: Model)
-		onCharacterAdded(player, char)
-	end)
-	if player.Character then
-		task.spawn(onCharacterAdded, player, player.Character)
-	end
 end
 
+Players.PlayerRemoving:Connect(function(player: Player)
+	local links = joining[player]
+	joining[player] = nil
+	if links then
+		for _, c in links do
+			c:Disconnect()
+		end
+	end
+	ConcertService.ClearPlayer(player)
+	PlotService.ReleasePlot(player)
+	DataService.SavePlayer(player, true)
+	EconomyService.ClearPlayer(player)
+	RateLimiter.ClearPlayer(player)
+end)
+
+-- Resolve ProfileStore before parallel joins can observe a half-initialized store.
+DataService.IsMockMode()
 Players.PlayerAdded:Connect(onPlayerAdded)
 for _, player in Players:GetPlayers() do
 	task.spawn(onPlayerAdded, player)
 end
-
-Players.PlayerRemoving:Connect(function(player: Player)
-	-- Сохраняем и отпускаем плот сразу до yield
-	ConcertService.ClearPlayer(player)
-	DataService.SavePlayer(player, true)
-	PlotService.ReleasePlot(player)
-	EconomyService.ClearPlayer(player)
-	RateLimiter.ClearPlayer(player)
-end)
 
 print("[CelebaTycoon] P0 server core started (mock=" .. tostring(DataService.IsMockMode()) .. ")")

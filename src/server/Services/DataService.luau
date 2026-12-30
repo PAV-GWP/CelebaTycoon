@@ -1,4 +1,6 @@
 --!strict
+local CommerceRules = require(script.Parent.CommerceRules)
+local Placement = require(game:GetService("ReplicatedStorage").Shared.Systems.Placement)
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -21,6 +23,7 @@ export type OwnedCelebData = {
 	State: CelebState,
 	TracksReleased: number,
 	StudioFinishTime: number?,
+ StudioSlot: number?,
 	StudioRemainingSec: number?,
 	Listeners: number,
 }
@@ -28,6 +31,7 @@ export type OwnedCelebData = {
 export type PlayerProfile = {
 	SchemaVersion: number,
 	Music: any,
+	Career: any,
 	Cash: number,
 	TotalEarned: number,
 	RegisterCash: number,
@@ -44,6 +48,7 @@ export type PlayerProfile = {
 		ThemeId: string,
 	},
 	Settings: {
+		Muted: boolean,
 		MusicVolume: number,
 		SfxVolume: number,
 		Language: "RU" | "EN",
@@ -51,6 +56,9 @@ export type PlayerProfile = {
 	LastLogoutTime: number,
 	PendingOfflineCash: number,
 	ProcessedReceipts: { string },
+ DailyRewards:any, Passes:any, GiftedPasses:any, PendingCommerce:any, Boosts:any,
+ ObbyEasyBestMs:number,ObbyHardBestMs:number,ObbyEasyRewardAt:number,ObbyHardRewardAt:number,ObbyBestMs:number,ObbyRewardAt:number,Potions:any, SpinCredits:number, LastFreeSpinAt:number, SkateOwned:boolean, SpeedBoostUntil:number,
+ Automation:any, FriendBonusPercent:number, AutoUpgrade:boolean, StarterPurchased:boolean, GroupClaimed:boolean, Guest:boolean, FinishCredits:number, CasePerks:any,
 	UnlockedFans: { [string]: boolean },
 	ClaimedCodexRewards: { [string]: boolean },
 }
@@ -95,6 +103,7 @@ end
 local function createDefaultProfile(): PlayerProfile
 	return {
 		SchemaVersion = EconomyConfig.SchemaVersion,
+		Career = { Items = {}, FreeDecor = {}, Campaigns = {}, Seen = false },
 		Music = Streaming.restore(nil, {}, os.time()),
 		Cash = 0,
 		TotalEarned = 0,
@@ -105,6 +114,7 @@ local function createDefaultProfile(): PlayerProfile
 		OnboardingStep = 0,
 		TrashCleared = {},
 		Upgrades = {
+            FanCapacity = 0,
 			Stage = UpgradeConfig.ById.Stage.StartLevel,
 			MicSound = UpgradeConfig.ById.MicSound.StartLevel,
 			LightsFX = UpgradeConfig.ById.LightsFX.StartLevel,
@@ -118,13 +128,18 @@ local function createDefaultProfile(): PlayerProfile
 			ThemeId = CustomizationConfig.DefaultThemeId,
 		},
 		Settings = {
-			MusicVolume = 0.7,
+			Muted = false,
+			MusicVolume = 0.45,
 			SfxVolume = 0.8,
 			Language = "RU",
 		},
 		LastLogoutTime = 0,
 		PendingOfflineCash = 0,
 		ProcessedReceipts = {},
+ DailyRewards={LastClaimDay=0,Streak=0,Cycles=0}, Passes={}, GiftedPasses={}, PendingCommerce={}, Boosts={Cash=0,Streams=0,All=0},
+ ObbyEasyBestMs=0,ObbyHardBestMs=0,ObbyEasyRewardAt=0,ObbyHardRewardAt=0,ObbyBestMs=0,ObbyRewardAt=0,Potions={Speed=0,Cash2x=0,Streams2x=0,MegaAll2x=0},SpinCredits=0,LastFreeSpinAt=0,SkateOwned=false,SpeedBoostUntil=0,
+ Automation={AutoShow=false,AutoBeat=false,AutoStudio=false,Program="Cash"},
+ FriendBonusPercent=0, AutoUpgrade=false, StarterPurchased=false, GroupClaimed=false, Guest=false, FinishCredits=0, CasePerks={},
 		UnlockedFans = {},
 		ClaimedCodexRewards = {},
 	}
@@ -156,7 +171,12 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	clean.XP = EconomyMath.sanitizeAmount(raw.XP)
 	clean.ManagerLevel =
 		math.max(1, EconomyMath.sanitizeLevel(raw.ManagerLevel, LevelConfig.MaxLevel))
-	clean.OnboardingStep = EconomyMath.sanitizeLevel(raw.OnboardingStep, 5)
+	-- A formerly maxed manager may already have excess XP. Preserve progress and unlock
+ -- every new level their existing XP earns; claimed rewards remain unchanged.
+ while clean.ManagerLevel<LevelConfig.MaxLevel and clean.XP>=LevelConfig.List[clean.ManagerLevel+1].XpRequired do
+  clean.ManagerLevel+=1
+ end
+ clean.OnboardingStep = EconomyMath.sanitizeLevel(raw.OnboardingStep, 5)
 
 	if type(raw.ClaimedLevels) == "table" then
 		for k, v in raw.ClaimedLevels do
@@ -177,6 +197,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	end
 
 	if type(raw.Upgrades) == "table" then
+        clean.Upgrades.FanCapacity=EconomyMath.fanLevel(raw.Upgrades.FanCapacity)
 		for _, upgradeId in UpgradeConfig.Order do
 			local def = UpgradeConfig.ById[upgradeId]
 			local rawVal = raw.Upgrades[upgradeId]
@@ -226,6 +247,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 						CelebConfig.MaxTracksPerCeleb
 					),
 					StudioFinishTime = finishTime,
+     StudioSlot=if type(celebRaw.StudioSlot)=="number" then celebRaw.StudioSlot else nil,
 					StudioRemainingSec = remainingSec,
 					Listeners = EconomyMath.sanitizeAmount(celebRaw.Listeners),
 				}
@@ -237,7 +259,11 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		if validStageCeleb and validStageCeleb ~= raw.ActiveStageCeleb then
 			clean.OwnedCelebs[validStageCeleb].State = "Ads"
 		end
-		clean.OwnedCelebs[raw.ActiveStageCeleb].State = "OnStage"
+		local chosen=clean.OwnedCelebs[raw.ActiveStageCeleb]
+ if chosen.State=="Studio" and chosen.StudioFinishTime then
+ chosen.StudioRemainingSec=math.max(1,chosen.StudioFinishTime-os.time());chosen.StudioFinishTime=nil;chosen.StudioSlot=nil
+ end
+ chosen.State = "OnStage"
 		clean.ActiveStageCeleb = raw.ActiveStageCeleb
 	elseif validStageCeleb then
 		clean.ActiveStageCeleb = validStageCeleb
@@ -255,6 +281,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	end
 
 	if type(raw.Settings) == "table" then
+		clean.Settings.Muted = raw.Settings.Muted == true
 		if
 			type(raw.Settings.MusicVolume) == "number"
 			and EconomyMath.isFinite(raw.Settings.MusicVolume)
@@ -282,7 +309,102 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		clean.LastLogoutTime = math.min(math.floor(raw.LastLogoutTime), now)
 	end
 
-	clean.Music = Streaming.restore(raw.Music, clean.OwnedCelebs, now)
+	CommerceRules.restore(clean,raw,now)
+ clean.LastFreeSpinAt=math.min(now,EconomyMath.sanitizeAmount(raw.LastFreeSpinAt))
+ clean.ObbyBestMs=EconomyMath.sanitizeAmount(raw.ObbyBestMs)
+ if clean.ObbyBestMs<15000 or clean.ObbyBestMs>900000 then clean.ObbyBestMs=0 end
+ clean.ObbyRewardAt=math.min(now,EconomyMath.sanitizeAmount(raw.ObbyRewardAt))
+ for _,key in {"Easy","Hard"} do
+  local ms=EconomyMath.sanitizeAmount(raw["Obby"..key.."BestMs"])
+  ;(clean::any)["Obby"..key.."BestMs"]=if ms>=15000 and ms<=900000 then ms else 0
+  ;(clean::any)["Obby"..key.."RewardAt"]=math.min(now,EconomyMath.sanitizeAmount(raw["Obby"..key.."RewardAt"]))
+ end
+ clean.SpinCredits=EconomyMath.sanitizeAmount(raw.SpinCredits)
+ if type(raw.Potions)=="table" then
+  for k in clean.Potions do clean.Potions[k]=EconomyMath.sanitizeAmount(raw.Potions[k]) end
+ end
+ clean.SpeedBoostUntil=math.min(now+315360000,EconomyMath.sanitizeAmount(raw.SpeedBoostUntil))
+ clean.SkateOwned=raw.SkateOwned==true
+ if type(raw.Automation)=="table" then
+  for _,key in {"AutoShow","AutoBeat","AutoStudio"} do clean.Automation[key]=raw.Automation[key]==true end
+  if raw.Automation.Program=="Hype" or raw.Automation.Program=="XP" then clean.Automation.Program=raw.Automation.Program end
+ end
+ local cases=script.Parent:FindFirstChild("CaseService")
+ if cases and cases:IsA("ModuleScript") then
+  local extension=require(cases)
+  if extension.Restore then extension.Restore(clean,raw) end
+ end
+ Streaming.restoreSeats(clean,now)
+ clean.Music = Streaming.restore(raw.Music, clean.OwnedCelebs, now)
+	local savedCareer = if type(raw.Career) == "table" then raw.Career else {}
+	local c = clean.Career
+	c.Seen = savedCareer.Seen == true or clean.OnboardingStep > 0
+	c.NoFlight = savedCareer.NoFlight == true
+	c.Light = savedCareer.Light == true
+	if type(savedCareer.Items) == "table" then
+		for _, v in savedCareer.Items do
+			if #c.Items >= 16 then
+				break
+			end
+			if
+				type(v) == "table" and type(v.ItemId) == "string" and Placement.items[v.ItemId] ~= nil
+			then
+				local a: any = { ItemId = v.ItemId }
+    local variants={NeonStatue="Statue",LaserArch="Arch",GoldenPalm="Light",MythicStatue="Statue"}
+    if type(v.Variant)=="string" and variants[v.Variant]==v.ItemId and type(raw.CasePerks)=="table" and raw.CasePerks[v.Variant]==true then a.Variant=v.Variant end
+				if
+					type(v.LocalX) == "number"
+					and type(v.LocalZ) == "number"
+					and v.LocalX==v.LocalX and math.abs(v.LocalX) <= 58
+					and v.LocalZ==v.LocalZ and v.LocalZ >= -96 and v.LocalZ <= 36
+					and table.find({ 0, 90, 180, 270 }, v.RotY)
+				then
+					a.LocalX = v.LocalX
+					a.LocalZ = v.LocalZ
+					a.RotY = v.RotY
+				end
+				table.insert(c.Items, a)
+			end
+		end
+	end
+	local count = 0
+	for id, d in clean.OwnedCelebs do
+  if
+			type(savedCareer.PressUsed) == "table"
+			and savedCareer.PressUsed[id] == d.TracksReleased + 1
+		then
+			c.PressUsed = c.PressUsed or {}
+			c.PressUsed[id] = d.TracksReleased + 1
+		end
+		local v = if type(savedCareer.Campaigns) == "table" then savedCareer.Campaigns[id] else nil
+		if
+			count < #CelebConfig.List
+			and type(v) == "table"
+			and d.State == "Ads"
+			and type(v.Ends) == "number"
+			and v.Ends <= now + 60
+			and type(v.Slot) == "number"
+			and v.Slot >= 0
+			and v.Slot <= CelebConfig.MaxTracksPerCeleb
+			and table.find({ "Teaser", "Press", "Air" }, v.Goal)
+		then
+			c.Campaigns[id] = { Slot = v.Slot, Goal = v.Goal, Ends = v.Ends }
+			count += 1
+		end
+	end
+	if type(savedCareer.Tickets) == "string" and clean.OwnedCelebs[savedCareer.Tickets] then
+		c.Tickets = savedCareer.Tickets
+	end
+	if
+		type(savedCareer.Radio) == "table"
+		and clean.OwnedCelebs[savedCareer.Radio.Id]
+		and type(savedCareer.Radio.Ends) == "number"
+		and savedCareer.Radio.Ends > now
+		and savedCareer.Radio.Ends <= now + 120
+		and type(savedCareer.Radio.Slot) == "number"
+	then
+		c.Radio = savedCareer.Radio
+	end
 	clean.PendingOfflineCash = EconomyMath.sanitizeAmount(raw.PendingOfflineCash)
 
 	if type(raw.ProcessedReceipts) == "table" then
@@ -323,7 +445,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 
 	-- Legacy saves could spend the starter grant before hiring the first artist.
 	if
-		(tonumber(raw.SchemaVersion) or 0) < EconomyConfig.SchemaVersion
+		(tonumber(raw.SchemaVersion) or 0) < 3
 		and not clean.OwnedCelebs.twelve_twelve
 	then
 		local allGear = true
@@ -558,7 +680,7 @@ function DataService.LoadPlayer(player: Player): SessionRecord?
 	return record
 end
 
-function DataService.SavePlayer(player: Player, releaseLock: boolean): boolean
+local function saveUnlocked(player: Player, releaseLock: boolean): boolean
 	local session = sessions[player]
 	if not session or not session.Loaded or session.SessionLost then
 		return false
@@ -600,9 +722,9 @@ function DataService.SavePlayer(player: Player, releaseLock: boolean): boolean
 	local ok, err = pcall(function()
 		store:UpdateAsync(key, function(oldValue: any)
 			if
-				type(oldValue) == "table"
-				and oldValue.SessionLock
-				and oldValue.SessionLock.LockId ~= session.LockId
+				type(oldValue) ~= "table"
+    or not oldValue.SessionLock
+    or oldValue.SessionLock.LockId ~= session.LockId
 			then
 				lostLock = true
 				return nil
@@ -639,6 +761,38 @@ function DataService.SavePlayer(player: Player, releaseLock: boolean): boolean
 	return true
 end
 
+-- Serialise each profile's UpdateAsync calls; a stale autosave must never undo a receipt.
+local saving:{[Player]:boolean}={}
+function DataService.SavePlayer(player:Player,releaseLock:boolean):boolean
+ local before=sessions[player]
+ if not before then return false end
+ local deadline=os.clock()+20
+ while saving[player] do
+  if os.clock()>deadline then return false end
+  task.wait(.05)
+ end
+ if sessions[player]~=before then return false end
+ saving[player]=true
+ local ok,saved=pcall(saveUnlocked,player,releaseLock)
+ saving[player]=nil
+ if not ok then warn("[Save]",saved) end
+ return ok and saved==true
+end
+-- For delivery after a gift recipient left. Only touch an unlocked profile.
+-- Granting a permanent flag is idempotent even if the buyer's save must retry.
+function DataService.DeliverOfflineGift(uid:number,key:string):boolean
+ if not dataStore or globalMockMode or uid<=0 then return false end
+ local ok,result=pcall(function()
+  return (dataStore :: GlobalDataStore):UpdateAsync(getKey(uid),function(old:any)
+   if type(old)~="table" or old.SessionLock or type(old.Data)~="table" then return nil end
+   local p=old.Data
+   if type(p.GiftedPasses)~="table" then p.GiftedPasses={} end
+   p.GiftedPasses[key]=true
+   return old
+  end)
+ end)
+ return ok and type(result)=="table" and result.Data and result.Data.GiftedPasses[key]==true
+end
 function DataService.StartAutoSave()
 	task.spawn(function()
 		while true do

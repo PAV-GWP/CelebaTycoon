@@ -18,11 +18,11 @@ local LevelService = require(script.Parent.LevelService)
 local FanCodexService = {}
 local rng = Random.new()
 
-function FanCodexService.Pick(
+local function eligible(
 	profile: DataService.PlayerProfile,
 	hype: number,
 	rareOnly: boolean?
-): FanCodexConfig.FanCodexDef?
+): (any,number)
 	local stage = profile.Upgrades.Stage or 1
 	local celeb = profile.ActiveStageCeleb and CelebConfig.ById[profile.ActiveStageCeleb]
 	local assetKey = if celeb then celeb.CustomAssetName else ""
@@ -54,7 +54,12 @@ function FanCodexService.Pick(
 			table.insert(pool, { Def = def, Weight = weight })
 		end
 	end
-	if total == 0 then
+	return pool,total
+end
+
+function FanCodexService.Pick(profile:DataService.PlayerProfile,hype:number,rareOnly:boolean?): FanCodexConfig.FanCodexDef?
+ local pool,total=eligible(profile,hype,rareOnly)
+ if total == 0 then
 		return nil
 	end
 	local needle = rng:NextInteger(1, total)
@@ -65,6 +70,27 @@ function FanCodexService.Pick(
 		end
 	end
 	return nil
+end
+
+local function bonusHype(p:any):number
+ return require(Shared.Systems.ShowTiming).cap(p.Upgrades.MicSound or 0)
+end
+function FanCodexService.LuckOdds(p:any):any
+ local pool,total=eligible(p,bonusHype(p),true)
+ local result:any={}
+ if total>0 then
+  for _,row in pool do
+   table.insert(result,{Name=row.Def.NameRu,Before=20*row.Weight/total,After=40*row.Weight/total})
+  end
+  table.insert(result,{Name="Без доп. гостя",Before=80,After=60})
+ end
+ return result
+end
+function FanCodexService.BonusArrival(player:Player,p:any,ids:{string})
+ local chance=if p.Passes and p.Passes.Luck then 40 else 20
+ if rng:NextInteger(1,100)>chance then return end
+ local fan=FanCodexService.Pick(p,bonusHype(p),true)
+ if fan and FanCodexService.Grant(player,fan.Id) then table.insert(ids,fan.Id) end
 end
 
 function FanCodexService.Grant(player: Player, fanId: string): boolean
@@ -87,7 +113,12 @@ function FanCodexService.Grant(player: Player, fanId: string): boolean
 	return true
 end
 
-function FanCodexService.RollArrivals(player: Player, count: number, hype: number?): boolean
+function FanCodexService.RollArrivals(
+	player: Player,
+	count: number,
+	hype: number?,
+	roster: { string }?
+): boolean
 	local session = DataService.GetSession(player)
 	if not session then
 		return false
@@ -97,6 +128,9 @@ function FanCodexService.RollArrivals(player: Player, count: number, hype: numbe
 		local def = FanCodexService.Pick(session.Profile, hype or 1)
 		if not def then
 			break
+		end
+		if roster then
+			table.insert(roster, def.Id)
 		end
 		got = FanCodexService.Grant(player, def.Id) or got
 	end
@@ -125,4 +159,23 @@ function FanCodexService.ClaimReward(player: Player, fanId: string): boolean
 	return true
 end
 
+function FanCodexService.ClaimAll(player:Player)
+	local session=DataService.GetSession(player)
+	if not session then return end
+	local p=session.Profile
+	local total=0
+	for _,fan in FanCodexConfig.List do
+		if p.UnlockedFans[fan.Id] and not p.ClaimedCodexRewards[fan.Id] then
+			p.ClaimedCodexRewards[fan.Id]=true
+			total+=fan.RewardCash
+		end
+	end
+	p.Cash+=total
+	p.TotalEarned+=total
+	for level=1,p.ManagerLevel do
+		LevelService.ClaimReward(player,level)
+	end
+	LevelService.SyncLeaderstats(player,p)
+	EconomyService.PushState(player,true)
+end
 return FanCodexService

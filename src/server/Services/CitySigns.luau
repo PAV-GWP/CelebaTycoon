@@ -7,10 +7,14 @@ local Entry = {
 		Source = "HALL OF FAME",
 		Values = { ["en-us"] = "HALL OF FAME", ["ru-ru"] = "ЗАЛ СЛАВЫ" },
 	},
-	{ Key = "TopFans", Source = "TOP FANS", Values = {
-		["en-us"] = "TOP FANS",
-		["ru-ru"] = "ТОП ХАЙП",
-	} },
+	{
+		Key = "TopFans",
+		Source = "TOP FANS",
+		Values = {
+			["en-us"] = "TOP FANS",
+			["ru-ru"] = "ТОП ХАЙП",
+		},
+	},
 	{ Key = "Fans", Source = "FANS", Values = { ["en-us"] = "FANS", ["ru-ru"] = "ФАНАТЫ" } },
 	{
 		Key = "TopShows",
@@ -23,10 +27,14 @@ local Entry = {
 		Source = "TOP EARNERS",
 		Values = { ["en-us"] = "TOP EARNERS", ["ru-ru"] = "ТОП МЕНЕДЖЕРЫ" },
 	},
-	{ Key = "Earnings", Source = "EARNINGS", Values = {
-		["en-us"] = "EARNINGS",
-		["ru-ru"] = "ДОХОД",
-	} },
+	{
+		Key = "Earnings",
+		Source = "EARNINGS",
+		Values = {
+			["en-us"] = "EARNINGS",
+			["ru-ru"] = "ДОХОД",
+		},
+	},
 	{
 		Key = "BestCrowd",
 		Source = "BEST CROWD",
@@ -41,16 +49,6 @@ local Entry = {
 		Key = "ServerRank",
 		Source = "SERVER RANKING",
 		Values = { ["en-us"] = "SERVER RANKING", ["ru-ru"] = "РЕЙТИНГ СЕРВЕРА" },
-	},
-	{
-		Key = "CityLights",
-		Source = "CITY LIGHTS",
-		Values = { ["en-us"] = "CITY LIGHTS", ["ru-ru"] = "СВЕТ ДЛЯ ГОРОДА" },
-	},
-	{
-		Key = "Support",
-		Source = "SUPPORT THE CITY",
-		Values = { ["en-us"] = "SUPPORT THE CITY", ["ru-ru"] = "ПОДДЕРЖАТЬ ГОРОД" },
 	},
 }
 function Signs.start()

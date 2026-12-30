@@ -2,14 +2,15 @@
 local Storage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Config = require(Storage.Shared.Config.UpgradeConfig)
+local Economy=require(Storage.Shared.Math.EconomyMath)
 local Timing = require(Storage.Shared.Systems.ShowTiming)
 local Venue = {}
-local white = Color3.new(1, 1, 1)
-local ink = Color3.fromHex("141824")
-local muted = Color3.fromHex("48586D")
-local mist = Color3.fromHex("F2F4F8")
+local white = Color3.fromHex("20293D")
+local ink = Color3.fromHex("E8EEF8")
+local muted = Color3.fromHex("94A3B8")
+local mist = Color3.fromHex("2A354E")
 local emerald = Color3.fromHex("10B981")
-local soft = Color3.fromHex("D7F8EC")
+local soft = Color3.fromHex("193F40")
 
 local function round(obj: GuiObject, r: number)
 	local corner = Instance.new("UICorner")
@@ -26,7 +27,7 @@ local function card(parent: Instance, name: string, size: UDim2, order: number)
 	round(box, 15)
 	local line = Instance.new("UIStroke")
 	line.Thickness = 1
-	line.Color = Color3.fromHex("DCE1EA")
+	line.Color = Color3.fromHex("33415C")
 	line.Parent = box
 	box.Parent = parent
 	return box
@@ -50,8 +51,7 @@ local function label(parent: Instance, value: string, pos: UDim2, size: UDim2, f
 end
 
 local function money(n: number)
-	local grouped = string.reverse(tostring(n)):gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
-	return "$" .. grouped
+	return "$" .. Economy.formatNumber(n)
 end
 
 local function bonus(item: Config.Visual, ru: boolean)
@@ -65,7 +65,7 @@ local function bonus(item: Config.Visual, ru: boolean)
 			pct
 		)
 	elseif id == "LightsFX" then
-		local _, _, width = Timing.sample(0, lvl, 0)
+		local width = Timing.width(lvl)
 		return string.format(
 			if ru then "Зона идеала · %g%%" else "Perfect zone · %g%%",
 			width * 100
@@ -78,7 +78,7 @@ end
 
 type Orbit = { view: ViewportFrame, camera: Camera, center: Vector3, radius: number }
 
-local function preview(box: Frame, item: Config.Visual, ru: boolean, size: UDim2, orbits: { Orbit })
+local function preview(box: Frame, item: Config.Visual, ru: boolean, size: UDim2, orbits: { Orbit }, pool:{[string]:ViewportFrame})
 	local assets = Storage:FindFirstChild("CustomAssets")
 	local upgrades = assets and assets:FindFirstChild("Upgrades")
 	local branch = upgrades and upgrades:FindFirstChild(item.Branch)
@@ -97,7 +97,14 @@ local function preview(box: Frame, item: Config.Visual, ru: boolean, size: UDim2
 		round(missing, 10)
 		return
 	end
-	local copy = model:Clone()
+	local key=item.Branch.."/"..item.AssetKey
+ local cached=pool[key]
+ if cached then
+  cached.Size=size
+  cached.Parent=box
+  return
+ end
+ local copy = model:Clone()
 	-- Remove nonvisual behavior before parenting the clone under PlayerGui.
 	for _, obj in copy:GetDescendants() do
 		if
@@ -111,7 +118,8 @@ local function preview(box: Frame, item: Config.Visual, ru: boolean, size: UDim2
 		end
 	end
 	local view = Instance.new("ViewportFrame")
-	view.Name = item.AssetKey
+	pool[key]=view
+ view.Name = item.AssetKey
 	view.Size = size
 	view.Position = pos
 	view.BackgroundColor3 = mist
@@ -142,7 +150,7 @@ function Venue.mount(
 	ru: boolean,
 	buy: (string) -> (),
 	compact: boolean,
-	narrow: boolean
+	narrow: boolean, pool:{[string]:ViewportFrame}
 )
 	local levels = state.Upgrades
 	local stage = levels.Stage
@@ -155,8 +163,8 @@ function Venue.mount(
 	local title = label(
 		header,
 		string.format(
-			if ru then "Этап %d из 5: %s" else "Stage %d of 5: %s",
-			stage,
+			if ru then "Этап %d из %d: %s" else "Stage %d of %d: %s",
+   stage, Config.MaxStage or Config.ById.Stage.MaxLevel,
 			name(Config.Visuals.Stage[stage])
 		),
 		UDim2.fromOffset(12, 4),
@@ -186,7 +194,7 @@ function Venue.mount(
 
 	local orbits: { Orbit } = {}
 	local updates: { (number) -> () } = {}
-	local hired = state.OwnedCelebs.twelve_twelve ~= nil
+	local hired = next(state.OwnedCelebs) ~= nil
 	local function button(
 		parent: Frame,
 		item: Config.Visual,
@@ -205,8 +213,17 @@ function Venue.mount(
 		round(btn, 12)
 		local price = Config.ById[item.Branch].Prices[item.Level]
 		btn.Text = if installed
-			then (if ru then "Установлено ✓" else "Installed ✓")
-			else (if locked or not hired then "🔒 " else "") .. money(price)
+			then (if ru then "Установлено" else "Installed")
+			else (if locked or not hired then "" else "") .. money(price)
+		if not installed and (locked or not hired) then
+			require(Storage.Shared.Systems.Placement).icon(btn,"Lock",UDim2.fromOffset(2,3),UDim2.fromOffset(24,24),nil)
+		end
+		if item.Branch=="Stage" then
+			btn.Text=(if ru then "УЛУЧШИТЬ АРЕНУ" else "UPGRADE ARENA").."\n"..money(price)
+			btn.TextWrapped=true
+			btn.TextScaled=true
+			Instance.new("UITextSizeConstraint",btn).MaxTextSize=14
+		end
 		local gradient = Instance.new("UIGradient")
 		gradient.Color = ColorSequence.new(emerald, Color3.fromHex("F4C457"))
 		gradient.Parent = btn
@@ -219,11 +236,11 @@ function Venue.mount(
 			available = can
 			btn.Interactable = can
 			btn.AutoButtonColor = can
-			btn.TextColor3 = if can or installed then ink else muted
+			btn.TextColor3 = if can then Color3.fromHex("0E1320") elseif installed then ink else muted
 			gradient.Enabled = item.Branch == "Stage" and can
 			btn.BackgroundColor3 = if installed then soft elseif can then emerald else mist
 			if gradient.Enabled then
-				TweenService:Create(btn, TweenInfo.new(0.3), { BackgroundColor3 = white }):Play()
+				TweenService:Create(btn, TweenInfo.new(0.3), { BackgroundColor3 = Color3.new(1,1,1) }):Play()
 			end
 		end)
 		btn.Activated:Connect(function()
@@ -251,7 +268,7 @@ function Venue.mount(
 		local item = if installed then target else Config.Visuals[id][current + 1]
 		local box = card(row, item.AssetKey, UDim2.fromOffset(140, height), i)
 		table.insert(cards, box)
-		preview(box, item, ru, UDim2.new(1, -16, 0, height - 118), orbits)
+		preview(box, item, ru, UDim2.new(1, -16, 0, height - 118), orbits,pool)
 		local suffix = if item.Level < target.Level
 			then " · " .. item.Level .. "/" .. target.Level
 			else ""
@@ -261,7 +278,7 @@ function Venue.mount(
 	end
 	local function resize()
 		local width =
-			math.max(138, math.floor((row.AbsoluteSize.X - 4 - 8 * (#cards - 1)) / #cards))
+			math.max(138, math.floor((row.AbsoluteSize.X - 4 - 8 * (#cards - 1)) / math.max(1,#cards)))
 		for i, box in cards do
 			box.Size = UDim2.fromOffset(width, height)
 			box.Position = UDim2.fromOffset(2 + (width + 8) * (i - 1), 2)
@@ -274,7 +291,7 @@ function Venue.mount(
 	local wide = card(scroll, "NextStage", UDim2.new(1, -4, 0, if compact then 100 else 126), 2)
 	if nextStage and narrow then
 		wide.Size = UDim2.new(1, -4, 0, 240)
-		preview(wide, nextStage, ru, UDim2.new(1, -16, 0, 88), orbits)
+		preview(wide, nextStage, ru, UDim2.new(1, -16, 0, 88), orbits,pool)
 		label(
 			wide,
 			(if ru then "Улучшить сцену → " else "Upgrade → ")
@@ -301,7 +318,7 @@ function Venue.mount(
 			not status.Complete
 		)
 	elseif nextStage then
-		preview(wide, nextStage, ru, UDim2.new(0.23, -10, 1, -16), orbits)
+		preview(wide, nextStage, ru, UDim2.new(0.23, -10, 1, -16), orbits,pool)
 		label(
 			wide,
 			(if ru then "Улучшить сцену → " else "Upgrade → ")
@@ -314,8 +331,8 @@ function Venue.mount(
 		)
 		local tip = if status.Complete
 			then (if ru
-				then "Все предметы собраны ✓"
-				else "All items installed ✓")
+				then "Все предметы собраны"
+				else "All items installed")
 			else (if ru
 				then "Купи все предметы этапа "
 				else "Buy all stage items ") .. tally
@@ -330,7 +347,7 @@ function Venue.mount(
 		)
 	else
 		local text = if state.MaxArena
-			then (if ru then "МАКСИМАЛЬНАЯ АРЕНА ★" else "MAX ARENA ★")
+			then (if ru then "МАКСИМАЛЬНАЯ АРЕНА" else "MAX ARENA")
 			else (if ru
 				then "Собери все предметы для трофея · "
 				else "Complete the set for a trophy · ") .. tally
@@ -349,7 +366,7 @@ function Venue.mount(
 		local studio = label(
 			scroll,
 			if released
-				then (if ru then "Студия открыта ✓" else "Studio open ✓")
+				then (if ru then "Студия открыта" else "Studio open")
 				else (if ru
 					then "Студия · выпусти трек (по желанию)"
 					else "Studio · release a track (optional)"),
@@ -373,34 +390,21 @@ function Venue.mount(
 			elseif nextItem then (if ru then "Далее · " else "Next · ") .. name(
 				nextItem
 			)
-			else (if ru then "Трофей в Карьере" else "Trophy in Career")
+			else (if ru then "Трофей в наградах" else "Trophy in Career")
 		hint.Text = money(cash) .. "    •    " .. tip
 	end
 	update(state.Cash)
-	local function rotate()
-		local angle = os.clock() * 0.32
-		for _, orbit in orbits do
-			local view = orbit.view
-			local size = view.AbsoluteSize
-			local y = view.AbsolutePosition.Y - scroll.AbsolutePosition.Y
-			local x = view.AbsolutePosition.X - scroll.AbsolutePosition.X
-			if
-				size.X > 0
-				and size.Y > 0
-				and x + size.X > 0
-				and x < scroll.AbsoluteSize.X
-				and y + size.Y > 0
-				and y < scroll.AbsoluteSize.Y
-			then
-				local distance = orbit.radius
-					/ math.sin(math.atan(math.tan(math.rad(18)) * math.min(1, size.X / size.Y)))
-				local eye = orbit.center
-					+ Vector3.new(math.sin(angle), 0.38, math.cos(angle)).Unit * distance
-				orbit.camera.CFrame = CFrame.lookAt(eye, orbit.center)
-			end
-		end
-	end
-	rotate()
-	return rotate, update
+ local function sizeFor(view:ViewportFrame) return view.AbsoluteSize end
+	local function fit(orbit:Orbit)
+  local size=sizeFor(orbit.view)
+  local aspect=if size.Y>0 and size.X>0 then size.X/size.Y else 1
+  local distance=orbit.radius/math.sin(math.atan(math.tan(math.rad(18))*math.min(1,aspect)))
+  orbit.camera.CFrame=CFrame.lookAt(orbit.center+Vector3.new(.48,.38,1).Unit*distance,orbit.center)
+ end
+ for _,orbit in orbits do
+  fit(orbit)
+  orbit.view:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() fit(orbit) end)
+ end
+ return function()end, update
 end
 return Venue

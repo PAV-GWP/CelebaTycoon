@@ -2,7 +2,7 @@
 local Rep = game:GetService("ReplicatedStorage")
 local Decor = require(Rep.Shared.Systems.FestivalDecor)
 local Dusk = require(Rep.Shared.Systems.DuskLighting)
-local AssetHelper = require(Rep.Shared.Systems.AssetHelper)
+
 local FestivalWorld = {}
 local V, F, C, part = Vector3.new, CFrame.new, Color3.fromHex, Decor.part
 local neon, metal = Enum.Material.Neon, Enum.Material.Metal
@@ -10,9 +10,22 @@ local cream, ink = C("FFDCAF"), C("34323F")
 
 local function mast(parent: Instance, x: number, z: number)
 	local base = V(x, 0.1, z)
+	local post = part(parent, "MastCollider", V(1.25, 28, 1.25), F(base + V(0, 14, 0)), ink)
+	post.Transparency = 1
+	post.CanQuery = true
+	post.CanCollide = true
 	local toward = (V(0, 0, z * 0.6) - base).Unit
 	local top = base + V(0, 28, 0)
-	part(parent, "Mast base", V(2.5, 0.8, 2.5), F(base + V(0, 0.4, 0)), ink, Enum.Material.Concrete)
+	local shoe = part(
+		parent,
+		"Mast base",
+		V(2.5, 0.8, 2.5),
+		F(base + V(0, 0.4, 0)),
+		ink,
+		Enum.Material.Concrete
+	)
+	shoe.CanQuery = true
+	shoe.CanCollide = true
 	for _, dx in { -0.5, 0.5 } do
 		for _, dz in { -0.5, 0.5 } do
 			local offset = V(dx, 0, dz)
@@ -40,12 +53,30 @@ local function mast(parent: Instance, x: number, z: number)
 	local beam = Instance.new("Beam")
 	beam.Attachment0, beam.Attachment1, beam.FaceCamera = a, b, true
 	beam.Width0, beam.Width1, beam.LightEmission = 0.55, 11, 0.30
-	beam.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0,0.78),NumberSequenceKeypoint.new(0.40,0.9),NumberSequenceKeypoint.new(1,1)})
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.78),
+		NumberSequenceKeypoint.new(0.40, 0.9),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 	beam.Color, beam.Parent = ColorSequence.new(cream), lamp
 end
 
 local function truck(parent: Instance, place: CFrame, accent: Color3, title: string)
-	if AssetHelper.TryCloneCustomAsset("FoodTruck", place, parent) then
+	local assets = Rep:FindFirstChild("CustomAssets")
+	local env = assets and assets:FindFirstChild("Environment")
+	local template = env
+		and env:FindFirstChild(
+			if title == "КОФЕ И БАСЫ" then "FoodTruck_1" else "FoodTruck_2"
+		)
+	if template and template:IsA("Model") then
+		local copy = template:Clone()
+		for _, d in copy:GetDescendants() do
+			if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("AudioPlayer") then
+				d:Destroy()
+			end
+		end
+		copy.Name = title
+		copy.Parent = parent
 		return
 	end
 	local model = Instance.new("Model")
@@ -71,7 +102,7 @@ local function truck(parent: Instance, place: CFrame, accent: Color3, title: str
 			mat
 		)
 	end
-	local soda = title == "SODA CLUB"
+	local soda = title == "БУРГЕР-БИТ"
 	local glass, chrome, dark = C("294058"), C("CBC4B2"), C("201E30")
 	local function label(board: Part, face: Enum.NormalId, text: string)
 		local gui = Instance.new("SurfaceGui")
@@ -90,6 +121,16 @@ local function truck(parent: Instance, place: CFrame, accent: Color3, title: str
 		line.Parent = gui
 	end
 	-- Service side +Z. The sill and two jambs leave a clear aperture.
+	for _, box in
+		{
+			p("CollisionBox", -1.8, 3, 0, 8.4, 5.9, 5, ink),
+			p("CabCollider", 4.22, 2.7, 0, 3.64, 5.3, 4.78, ink),
+		}
+	do
+		box.Transparency = 1
+		box.CanQuery = true
+		box.CanCollide = true
+	end
 	p("Frame", 0, 1.13, 0, 11.8, 0.48, 4.55, dark, metal)
 	p("Enamel", -1.8, 2.2, 0, 8.4, 1.94, 5, accent)
 	p("Galley floor", -1.8, 3.15, 0, 8.34, 0.14, 4.96, chrome)
@@ -116,14 +157,14 @@ local function truck(parent: Instance, place: CFrame, accent: Color3, title: str
 		p("Bumper", s * 6.07, 1.32, 0, 0.37, 0.34, 5, chrome, metal)
 		p("Headlight", 6.08, 2.54, s * 1.75, 0.17, 0.5, 0.77, cream, neon)
 		p("Pillar", 5.17, 4.17, s * 2.28, 0.2, 2.1, 0.18, cream).CFrame *= CFrame.Angles(0, 0, 0.36)
-		for k = 1, 5 do
+		for k = 1, 3 do
 			p(
 				"Quarter glass",
-				4.79 + k * 0.131,
-				3.24 + (5.12 - k * 0.35 - 3.24) * 0.5,
+				4.79 + k * 0.21,
+				3.24 + (5.12 - k * 0.57 - 3.24) * 0.5,
 				s * 2.25,
-				0.14,
-				5.12 - k * 0.35 - 3.24,
+				0.21,
+				5.12 - k * 0.57 - 3.24,
 				0.08,
 				glass
 			)
@@ -142,18 +183,19 @@ local function truck(parent: Instance, place: CFrame, accent: Color3, title: str
 			p("Hinge", -6.17, y, s * 2.08, 0.13, 0.17, 0.4, chrome)
 		end
 		for _, x in { -4.03, 4.24 } do
-			-- Layered octagonal wheels keep the triangle budget deterministic.
-			for i = 0, 1 do
-				p("Tire", x, 0.99, s * 2.46, 1.4, 1.4, 0.64 + 0.01 * i, dark).CFrame *= CFrame.Angles(
-					0,
-					0,
-					i * math.pi / 4
+			for j, diameter in { 1.98, 1.12 } do
+				local tire = p(
+					if j == 1 then "Tire" else "Rim",
+					x,
+					0.99,
+					s * (if j == 1 then 2.46 else 2.81),
+					if j == 1 then 0.64 else 0.1,
+					diameter,
+					diameter,
+					if j == 1 then dark else cream
 				)
-				p("Rim", x, 0.99, s * 2.81, 0.97, 0.97, 0.09 + 0.01 * i, cream).CFrame *= CFrame.Angles(
-					0,
-					0,
-					i * math.pi / 4
-				)
+				tire.Shape = Enum.PartType.Cylinder
+				tire.CFrame *= CFrame.Angles(0, math.pi / 2, 0)
 			end
 			p("Hub", x, 0.99, s * 2.91, 0.51, 0.51, 0.13, accent)
 			p("Fender", x, 2.08, s * 2.58, 1.52, 0.18, 0.59, ink)
@@ -224,25 +266,35 @@ function FestivalWorld.start(city: Instance)
 	local ground = part(
 		folder,
 		"Foundation",
-		V(800, 2.9, 800),
+		V(620, 2.9, 600),
 		F(0, -1.5, 0),
 		C("777583"),
 		Enum.Material.Concrete
 	)
 	ground.CanCollide, ground.CanQuery = true, true
-	for _, x in { -39, 39 } do
-		for _, z in { -152, -64, 64, 152 } do
+	for _, x in { -45, 45 } do
+		for _, z in { -166, -64, 64, 166 } do
 			mast(folder, x, z)
 		end
 	end
-	truck(folder, F(11, 0, -103) * CFrame.Angles(0, math.rad(166), 0), C("C45572"), "ENCORE CAFE")
-	truck(folder, F(-11, 0, 103) * CFrame.Angles(0, math.rad(-14), 0), C("5E9AA8"), "SODA CLUB")
+	truck(
+		folder,
+		F(14, 0, -66) * CFrame.Angles(0, -math.pi / 2, 0),
+		C("C45572"),
+		"КОФЕ И БАСЫ"
+	)
+	truck(
+		folder,
+		F(-14, 0, 66) * CFrame.Angles(0, math.pi / 2, 0),
+		C("5E9AA8"),
+		"БУРГЕР-БИТ"
+	)
 	for _, old in city:GetChildren() do
 		if old:IsA("SpawnLocation") then
 			old.Enabled = false
 		end
 	end
-	for i, point in { V(11, 0.2, 11), V(-11, 0.2, 11), V(11, 0.2, -11), V(-11, 0.2, -11) } do
+	for i, point in { V(15, 0.46, 15), V(-15, 0.46, 15), V(15, 0.46, -15), V(-15, 0.46, -15) } do
 		local pad = Instance.new("SpawnLocation")
 		pad.Name, pad.Size, pad.CFrame = "FestivalSpawn_" .. i, V(5.5, 0.25, 5.5), F(point)
 		pad.Transparency, pad.Anchored, pad.CanCollide, pad.CastShadow = 1, true, false, false

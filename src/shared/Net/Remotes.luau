@@ -10,6 +10,7 @@ local Remotes = {
 
 	-- Client -> Server
 	C2S = table.freeze({
+		Career = "Career",
 		ClearTrash = "ClearTrash",
 		BuyUpgrade = "BuyUpgrade",
 		CollectRegister = "CollectRegister",
@@ -37,6 +38,7 @@ local Remotes = {
 
 	-- Отдельные лимиты на каждый Remote (token bucket)
 	RateLimits = table.freeze({
+		Career = table.freeze({ Capacity = 5, RefillPerSec = 3 } :: RateSpec),
 		ClearTrash = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		BuyUpgrade = table.freeze({ Capacity = 6, RefillPerSec = 3 } :: RateSpec),
 		CollectRegister = table.freeze({ Capacity = 3, RefillPerSec = 1 } :: RateSpec),
@@ -48,7 +50,7 @@ local Remotes = {
 		SetCustomization = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		UpdateSettings = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		StartConcert = table.freeze({ Capacity = 3, RefillPerSec = 1 } :: RateSpec),
-		ConcertHit = table.freeze({ Capacity = 3, RefillPerSec = 2 } :: RateSpec),
+		ConcertHit = table.freeze({ Capacity = 3, RefillPerSec = 4 } :: RateSpec),
 		ClaimConcertGuest = table.freeze({ Capacity = 2, RefillPerSec = 1 } :: RateSpec),
 		MusicAction = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),
 		ClaimCodexReward = table.freeze({ Capacity = 4, RefillPerSec = 2 } :: RateSpec),

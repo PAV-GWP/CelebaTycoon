@@ -20,22 +20,23 @@ type Options = {
 	onStudio: () -> (),
 }
 local Dashboard = {}
+local TRACKS= CelebConfig.TracksPerArtist or CelebConfig.MaxTracksPerCeleb or 5
 local function hex(s)
 	return Color3.fromHex(s)
 end
 local C = {
-	card = hex("F8FAFC"),
-	line = hex("DCE3EA"),
-	ink = hex("182232"),
-	muted = hex("4D6073"),
+	card = hex("20293D"),
+	line = hex("33415C"),
+	ink = hex("E8EEF8"),
+	muted = hex("94A3B8"),
 	dark = hex("152132"),
 	darkLine = hex("374759"),
 	softLight = hex("BBCBDA"),
 	white = hex("F4F7FA"),
-	green = hex("08764B"),
+	green = hex("10B981"),
 	vivid = hex("47D88D"),
-	soft = hex("DEF2E7"),
-	chip = hex("EBEFF4"),
+	soft = hex("193F40"),
+	chip = hex("2A354E"),
 }
 local function round(g, r)
 	local x = Instance.new("UICorner")
@@ -357,7 +358,7 @@ function Dashboard.mount(o: Options)
 			royalties.Text = rate(m.Rate)
 			foot.Text = tr("Треки: ", "Tracks: ")
 				.. m.Count
-				.. "/25"
+				.. "/" .. (#o.artists*TRACKS)
 				.. "  •  "
 				.. tr("Слушатели: ", "Listeners: ")
 				.. fmt(m.Fans)
@@ -541,7 +542,7 @@ function Dashboard.mount(o: Options)
 		local r =
 			label(card, "Royalties", "", 8, 125, UDim2.new(1, -16, 0, 17), 17, 11, C.green, true)
 		local lock =
-			label(card, "Lock", "🔒", 4, 4, UDim2.fromOffset(23, 23), 23, 11, C.ink, true)
+			require(game:GetService("ReplicatedStorage").Shared.Systems.Placement).icon(card,"Lock",UDim2.fromOffset(4,4),UDim2.fromOffset(23,23),nil)
 		local bars: { Frame } = {}
 		for i = 1, 4 do
 			local bar = frame(card, "Equalizer" .. i, UDim2.fromOffset(2, 4), 0, 0, 0, C.green, 1)
@@ -628,7 +629,7 @@ function Dashboard.mount(o: Options)
 				a.Rate
 			) .. "   •   " .. tr("Начислено: ", "Earned: ") .. money(moneyTotal(a)) .. "   •   " .. fmt(
 				a.Count
-			) .. "/5" .. tr(" релизов", " releases") .. "   •   " .. fmt(
+			) .. "/"..TRACKS .. tr(" релизов", " releases") .. "   •   " .. fmt(
 				d and d.Listeners or 0
 			) .. tr(" слушателей", " listeners")
 			else tr(

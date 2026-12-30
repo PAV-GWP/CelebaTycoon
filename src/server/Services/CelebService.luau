@@ -1,4 +1,5 @@
 --!strict
+local CommerceRules = require(script.Parent.CommerceRules)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -44,11 +45,11 @@ local function fullStudioDuration(
 ): number
 	local lvl = LevelService.GetLevelDef(profile)
 	local role = CelebConfig.RoleBonuses[def.Role]
-	return EconomyMath.studioDurationSec(
+	return CommerceRules.duration(profile,EconomyMath.studioDurationSec(
 		def.StudioDurationSec,
 		role.StudioDurationMult,
 		lvl.StudioSpeedBonus
-	)
+	))
 end
 
 -- В оффлайне активный трек доходит до конца, но следующий автоматически не стартует.
@@ -100,7 +101,28 @@ function CelebService.SignCeleb(player: Player, celebId: string): boolean
 	end
 
 	profile.Cash -= def.ContractPrice
-	local shouldPutOnStage = profile.ActiveStageCeleb == nil
+	local prior=profile.ActiveStageCeleb
+	local promote=prior and def.Tier>CelebConfig.ById[prior].Tier and not (isInConcertFn and isInConcertFn(player))
+	local shouldPutOnStage = prior == nil or promote
+	if prior and promote then
+		local previous=profile.OwnedCelebs[prior]
+		previous.State="Ads"
+		if previous.TracksReleased<CelebConfig.MaxTracksPerCeleb and Streaming.record(profile,prior,os.time()) then
+			previous.State="Studio"
+			previous.StudioFinishTime=os.time()+(previous.StudioRemainingSec or fullStudioDuration(profile,CelebConfig.ById[prior]))
+			previous.StudioRemainingSec=nil
+		elseif profile.Career and not profile.Career.Tickets then
+			local allowed=true
+			local total=0
+			for _,job in profile.Career.Campaigns do
+				total+=1
+				if job.Goal=="Teaser" then allowed=false end
+			end
+			if allowed and total<3 then
+				profile.Career.Campaigns[prior]={Goal="Teaser",Slot=0,Ends=os.time()+30}
+			end
+		end
+	end
 	profile.OwnedCelebs[celebId] = {
 		State = if shouldPutOnStage then "OnStage" else "Ads",
 		TracksReleased = 0,
@@ -143,6 +165,9 @@ function CelebService.SetCelebState(
 	if not data or not def then
 		return false
 	end
+	if profile.Career and profile.Career.Campaigns[celebId] then
+		return false
+	end
 	if data.State == newState then
 		return false
 	end
@@ -162,7 +187,8 @@ function CelebService.SetCelebState(
 
 	-- Если уводим из Studio — ставим запись на паузу с сохранением остатка секунд
 	if data.State == "Studio" then
-		if data.StudioFinishTime then
+  data.StudioSlot=nil
+  if data.StudioFinishTime then
 			data.StudioRemainingSec = math.max(1, data.StudioFinishTime - now)
 		end
 		data.StudioFinishTime = nil
@@ -184,6 +210,7 @@ function CelebService.SetCelebState(
 		local dur = data.StudioRemainingSec or fullStudioDuration(profile, def)
 		data.StudioRemainingSec = nil
 		data.StudioFinishTime = now + dur
+  if profile.FinishCredits>0 then profile.FinishCredits-=1;data.StudioFinishTime=now end
 		if profile.OnboardingStep == 4 then
 			profile.OnboardingStep = 5
 		end

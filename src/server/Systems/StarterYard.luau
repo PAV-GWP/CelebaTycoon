@@ -35,25 +35,23 @@ local function part(
 	p.Parent = parent
 	return p
 end
-local function workLight(parent: Instance, at: CFrame)
-	part(parent, "Pipe", v(0.18, 5, 0.18), at * cf(0, 2.5, 0), iron, steel)
-	part(parent, "Foot", v(1.25, 0.22, 1.25), at * cf(0, 0.11, 0), brown, lumber)
-	part(parent, "Shade", v(0.95, 0.16, 0.9), at * cf(0, 5.55, 0), iron, steel)
-	local globe = part(
-		parent,
-		"Glass",
-		v(0.54, 0.7, 0.54),
-		at * cf(0, 5.03, 0),
-		Color3.fromHex("FFDEA6"),
-		Enum.Material.Neon
-	)
-	globe.Shape = Enum.PartType.Ball
-	local light = Instance.new("PointLight")
-	light.Color = Color3.fromHex("FFDCAB")
-	light.Brightness = 0.95
-	light.Range = 18
-	light.Shadows = false
-	light.Parent = globe
+local function sign(panel: Part, name: string, text: string)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 64
+	gui.LightInfluence = 0.42
+	gui.Parent = panel
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.Size = UDim2.fromScale(0.9, 0.8)
+	label.Position = UDim2.fromScale(0.05, 0.1)
+	label.BackgroundTransparency = 1
+	label.TextColor3 = Color3.fromHex("FFE7A9")
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.Text = text
+	label.Parent = gui
 end
 local function pallet(parent: Instance, at: CFrame, seed: number)
 	for _, x in { -2.55, 0, 2.55 } do
@@ -90,16 +88,26 @@ function Yard.build(origin: CFrame): Folder
 			pallet(pallets, at * cf(0.04, 0.71, 0.02) * rot(0, math.rad(i - j), 0), i * 2 + j)
 		end
 	end
-	for _, x in { -7.2, 7.2 } do
-		workLight(kit, origin * cf(x, 0, -5))
-	end
-	workLight(kit, origin * cf(-8, 0, 23))
-	workLight(kit, origin * cf(9, 0, 12))
-	-- An old cash tin on a trestle, aligned to the existing collection prompt.
 	local cash = Instance.new("Folder")
 	cash.Name = "CashStand"
 	cash.Parent = kit
-	local desk = origin * cf(-15, 0, 29.5) * rot(0, math.rad(34), 0)
+	local desk = origin * cf(-15, 0, 33)
+	local pine = Color3.fromHex("21434A")
+	local bill = Instance.new("Folder")
+	bill.Name = "Playbill"
+	bill.Parent = kit
+	local board = origin * cf(-10.65, 0, 38.4) * rot(0, 0.13, 0)
+	for _, side in { -1, 1 } do
+		local panel = board * cf(0, 1.42, side * 0.43) * rot(-side * 0.29, 0, 0)
+		part(bill, "Easel", v(2.55, 2.96, 0.16), panel, honey, lumber, true)
+		if side == 1 then
+			sign(
+				part(bill, "Chalkboard", v(2.3, 2.6, 0.05), panel * cf(0, 0, 0.11), pine, lumber),
+				"BillArtist",
+				"СКОРО ШОУ"
+			)
+		end
+	end
 	for _, x in { -2, 2 } do
 		for _, s in { -1, 1 } do
 			part(
@@ -113,7 +121,7 @@ function Yard.build(origin: CFrame): Folder
 			)
 		end
 	end
-	part(cash, "Counter", v(5.2, 0.32, 2.25), desk * cf(0, 3.23, 1.7), honey, lumber, true)
+	part(cash, "Counter", v(5.35, 0.32, 2.25), desk * cf(0, 3.23, 1.7), honey, lumber, true)
 	part(
 		cash,
 		"CashTin",
@@ -137,102 +145,203 @@ function Yard.build(origin: CFrame): Folder
 	return kit
 end
 
-function Yard.extents(level: number, promo: number, cars: number)
-	local left = ({ 20, 45, 46, 47, 48 })[level]
-	local right = ({ 20, 25, 36, 48, 48 })[level]
-	local rear = ({ 11, 32, 33, 35, 36 })[level]
+function Yard.extents(level: number, promo: number, cars: number, studio: number?)
+	level = math.clamp(level,1,15)
+	local left = if level>=6 then 58 else 50
+ local right=left
+ local rear = if level>=8 then 96 elseif level==7 then 64 elseif level==6 then 50 else ({ 11, 32, 33, 35, 36 })[level]
 	if promo > 0 then
 		right = math.max(right, 36)
 	end
 	if cars > 0 then
-		right = 48
+		right = math.max(right,48)
 	end
 	return left, right, rear
 end
 
 local function fence(parent: Instance, origin: CFrame, a: Vector3, b: Vector3)
-	local n = math.ceil((b - a).Magnitude / 7)
-	local w = (b - a).Magnitude / n
+	local length = (b - a).Magnitude
+	if length < 0.5 then
+		return
+	end
+	local n = math.ceil(length / 7)
+	local w = length / n
 	local frame = origin * CFrame.lookAt(a, b) * rot(0, math.pi / 2, 0)
-	local height = 6.1
-	if parent:GetAttribute("Iron") then
-		for i = 0, n - 1 do
-			local center = frame * cf((i + 0.5) * w, 0, 0)
+	local level = parent:GetAttribute("Level") :: number
+	local wood, vip = level == 1, level >= 4
+	local h = if wood then 3.2 elseif vip then 3.52 else 3.4
+	local dark = Color3.fromHex("263040")
+	local silver = Color3.fromHex("A6B4BD")
+	for i = 0, n do
+		local post = frame * cf(math.clamp(i * w, 0.26, length - 0.26), 0, 0)
+		part(
+			parent,
+			"Post",
+			v(0.46, h - 0.12, 0.46),
+			post * cf(0, (h - 0.12) / 2, 0),
+			if wood then brown else dark,
+			if wood then lumber else steel,
+			true
+		)
+		part(
+			parent,
+			"Cap",
+			v(0.52, 0.12, 0.52),
+			post * cf(0, h - 0.06, 0),
+			if wood then honey elseif vip then silver else iron,
+			steel
+		)
+		if i == n then
+			break
+		end
+		local c = frame * cf((i + 0.5) * w, 0, 0)
+		if wood then
+			for _, y in { 1, 2.55 } do
+				part(
+					parent,
+					"WoodRail",
+					v(w, 0.36, 0.22),
+					c * cf(0, y, 0),
+					timber[2 + i % 3],
+					lumber,
+					true
+				)
+			end
+		elseif vip then
 			part(
 				parent,
-				"BrickPier",
-				v(0.8, 6.35, 0.8),
-				center * cf(-w / 2, 3.175, 0),
+				"GlassPanel",
+				v(w, 2.84, 0.14),
+				c * cf(0, 1.7, 0),
+				Color3.fromHex("A2DCDE"),
+				Enum.Material.Glass,
+				true
+			).Transparency =
+				0.72
+			part(parent, "Chrome", v(w, 0.18, 0.28), c * cf(0, 3.2, 0), silver, steel, true)
+			part(
+				parent,
+				"Guide",
+				v(w, 0.06, 0.2),
+				c * cf(0, 0.33, 0),
+				Color3.fromHex("F4B478"),
+				Enum.Material.Neon
+			)
+		else
+			part(
+				parent,
+				"BrickPlinth",
+				v(w, 1, 0.64),
+				c * cf(0, 0.5, 0),
 				brown,
 				Enum.Material.Brick,
 				true
 			)
-			part(parent, "Cap", v(0.94, 0.23, 0.94), center * cf(-w / 2, 6.42, 0), iron, steel)
-			local panel = part(
-				parent,
-				"IronFence",
-				v(w, 5.8, 0.22),
-				center * cf(0, 2.9, 0),
-				iron,
-				steel,
-				true
-			)
-			panel.Transparency = 1
-			panel.CastShadow = false
-			for _, y in { 0.45, 5.25 } do
-				part(parent, "Rail", v(w, 0.21, 0.23), center * cf(0, y, 0), iron, steel)
+			for _, y in { 1.14, 3.03 } do
+				part(parent, "Rail", v(w, 0.14, 0.19), c * cf(0, y, 0), dark, steel, true)
 			end
 			for j = 1, 5 do
 				part(
 					parent,
 					"IronBar",
-					v(0.14, 5.6, 0.15),
-					center * cf(w * (j / 6 - 0.5), 2.95, 0),
-					iron,
-					steel
+					v(0.105, 2.14, 0.105),
+					c * cf(w * (j / 6 - 0.5), 2.08, 0),
+					dark,
+					steel,
+					true
 				)
 			end
-		end
-		return
-	end
-	for i = 0, n - 1 do
-		local center = frame * cf((i + 0.5) * w, 0, 0)
-		part(
-			parent,
-			"SalvagePanel",
-			v(w, height, 0.32),
-			center * cf(0, height / 2, 0),
-			timber[1 + i % 2],
-			Enum.Material.WoodPlanks,
-			true
-		)
-		part(
-			parent,
-			"Post",
-			v(0.48, height + 0.35, 0.58),
-			center * cf(-w / 2, height / 2, 0),
-			iron,
-			lumber,
-			true
-		)
-		for _, side in { -1, 1 } do
-			part(
-				parent,
-				"Batten",
-				v(w - 0.35, 0.31, 0.12),
-				center * cf(0, 3, side * 0.2) * rot(0, 0, if i % 2 == 0 then 0.39 else -0.39),
-				honey,
-				lumber
-			)
 		end
 	end
 end
 
-function Yard.resize(plot: any, level: number, promo: number, cars: number)
+local function festoon(parent: Instance, origin: CFrame, left: number, right: number, rear: number)
+	local mastHeight = if rear>=50 then 24 else 15
+	local corners = { v(-left, mastHeight, -rear), v(right, mastHeight, -rear), v(right, mastHeight, 36), v(-left, mastHeight, 36) }
+	local dark = Color3.fromHex("283445")
+	local function strand(a: Vector3, b: Vector3, sag: number?)
+		local n = math.ceil((b - a).Magnitude / 4)
+		local prev = a
+		for i = 1, n do
+			local t = i / n
+			local pt = a:Lerp(b, t) - v(0, (sag or 5.8) * t * (1 - t), 0)
+			part(
+				parent,
+				"Cable",
+				v(0.05, 0.05, (pt - prev).Magnitude),
+				origin * CFrame.lookAt((pt + prev) / 2, pt),
+				dark,
+				steel
+			)
+			if i < n then
+				part(
+					parent,
+					"Socket",
+					v(0.14, 0.22, 0.14),
+					origin * cf(pt - v(0, 0.11, 0)),
+					dark,
+					steel
+				)
+				local bulb = part(
+					parent,
+					"Bulb",
+					v(0.32, 0.4, 0.32),
+					origin * cf(pt - v(0, 0.35, 0)),
+					honey,
+					Enum.Material.Neon
+				)
+				bulb.Shape = Enum.PartType.Ball
+				bulb.Color = Color3.fromRGB(255, 212, 145)
+			end
+			prev = pt
+		end
+	end
+	for i, a in corners do
+		local foot = origin * cf(a - v(0, mastHeight, 0))
+		part(
+			parent,
+			"CornerMast",
+			v(mastHeight+.48, .6, .6),
+			foot * cf(0,(mastHeight+.48)/2,0) * rot(0, 0, math.pi / 2),
+			dark,
+			steel,
+			true
+		).Shape =
+			Enum.PartType.Cylinder
+		for _, y in { .24,mastHeight-.04 } do
+			part(
+				parent,
+				"Ferrule",
+				v(0.25, 0.72, 0.72),
+				foot * cf(0, y, 0) * rot(0, 0, math.pi / 2),
+				honey,
+				steel
+			).Shape =
+				Enum.PartType.Cylinder
+		end
+		strand(a, corners[i % 4 + 1])
+	end
+	-- Cross the audience, clear of tall stage trusses.
+	local t = (18 + rear) / (36 + rear)
+	local y = mastHeight - 5.8 * t * (1 - t)
+	strand(v(-left, y, 18), v(right, y, 18), 0.64)
+	for _, z0 in { if rear == 11 then -4 else -20, 8, 29 } do
+		local anchor =
+			part(parent, "FillAnchor", v(0.1, 0.1, 0.1), origin * cf(0, 20, z0), iron, steel)
+		anchor.Transparency = 1
+		local light = Instance.new("PointLight")
+		light.Brightness = 0.75
+		light.Range = 44
+		light.Color = Color3.fromRGB(255, 226, 190)
+		light.Shadows = false
+		light.Parent = anchor
+	end
+end
+function Yard.resize(plot: any, level: number, promo: number, cars: number, studio: number?)
 	local model = plot.Model
 	local origin = plot.Origin
 	model:SetAttribute("YardOrigin", origin * cf(0, -1, 0))
-	local left, right, rear = Yard.extents(level, promo, cars)
+	local left, right, rear = Yard.extents(level, promo, cars, studio)
 	local center = origin * cf((right - left) / 2, 0, (36 - rear) / 2)
 	local floor = plot.FloorBase
 	floor.Size = v(left + right, 2, 36 + rear)
@@ -240,8 +349,9 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 	local bounds = model.AudioBounds
 	bounds.Size = v(left + right, 32, 36 + rear)
 	bounds.CFrame = center * cf(0, 15, 0)
-	local parking = right == 48
-	local key = left * 10000 + right * 100 + rear
+	local parking = level>=4 or cars>0
+	local key = (left * 10000 + right * 100 + rear) * 2 + (if promo > 0 then 1 else 0)
+	key=key*2+(if parking then 1 else 0)
 	if model:GetAttribute("Footprint") == key then
 		return
 	end
@@ -250,14 +360,33 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 	if old then
 		old:Destroy()
 	end
-	if level < 5 then
+	do
 		local panels = Instance.new("Folder")
 		panels.Name = "TemporaryFence"
-		panels:SetAttribute("Iron", level >= 2)
+		panels:SetAttribute("Level", level)
+		festoon(panels, origin, left, right, rear)
+  -- Keep the paved side galleries flush with the ground, with two fine guide strips.
+  if level>=6 then
+   for _,side in {-1,1} do
+    local function strip(a:number,b:number)
+     local x=side*52.8
+     local sz=b-a
+     local centerZ=(a+b)*.5
+     part(panels,"Promenade",v(9.2,.06,sz),origin*cf(x,.008,centerZ),Color3.fromHex("383658"),Enum.Material.Pavement,false)
+     part(panels,"Guide",v(.14,.02,sz),origin*cf(side*48.3,.052,centerZ),Color3.fromHex(if side<0 then "45DBEB" else "FA609E"),Enum.Material.Neon,false)
+     for z=a+3,b-1,6 do
+      part(panels,"Paver",v(1.6,.03,.16),origin*cf(side*56,.052,z),Color3.fromHex("8190B3"),Enum.Material.SmoothPlastic,false)
+     end
+    end
+    if side>0 then strip(-rear+1,-4);strip(18,34) else strip(-rear+1,34) end
+   end
+   part(panels,"Driveway",v(10,.064,22),origin*cf(53,.015,7),Color3.fromHex("444248"),Enum.Material.Asphalt,false)
+  end
 		local l, r, z = 0.36 - left, right - 0.36, 0.36 - rear
 		fence(panels, origin, v(l, 0, z), v(r, 0, z))
 		fence(panels, origin, v(l, 0, z), v(l, 0, 35.6))
-		fence(panels, origin, v(l, 0, 35.6), v(-9, 0, 35.6))
+		fence(panels, origin, v(l, 0, 35.6), v(if promo > 0 then -19.25 else -17.95, 0, 35.6))
+		fence(panels, origin, v(if promo > 0 then -10.75 else -12.05, 0, 35.6), v(-9, 0, 35.6))
 		fence(panels, origin, v(9, 0, 35.6), v(r, 0, 35.6))
 		if parking then
 			fence(panels, origin, v(r, 0, z), v(r, 0, -4))
@@ -289,9 +418,7 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 				p.Transparency = if starter then 1 else 0
 				p.CanCollide = not starter
 			elseif
-				name == "DJDesk"
-				or name == "DJPanel"
-				or name == "VfxJet"
+				name == "VfxJet"
 				or name == "VfxTop"
 				or name == "ArtistAnchor"
 				or string.match(name, "^Light_") ~= nil
@@ -304,9 +431,7 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number)
 				p:SetAttribute("FullFrame", original)
 				local pos = original.Position
 				local shift = v(0, -0.78, 17)
-				if name == "DJDesk" or name == "DJPanel" then
-					shift = v(2, 0, 12)
-				elseif name == "VfxJet" then
+				if name == "VfxJet" then
 					shift = v(-pos.X * 0.54, -0.78, 14.9)
 				elseif table.find(plot.MicGroup, p) then
 					shift = v(-math.sign(pos.X) * 9, 0, 17)

@@ -49,7 +49,7 @@ local function updateGuide()
 	end
 	if
 		not target
-		or not table.find({ "Trash_2", "DJDesk", "CashTin", "BoothWindow" }, target.Name)
+		or not (table.find(EconomyConfig.TrashIds, target.Name) or target.Name=="CashTin" or target.Name=="BoothWindow")
 		or not target:IsA("BasePart")
 		or not root
 	then
@@ -126,10 +126,10 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 	end
 
 	local step = state.OnboardingStep or 0
-	if step < 2 then
+	if step < 2 and (not state.Quest or state.Quest.Id == "prep_venue") then
 		for _, id in EconomyConfig.TrashIds do
 			if state.TrashCleared[id] ~= true then
-				local tp = plot:FindFirstChild(id)
+				local tp = plot:FindFirstChild(id,true)
 				if tp then
 					highlight.Adornee = tp
 					highlight.Parent = plot
@@ -138,18 +138,10 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 				end
 			end
 		end
-	elseif state.Quest and state.Quest.Id == "first_concert" then
-		local desk = plot:FindFirstChild("DJDesk")
-		if desk then
-			highlight.Adornee = desk
-			highlight.Parent = plot
-			updateGuide()
-			return
-		end
-	elseif state.Quest and state.Quest.Id == "collect_show" then
+	elseif state.Quest and (state.Quest.Id == "collect_show" or (state.RegisterCash>=1 and not state.Quest.Ready and state.Quest.ActionTab=="Venue")) then
 		local booth = plot:FindFirstChild("TicketBooth")
 		local pad = plot:FindFirstChild("CashTin", true)
-			or (booth and booth:FindFirstChild("BoothWindow"))
+			or (booth and booth:FindFirstChild("BoothWindow",true))
 		if pad then
 			highlight.Adornee = pad
 			highlight.Parent = plot
@@ -163,4 +155,8 @@ function OnboardingController.UpdateWorldHighlight(state: any)
 	highlight.Parent = nil
 end
 
+Players.LocalPlayer.CharacterAdded:Connect(function(char)
+	char:WaitForChild("HumanoidRootPart",10)
+	if char==Players.LocalPlayer.Character then updateGuide() end
+end)
 return OnboardingController

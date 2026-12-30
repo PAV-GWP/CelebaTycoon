@@ -26,7 +26,7 @@ local FADE_OUT = 0.45
 
 local AudioZoneController = {}
 
-local musicVolume = 0.7
+local musicVolume = 0.45
 local started = false
 local activePlot: Model? = nil
 local activeTrackId = ""
@@ -51,7 +51,7 @@ local musicGroup = SoundService:FindFirstChild("MusicGroup") :: SoundGroup?
 if not musicGroup then
 	local g = Instance.new("SoundGroup")
 	g.Name = "MusicGroup"
-	g.Volume = 1
+	g.Volume = musicVolume
 	g.Parent = SoundService
 	musicGroup = g
 end
@@ -142,11 +142,11 @@ local function setConcert(plot: Model?, artistId: string, endTime: number)
 			current:Stop()
 			current.TimePosition = 0
 			current.Volume = 0
-			setTrackVolume(artistId, current, musicVolume, 0.35, false)
+			setTrackVolume(artistId, current, 0.42, 0.75, false)
 			current:Play()
 		end
 	end
-	fadeAmbient(if plot then 0 else musicVolume * 0.35)
+	fadeAmbient(if plot then 0 else 0.35)
 end
 
 local function isPointInsidePlotBounds(plot: Model, worldPos: Vector3): boolean
@@ -220,20 +220,9 @@ local function tickZone()
 end
 
 function AudioZoneController.ApplySettings(newMusicVol: number, isMuted: boolean)
-	local nextVolume = math.clamp(newMusicVol, 0, 1)
-	local changed = musicVolume ~= nextVolume
-	musicVolume = nextVolume
+	musicVolume = math.clamp(newMusicVol, 0, 1)
 	if musicGroup then
-		musicGroup.Volume = if isMuted then 0 else 1
-	end
-	if not changed then
-		return
-	end
-	local current = trackSounds[activeTrackId]
-	if current then
-		setTrackVolume(activeTrackId, current, musicVolume, 0.25, false)
-	elseif not activePlot then
-		fadeAmbient(musicVolume * 0.35)
+		musicGroup.Volume = if isMuted then 0 else musicVolume
 	end
 end
 

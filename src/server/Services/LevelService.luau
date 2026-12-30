@@ -14,7 +14,7 @@ function LevelService.SyncLeaderstats(player: Player, profile: DataService.Playe
 		local folder = Instance.new("Folder")
 		folder.Name = "leaderstats"
 
-		local cashVal = Instance.new("IntValue")
+		local cashVal = Instance.new("NumberValue")
 		cashVal.Name = "Cash"
 		cashVal.Value = math.floor(profile.Cash)
 		cashVal.Parent = folder
@@ -29,7 +29,7 @@ function LevelService.SyncLeaderstats(player: Player, profile: DataService.Playe
 	end
 
 	local cashVal = leaderstats:FindFirstChild("Cash")
-	if cashVal and cashVal:IsA("IntValue") then
+	if cashVal and cashVal:IsA("NumberValue") then
 		cashVal.Value = math.floor(profile.Cash)
 	end
 	local lvlVal = leaderstats:FindFirstChild("Level")
@@ -44,7 +44,7 @@ function LevelService.GetLevelDef(profile: DataService.PlayerProfile): LevelConf
 end
 
 -- Возвращает true, если открылся хотя бы один новый уровень.
-function LevelService.AddXp(
+local function addRawXp(
 	player: Player,
 	profile: DataService.PlayerProfile,
 	amount: number
@@ -60,11 +60,39 @@ function LevelService.AddXp(
 		and profile.XP >= LevelConfig.List[profile.ManagerLevel + 1].XpRequired
 	do
 		profile.ManagerLevel += 1
+        local key=tostring(profile.ManagerLevel)
+        local def=LevelConfig.List[profile.ManagerLevel]
+        if not profile.ClaimedLevels[key] then
+            profile.ClaimedLevels[key]=true
+            local cash=def.CashReward or 0
+            profile.Cash+=cash
+            profile.TotalEarned+=cash
+        end
 		leveledUp = true
 	end
 
 	LevelService.SyncLeaderstats(player, profile)
 	return leveledUp
+end
+
+function LevelService.AddXp(player: Player, profile: DataService.PlayerProfile, amount: number): boolean
+ local factor=if profile.Boosts and (profile.Boosts.All or 0)>os.time() then 2 else 1
+ if profile.Passes and profile.Passes.DoubleXP then factor*=2 end
+ return addRawXp(player,profile,amount*factor)
+end
+
+function LevelService.PreviewLevels(profile: DataService.PlayerProfile,count:number): (number,number)
+ local goal=math.min(LevelConfig.MaxLevel,profile.ManagerLevel+math.max(0,math.floor(count)))
+ return math.max(0,LevelConfig.List[goal].XpRequired-profile.XP),goal
+end
+
+-- Level awards are absolute, deliberately exempt from earned XP multipliers.
+function LevelService.GrantLevels(player:Player,profile:DataService.PlayerProfile,count:number,minimumXP:number?):boolean
+ local xp,goal=LevelService.PreviewLevels(profile,count)
+ if goal<=profile.ManagerLevel then return false end
+ local leveled=addRawXp(player,profile,math.max(xp,minimumXP or 0))
+ if leveled then player:SetAttribute("XPLevelUpPulse",workspace:GetServerTimeNow()) end
+ return leveled
 end
 
 function LevelService.ClaimReward(player: Player, level: number): (boolean, string?)

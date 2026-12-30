@@ -41,15 +41,16 @@ export type CelebDef = {
 	read Tier: number,
 	read Role: CelebRole,
 	read NameKey: string,
+ read Color: {number}?,
 	read ContractPrice: number,
 	read BasePassivePerSec: number,
-	read BaseConcertPayout: number,
+	read BaseArtistTicket: number,
 	read BaseConcertListeners: number,
 	read StudioDurationSec: number,
 	read BPM: number?,
 	read AudioAssetId: string,
 	read ModelName: string,
-	read CustomAssetName: FallbackStyleId,
+	read CustomAssetName: string,
 	read AvatarUserId: number?,
 	read Requirements: CelebRequirements,
 	read Appearance: CelebAppearance,
@@ -88,8 +89,8 @@ local CELEBS: { CelebDef } = {
 		Role = "Streaming" :: "Streaming",
 		NameKey = "CELEB_TWELVE_TWELVE",
 		ContractPrice = 100,
-		BasePassivePerSec = 5,
-		BaseConcertPayout = 160,
+		BasePassivePerSec = 1,
+		BaseArtistTicket = 11,
 		BaseConcertListeners = 20,
 		StudioDurationSec = 45,
 		AudioAssetId = "rbxassetid://94247625090140",
@@ -121,9 +122,9 @@ local CELEBS: { CelebDef } = {
 		Tier = 2,
 		Role = "Concert" :: "Concert",
 		NameKey = "CELEB_GLOOM_LORD",
-		ContractPrice = 1800,
-		BasePassivePerSec = 14,
-		BaseConcertPayout = 500,
+		ContractPrice = 250,
+		BasePassivePerSec = 1.03,
+		BaseArtistTicket = 11.5,
 		BaseConcertListeners = 45,
 		StudioDurationSec = 60,
 		AudioAssetId = "rbxassetid://98075734483315",
@@ -155,9 +156,9 @@ local CELEBS: { CelebDef } = {
 		Tier = 3,
 		Role = "Studio" :: "Studio",
 		NameKey = "CELEB_CRAZY_K1D",
-		ContractPrice = 6500,
-		BasePassivePerSec = 48,
-		BaseConcertPayout = 1800,
+		ContractPrice = 1100,
+		BasePassivePerSec = 1.06,
+		BaseArtistTicket = 12,
 		BaseConcertListeners = 90,
 		StudioDurationSec = 75,
 		AudioAssetId = "rbxassetid://85706517148702",
@@ -192,9 +193,9 @@ local CELEBS: { CelebDef } = {
 		Tier = 4,
 		Role = "Streaming" :: "Streaming",
 		NameKey = "CELEB_IGOR_KRYP",
-		ContractPrice = 22000,
-		BasePassivePerSec = 160,
-		BaseConcertPayout = 6000,
+		ContractPrice = 9500,
+		BasePassivePerSec = 1.09,
+		BaseArtistTicket = 13,
 		BaseConcertListeners = 180,
 		StudioDurationSec = 90,
 		AudioAssetId = "rbxassetid://83877024745568",
@@ -230,9 +231,9 @@ local CELEBS: { CelebDef } = {
 		Tier = 5,
 		Role = "Concert" :: "Concert",
 		NameKey = "CELEB_BRATAN",
-		ContractPrice = 75000,
-		BasePassivePerSec = 600,
-		BaseConcertPayout = 24000,
+		ContractPrice = 20000,
+		BasePassivePerSec = 1.12,
+		BaseArtistTicket = 14,
 		BaseConcertListeners = 350,
 		StudioDurationSec = 90,
 		AudioAssetId = "rbxassetid://108612269647419",
@@ -262,9 +263,28 @@ local CELEBS: { CelebDef } = {
 	}),
 }
 
+-- Add a new artist by putting an R15 model under CustomAssets/Artists/<Id>
+-- and adding one record here. No fabricated artist is included.
+local EXTRA_ARTISTS: {any} = {
+ -- {Id="new_artist",Name="Artist",Tier=6,Role="Concert",Price=150000,StageReq=6,Ticket=15,BaseStream=1.15,BaseListeners=450,AudioId="",Color={80,160,230}},
+}
+for _,row in EXTRA_ARTISTS do
+ local color=row.Color or {80,160,230}
+ local appearance=table.freeze({SkinColor={220,180,158},Torso=color,Arms=color,Legs={24,24,30},Hair={42,38,34},Accent=color,FallbackStyle="1212"})
+ table.insert(CELEBS,table.freeze({Id=row.Id,Region=row.Region or "RU",Tier=row.Tier,Role=row.Role,
+  NameKey=row.Name,ContractPrice=row.Price,Requirements=table.freeze({ManagerLevel=row.ManagerLevel or 1,Stage=row.StageReq}),
+  BaseArtistTicket=row.Ticket,BasePassivePerSec=row.BaseStream,BaseConcertListeners=row.BaseListeners or 100*row.Tier,
+  StudioDurationSec=row.StudioDurationSec or 90,AudioAssetId=row.AudioId or "",ModelName="Celeb_"..row.Id,
+  CustomAssetName=row.Id,Appearance=appearance,Color=color}) :: any)
+end
+local ORDER: {string}={}
+local future: {any}={}
+for tier=6,10 do table.insert(future,table.freeze({Tier=tier,StageReq=6+(tier-6)*2,ComingSoon=true})) end
 local BY_ID: { [string]: CelebDef } = {}
 for _, def in CELEBS do
+	assert(BY_ID[def.Id]==nil,"Duplicate artist id: "..def.Id)
 	BY_ID[def.Id] = def
+ table.insert(ORDER,def.Id)
 end
 
 local CelebConfig = {
@@ -272,6 +292,9 @@ local CelebConfig = {
 	List = table.freeze(CELEBS),
 	ById = table.freeze(BY_ID),
 	MaxTracksPerCeleb = 5,
+ TracksPerArtist=5,
+ Order=table.freeze(ORDER),
+ FutureTiers=table.freeze(future),
 	StudioTrackBonusPerTrack = 0.15,
 	ListenersCapBonus = 0.50,
 	ListenersLogScale = 0.08,

@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Localization = require(Shared.Config.Localization)
+local fmtCash = require(Shared.Math.EconomyMath).formatNumber
 
 local Remotes = require(Shared.Net.Remotes)
 local CharacterFactory = require(Shared.Systems.CharacterFactory)
@@ -15,6 +16,7 @@ local AudioController = require(script.Parent.AudioController)
 local CrowdController = require(script.Parent.CrowdController)
 local Minigame = require(script.Parent.ConcertMinigameController)
 local StageEffects = require(script.Parent.StageEffects)
+local Juice = require(script.Parent.JuiceController)
 
 local ConcertController = {}
 
@@ -28,7 +30,6 @@ type ArtistRig = {
 
 local artistRigs: { [string]: ArtistRig } = {}
 local animConn: RBXScriptConnection? = nil
-local fill = 1
 local bpm = 110
 local started = 0
 local style = 1
@@ -54,30 +55,10 @@ local function findMyPlot(): Model?
 	return nil
 end
 
-local function layoutCrowd(concertMode: boolean)
-	local myPlot = findMyPlot()
-	if not myPlot then
-		return
-	end
-	local stageLevel = (myPlot:GetAttribute("StageLevel") :: number?) or 1
-	CrowdController.LayoutForPlot(myPlot, concertMode, stageLevel, fill)
-end
-
-local lastLayoutLevel: number? = nil
-local lastLayoutArtist: string? = nil
 local function refreshArtistRigs()
 	local myPlot = findMyPlot()
 	if not myPlot then
 		return
-	end
-	local levelAttr = myPlot:GetAttribute("StageLevel")
-	local level: number? = if typeof(levelAttr) == "number" then levelAttr else nil
-	local artistAttr = myPlot:GetAttribute("ActiveArtistId")
-	local currentArtist = if typeof(artistAttr) == "string" then artistAttr else ""
-	if level ~= lastLayoutLevel or currentArtist ~= lastLayoutArtist then
-		lastLayoutLevel = level
-		lastLayoutArtist = currentArtist
-		layoutCrowd(isActive)
 	end
 	local anchor = myPlot:FindFirstChild("ArtistAnchor")
 	local stageArtists = myPlot:FindFirstChild("StageArtists")
@@ -163,6 +144,16 @@ local function animateRig(
 		setT(joints.RightShoulder, CFrame.Angles(math.rad(-68), math.rad(-12 * slide), 0))
 		setT(joints.LeftElbow, CFrame.Angles(math.rad(48), 0, 0))
 		setT(joints.RightElbow, CFrame.Angles(math.rad(48), 0, 0))
+	elseif mode == "Promo" then
+		local sway = math.sin(t * 1.6)
+		setT(joints.Neck, CFrame.Angles(-.08,.24*sway,.06))
+		setT(joints.Waist, CFrame.Angles(0,.15*sway,0))
+		setT(joints.LeftShoulder, CFrame.Angles(-.4,.15,-.32))
+		setT(joints.RightShoulder, CFrame.Angles(-1.1-.18*sway,0,.32))
+		setT(joints.LeftElbow, CFrame.Angles(.30,0,0))
+		setT(joints.RightElbow, CFrame.Angles(.66,.09,0))
+		setT(joints.LeftHip,CFrame.identity)
+		setT(joints.RightHip,CFrame.identity)
 	end
 end
 
@@ -171,6 +162,8 @@ local function ensureAnimLoop()
 		return
 	end
 	local lastArtistScan = 0
+	local travel=0
+	local plot: Model? = nil
 	animConn = RunService.Heartbeat:Connect(function(dt: number)
 		local t = os.clock()
 		if fxJumpBoost > 0 then
@@ -179,6 +172,7 @@ local function ensureAnimLoop()
 
 		if t - lastArtistScan >= 0.6 then
 			lastArtistScan = t
+			plot=findMyPlot()
 			refreshArtistRigs()
 		end
 
@@ -192,7 +186,10 @@ local function ensureAnimLoop()
 				if rig.Mode == "OnStage" then
 					local amp = if isActive then 0.36 + fxJumpBoost * 0.35 else 0.08
 					local bob = math.sin((t - started) * math.pi * bpm / 60) ^ 2 * amp
-					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, 0))
+					local fever = isActive and plot~=nil and ((plot:GetAttribute("FeverUntil") :: number?) or 0)>Workspace:GetServerTimeNow()
+					local destination=Juice.StageTravel(plot,rig.BaseCFrame,fever,t)
+					travel+=(destination-travel)*math.min(1,dt*4)
+					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, -travel))
 					CharacterFactory.SetJointTransform(
 						rig.Wrist,
 						CFrame.Angles(math.rad(-12 + 4 * fxJumpBoost), 0, 0)
@@ -204,6 +201,8 @@ local function ensureAnimLoop()
 						CFrame.Angles(math.rad(8 * math.sin(4 * t)), 0, 0)
 					)
 					animateRig(rig.Joints, t, 0, "Studio", 0)
+				elseif rig.Mode=="Promo" then
+					animateRig(rig.Joints,t,0,"Promo",0)
 				end
 			end
 		end
@@ -247,16 +246,19 @@ function ConcertController.Init(
 	local concertEvent = remotesFolder:WaitForChild(Remotes.S2C.ConcertEvent) :: RemoteEvent
 	local hit = remotesFolder:WaitForChild(Remotes.C2S.ConcertHit) :: RemoteEvent
 	local claimGuest = remotesFolder:WaitForChild(Remotes.C2S.ClaimConcertGuest) :: RemoteEvent
-	local minigame = Minigame.mount(screenGui, function(id)
-		hit:FireServer(id)
+	local minigame = Minigame.mount(screenGui, function(id: number, lane: number, note: number)
+		hit:FireServer(id,lane,note)
 	end, function()
 		return getLang() == "RU"
+	end,function(lane:number,result:string,kind:string)
+		if not isActive then return end
+		StageEffects.hit(findMyPlot(),result,nil,lane,kind,false)
+		ConcertController.PulseCrowdFx()
 	end)
 	activeSetMobileFn = minigame.mobile
 
+	task.spawn(CrowdController.Start, findMyPlot)
 	task.delay(1.5, function()
-		CrowdController.Start(findMyPlot)
-		layoutCrowd(false)
 		refreshArtistRigs()
 		ensureAnimLoop()
 	end)
@@ -292,37 +294,35 @@ function ConcertController.Init(
 				activeConcertId,
 				payload.StartsAt or endsAt - 25,
 				endsAt,
-				payload.Lights or 0
+				payload.Lights or 0,
+				payload.Chart, payload.Lanes
 			)
 			local def = CelebConfig.ById[payload.CelebId]
 			style = def.Tier
 			bpm = math.clamp(def.BPM or (96 + style * 6), 60, 200)
 			started = os.clock()
-			CrowdController.SetTempo(started, bpm)
-			fill = payload.Attendance / payload.Capacity
-			layoutCrowd(true)
+			CrowdController.SetTempo(payload.StartsAt, bpm)
 			refreshArtistRigs()
 			ensureAnimLoop()
 			onToast(
-				Localization.Get(lang, "BTN_CONCERT")
-					.. "  •  "
-					.. payload.Attendance
+				(if lang=="RU" then "Пришло фанатов: " else "Fans here: ")
+					.. fmtCash(payload.Attendance,2)
 					.. " / "
-					.. payload.Capacity,
+					.. fmtCash(payload.Capacity,2),
 				Color3.fromHex("#16A34A")
 			)
 		elseif eventType == "TimingResult" then
 			if payload.ConcertId ~= activeConcertId then
 				return
 			end
-			minigame.feedback(payload.Result, payload.ShowHype)
-			StageEffects.hit(findMyPlot(), payload.Result, payload.ShowHype)
-			if payload.Result ~= "Miss" then
-				AudioController.PlaySfx("CueHit")
-			end
-			if payload.Result == "Perfect" then
+			local predicted = minigame.feedback(payload)
+			if not predicted and payload.Result ~= "Miss" then
 				ConcertController.PulseCrowdFx()
 			end
+			if payload.Fever then fxJumpBoost = 2 end
+			StageEffects.hit(findMyPlot(), if predicted then "Confirmed" else payload.Result,
+				payload.ShowHype,payload.Lane,payload.Kind,payload.Ignition)
+			-- Piano feedback is local; confirmation never plays a second note.
 		elseif eventType == "RareArrival" then
 			if payload.ConcertId ~= activeConcertId then
 				return
@@ -336,9 +336,10 @@ function ConcertController.Init(
 						claimGuest:FireServer(id)
 					end
 				end,
-				payload.FanId == "golden_fan"
+				id
 			)
 		elseif eventType == "Ended" then
+			if activeConcertId ~= payload.ConcertId then return end
 			isActive = false
 			activeConcertId = 0
 			endsAt = 0
@@ -346,12 +347,11 @@ function ConcertController.Init(
 			CrowdController.HideMagnetGuest()
 			AudioController.PlaySfx("CrowdCheer")
 			fxJumpBoost = 0
-			layoutCrowd(false)
-			local payout = tostring(payload.Payout or 0)
+			local payout = fmtCash(payload.Payout or 0,2)
 				.. "  •  "
-				.. payload.Attendance
+				.. fmtCash(payload.Attendance,2)
 				.. "/"
-				.. payload.Capacity
+				.. fmtCash(payload.Capacity,2)
 			local xp = payload.XpGain or 0
 			local hype = payload.ShowHype or 1
 			onToast(
@@ -372,3 +372,5 @@ function ConcertController.Init(
 end
 
 return ConcertController
+
+

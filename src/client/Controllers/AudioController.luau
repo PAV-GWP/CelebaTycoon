@@ -56,8 +56,8 @@ local SFX_LIBRARY: { [SfxName]: { Id: string, Volume: number, PitchMin: number, 
 			PitchMax = 1.0,
 		},
 		CrowdCheer = {
-			Id = "rbxassetid://9112766176",
-			Volume = 0.15,
+			Id = "rbxassetid://9120974378",
+			Volume = 0.12,
 			PitchMin = 0.98,
 			PitchMax = 1.02,
 		},
@@ -71,16 +71,37 @@ local sfxFolder = Instance.new("Folder")
 sfxFolder.Name = "CelebaSFX"
 sfxFolder.Parent = SoundService
 
+local sfxGroup = Instance.new("SoundGroup")
+sfxGroup.Name = "SFXGroup"
+sfxGroup.Volume = sfxVolume
+sfxGroup.Parent = SoundService
+
 local sfxInstances: { [SfxName]: Sound } = {}
 for name, def in SFX_LIBRARY do
 	local s = Instance.new("Sound")
 	s.Name = "SFX_" .. name
 	s.SoundId = def.Id
 	s.Volume = def.Volume
+	s.SoundGroup = sfxGroup
 	s.Parent = sfxFolder
 	sfxInstances[name] = s
 end
 
+local lastCheer=-math.huge
+local tap=Instance.new("Sound")
+tap.SoundId="rbxassetid://88442833509532"
+tap.Volume=.045
+tap.Name="SoftKey"
+tap.SoundGroup=sfxGroup
+tap.Parent=sfxFolder
+task.defer(function()
+ pcall(function() game:GetService("ContentProvider"):PreloadAsync({tap,sfxInstances.CrowdCheer}) end)
+end)
+function AudioController.PlayPianoNote(lane:number,kind:string,combo:number)
+ if muted or sfxVolume<=.001 or kind=="Miss" or not tap.IsLoaded then return end
+ tap.TimePosition=0
+ tap:Play()
+end
 local function fadeTo(sound: Sound, vol: number, dur: number)
 	TweenService:Create(sound, TweenInfo.new(dur), { Volume = vol }):Play()
 end
@@ -88,6 +109,7 @@ end
 function AudioController.ApplySettings(newMusicVol: number, newSfxVol: number, isMuted: boolean)
 	sfxVolume = math.clamp(newSfxVol, 0, 1)
 	muted = isMuted
+	sfxGroup.Volume = if isMuted then 0 else sfxVolume
 	AudioZoneController.ApplySettings(newMusicVol, isMuted)
 end
 
@@ -99,7 +121,7 @@ function AudioController.GetHudStatus(): AudioZoneController.HudAudioStatus
 	return AudioZoneController.GetHudStatus()
 end
 
-function AudioController.PlaySfx(name: SfxName)
+function AudioController.PlaySfx(name: SfxName, combo: number?)
 	if muted or sfxVolume <= 0.001 then
 		return
 	end
@@ -110,16 +132,18 @@ function AudioController.PlaySfx(name: SfxName)
 	end
 
 	if name == "CrowdCheer" then
-		proto:Stop()
-		proto.TimePosition = 1.5
+		if os.clock()-lastCheer < 2.5 or not proto.IsLoaded then return end
+  lastCheer=os.clock()
+  proto:Stop()
+  proto.TimePosition = 0.72
 		proto.PlaybackSpeed = rng:NextNumber(def.PitchMin, def.PitchMax)
 		proto.Volume = 0
 		proto:Play()
-		fadeTo(proto, def.Volume * sfxVolume, 0.25)
-		task.delay(2.0, function()
-			fadeTo(proto, 0, 0.9)
+		fadeTo(proto, def.Volume, 0.13)
+		task.delay(1.05, function()
+			fadeTo(proto, 0, 0.54)
 		end)
-		task.delay(3.0, function()
+		task.delay(1.78, function()
 			if proto.Volume < 0.01 then
 				proto:Stop()
 			end
@@ -127,8 +151,14 @@ function AudioController.PlaySfx(name: SfxName)
 		return
 	end
 
-	proto.PlaybackSpeed = rng:NextNumber(def.PitchMin, def.PitchMax)
-	proto.Volume = def.Volume * sfxVolume
+	if name == "CueHit" then
+		-- The project owner can enable the original cue after confirming experience access.
+		if script:GetAttribute("CueHitApproved") ~= true then return end
+		proto.PlaybackSpeed = 1 + .05 * math.clamp((combo or 1)-1,0,7)
+	else
+		proto.PlaybackSpeed = rng:NextNumber(def.PitchMin, def.PitchMax)
+	end
+	proto.Volume = def.Volume
 	proto.TimePosition = 0
 	proto:Play()
 end
@@ -138,3 +168,4 @@ function AudioController.StartZoneLoop()
 end
 
 return AudioController
+

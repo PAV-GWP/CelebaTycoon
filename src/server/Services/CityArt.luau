@@ -5,7 +5,7 @@ local Rep = game:GetService("ReplicatedStorage")
 local DataService = require(script.Parent.DataService)
 local EconomyMath = require(Rep.Shared.Math.EconomyMath)
 local CitySigns = require(script.Parent.CitySigns)
-type RankEntry = { Id: number, Name: string, Metrics: { [string]: number } }
+type RankEntry = { VIP: boolean, Id: number, Name: string, Metrics: { [string]: number } }
 local function numeric(value: unknown): number
 	return if typeof(value) == "number" then value else 0
 end
@@ -21,6 +21,16 @@ function CityArt.start(): boolean
 	for _, x in hall:GetDescendants() do
 		if x:IsA("SurfaceGui") and x:GetAttribute("RankMetric") then
 			table.insert(boards, x)
+		end
+	end
+	local original: {[TextLabel]:Color3} = {}
+	local function tint(g:SurfaceGui,i:number,isVIP:boolean)
+		for _,prefix in {"Player_","Value_","Rank_"} do
+			local label=g:FindFirstChild(prefix..i)
+			if label and label:IsA("TextLabel") then
+				original[label]=original[label] or label.TextColor3
+				label.TextColor3=if isVIP then Color3.fromHex("FFD063") else original[label]
+			end
 		end
 	end
 	local function set(g: SurfaceGui, key: string, s: string)
@@ -43,6 +53,7 @@ function CityArt.start(): boolean
 					fans += a.Listeners
 				end
 				local entry: RankEntry = {
+					VIP = p:GetAttribute("VIP") == true,
 					Id = p.UserId,
 					Name = p.DisplayName,
 					Metrics = {
@@ -65,7 +76,9 @@ function CityArt.start(): boolean
 				for i = 1, 6 do
 					local row = entries[i]
 					local v = if row then (row.Metrics[metric] or 0) else 0
-					set(board, "Player_" .. i, if v > 0 then row.Name else "—")
+					local vip = v > 0 and row.VIP
+					tint(board,i,vip)
+					set(board, "Player_" .. i, if vip then "★ "..row.Name elseif v > 0 then row.Name else "—")
 					set(
 						board,
 						"Value_" .. i,
@@ -77,7 +90,7 @@ function CityArt.start(): boolean
 					)
 				end
 			end
-			task.wait(8)
+			task.wait(3)
 		end
 	end)
 	return true

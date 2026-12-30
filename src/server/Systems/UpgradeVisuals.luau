@@ -1,5 +1,6 @@
 --!strict
 local Assets = require(game:GetService("ReplicatedStorage").Shared.Systems.UpgradeAssets)
+local Grid=require(game:GetService("ReplicatedStorage").Shared.Systems.Placement)
 local Visuals = {}
 local cf = CFrame.new
 
@@ -10,11 +11,13 @@ function Visuals.install(
 	slot: string,
 	branch: string,
 	key: string?,
-	frame: CFrame
+	frame: CFrame,
+	smallStudio: boolean?
 ): Model?
 	local current: Model? = plot.Installed[slot]
-	local compact = (slot == "MicSound" or slot == "LightsFX")
-		and frame.Position.Y < plot.Origin.Position.Y + 2
+	local compact = smallStudio == true
+		or (slot == "MicSound" or slot == "LightsFX")
+			and frame.Position.Y < plot.Origin.Position.Y + 2
 	local source = if key then Assets.template(branch, key) else nil
 	if
 		current
@@ -44,7 +47,9 @@ function Visuals.install(
 					p.PivotOffset = cf(p.PivotOffset.Position * factor)
 				end
 			end
-		elseif compact then
+		elseif slot=="Studio" then
+   Grid.prepareStudio(nextModel,frame,tonumber(string.match(key or "","%d+")) or 0)
+  elseif compact then
 			-- Keep the stand human-sized. Side cabinets are ground-mounted.
 			for _, p in nextModel:GetDescendants() do
 				if
@@ -78,7 +83,8 @@ function Visuals.install(
 		end
 		local desk = nextModel:FindFirstChild("DJBooth")
 		if desk and desk:IsA("Model") then
-			local base = if compact then cf(-10.5, 0, 1.2) else cf(-12.5, 0, -10.8)
+			-- Decorative mixer stays behind the artist on the deck, outside the crowd.
+			local base = if compact then cf(0, 1.42, -7.1) else cf(-8, 2.2, if plot.Origin:PointToObjectSpace(frame.Position).Z < -30 then plot.Origin:PointToObjectSpace(frame.Position).Z-6 else -26)
 			local delta = plot.Origin * base * (frame * cf(0, 0, -3)):Inverse()
 			desk:PivotTo(delta * desk:GetPivot())
 		end
@@ -105,7 +111,7 @@ function Visuals.apply(
 	cars: number
 )
 	local origin: CFrame = plot.Origin
-	local deck = origin * cf(0, 0, if stage == 1 then -4 else -22)
+	local deck = origin * cf(0, 0, if stage>=8 then -66 elseif stage==7 then -45 elseif stage==6 then -32 elseif stage == 1 then -4 else -22)
 	local set = Visuals.install(plot, "Stage", "Stage", "Stage_" .. stage, deck)
 	local mount = deck * cf(0, if stage == 1 then 1.42 else 2.2, 0)
 	local sound = Visuals.install(
@@ -128,15 +134,20 @@ function Visuals.apply(
 		"Studio",
 		"Studio_" .. studio,
 		origin
-			* (if studio == 0 then cf(-12, 0, 9) else cf(-37, 0, 4))
-			* CFrame.Angles(0, math.pi / 2, 0)
+			* (
+				if studio == 0
+					then cf(-13, 0, 10)
+					elseif stage == 1 then cf(-25.6, 0, 6)
+					else cf(if stage >= 4 then -32.25 else -31.5, 0, 2)
+			),
+		false
 	)
 	local ad = Visuals.install(
 		plot,
 		"Promo",
 		"Promo",
 		if promo > 0 then "Promo_" .. promo else nil,
-		origin * cf(-15, 0, 29.5)
+		origin * cf(-15, 0, 33)
 	)
 	local gate = Visuals.install(
 		plot,
@@ -147,10 +158,8 @@ function Visuals.apply(
 	)
 	local legacy = plot.Model
 	local pad: BasePart = plot.CollectPad
-	local booth = origin * cf(-15, 0, 29.5)
-	pad.CFrame = booth
-		* (if ad then CFrame.identity else CFrame.Angles(0, math.rad(34), 0))
-		* cf(0, 5.5, 2.2)
+	local booth = origin * cf(-15, 0, 33)
+	pad.CFrame = booth * (if promo > 0 then cf(0, 5.5, 2.2) else cf(0, 3.82, 1.85))
 	local anchor = ad and ad:FindFirstChild("CashAnchor", true)
 	for i, bundle in plot.CashStacks do
 		local tower, layer = math.floor((i - 1) / 4), (i - 1) % 4
@@ -173,16 +182,12 @@ function Visuals.apply(
 		end
 	end
 	plot.Pallets.Parent = if set then nil else plot.StarterYard
-	local customDesk = sound and mic >= 4
-	legacy.DJDesk.Transparency = if customDesk then 1 else 0
-	legacy.DJDesk.CanCollide = not customDesk
-	legacy.DJPanel.Transparency = legacy.DJDesk.Transparency
 	for _, name in { "BoomArm", "BoomBeacon", "BoomPost" } do
 		local part = legacy:FindFirstChild(name)
 		if part then
 			local visible = not gate and (cars > 0 or stage >= 4)
 			part.Transparency = if visible then 0 else 1
-			part.CanCollide = visible and name == "BoomPost"
+			part.CanCollide = visible and (name == "BoomPost" or name == "BoomArm")
 			local tip = part:FindFirstChild("BoomTip")
 			if tip then
 				tip.Transparency = part.Transparency
