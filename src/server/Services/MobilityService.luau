@@ -3,8 +3,8 @@ local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local Run=game:GetService("RunService")
 local Data=require(script.Parent.DataService)
-local M={}
-local riders={}
+local M={ObbyNotice=nil :: ((Player)->())?}
+local riders:{[Player]:any}={}
 local remote
 
 local function inventory(pl)
@@ -135,7 +135,11 @@ end
 
 local function command(pl,action,dir)
  if pl:GetAttribute("ObbyRunning") then
-  if (action=="Skate" or action=="Carpet") and M.CancelRun then M.CancelRun(pl) end
+  local rider=riders[pl]
+  if rider and (action=="Skate" or action=="Carpet") and M.ObbyNotice and os.clock()>=(rider.nextObbyNotice or 0) then
+   rider.nextObbyNotice=os.clock()+2
+   M.ObbyNotice(pl)
+  end
   return
  end
  local r=riders[pl]
@@ -190,7 +194,7 @@ local function fly(r,dt)
  if root.AssemblyAngularVelocity.Magnitude>12 then root.AssemblyAngularVelocity=Vector3.zero end
 end
 
-local function refresh(pl)
+local function refresh(pl:Player)
  local char=pl.Character
  local h=char and char:FindFirstChildOfClass("Humanoid")
  local root=char and char:FindFirstChild("HumanoidRootPart")
@@ -199,7 +203,7 @@ local function refresh(pl)
  local r=riders[pl]
  local board,rug,expiry,speed=inventory(pl)
  pl:SetAttribute("CanSkate",board); pl:SetAttribute("CanFly",rug)
- pl:SetAttribute("SpeedBoostUntil",expiry)
+ pl:SetAttribute("SpeedBoostUntil",if pl:GetAttribute("ObbyRunning") then 0 else expiry)
  if pl:GetAttribute("ObbyRunning") then speed=16 end
  r.speed=speed
  if r.mode=="Skate" and not board then release(r) end

@@ -1,6 +1,8 @@
 # CourtyardCareer — музыкальная карьера и жители Music City
 
-[CourtyardCareer.rbxlx](./CourtyardCareer.rbxlx) — актуальная игра для Roblox Studio (Download raw file). В ней 99 скриптов, карта и гардероб NpcWardrobe. На улицах появились гости кафе, очереди, прохожие и уличные выступления. Лимит активных уличных NPC: 42 на ПК и 27 на сенсорных устройствах.
+[CourtyardCareer.rbxlx](./CourtyardCareer.rbxlx) — актуальная игра для Roblox Studio (Download raw file). В ней 106 скриптов, карта и гардероб NpcWardrobe. На улицах появились гости кафе, очереди, прохожие и уличные выступления. Лимит активных уличных NPC: 42 на ПК и 27 на сенсорных устройствах.
+
+Волны 1–3: сохранён локальный срез перед доработкой города и сцен. Тестовые ресурсы при входе отключены. Для интро Night Arrival нужен локальный файл SoundMasters/Night_Arrival.ogg (в Git его нет). В Studio до старта Play можно вызвать require(game.ServerStorage.LoadSoundMasters)() в Command Bar и выбрать файл. Постоянный ID не задан.
 
 Для пересборки используйте именно CourtyardCareer.rbxlx с выключенной выдачей тестовых ресурсов. CelebaCourtyard.rbxlx — архивная версия без нового гардероба. В Studio используется тестовое хранилище.
 

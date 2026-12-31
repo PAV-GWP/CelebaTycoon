@@ -12,6 +12,7 @@ local Artist=require(script.Parent.CelebService)
 local Plot=require(script.Parent.PlotService)
 local A={}
 local running=false
+local readySince:{[any]:{slot:number,since:number}}=setmetatable({}, {__mode="k"})
 function A.Tick(player:Player)
  local session=Data.GetSession(player)
  if not session then return end
@@ -34,11 +35,18 @@ function A.Tick(player:Player)
  -- Publish any finished backlog through the same exact-index, one-shot drop action.
  for _,id in Celebs.Order do
   local d=p.OwnedCelebs[id]
-  if d and d.TracksReleased<Celebs.MaxTracksPerCeleb then
+  if d and type(d.TracksReleased)=="number" and d.TracksReleased<Celebs.MaxTracksPerCeleb then
    local slot=d.TracksReleased+1
-   local a=Streaming.artist(p,id,os.time())
-   local t=a.Tracks[slot]
-   if t and t.Status=="Ready" then Economy.MusicAction(player,"Drop",id,slot) end
+   local t=Streaming.artist(p,id,os.time()).Tracks[slot]
+   local waiting=readySince[d]
+   if not t or t.Status~="Ready" then
+    readySince[d]=nil
+   elseif not waiting or waiting.slot~=slot then
+    readySince[d]={slot=slot,since=os.clock()}
+   elseif os.clock()-waiting.since>=3 then
+    Economy.MusicAction(player,"Drop",id,slot,true)
+    if d.TracksReleased>=slot then readySince[d]=nil end
+   end
   end
  end
  -- Free artists means non-stage, no recording and no scheduled ad campaign.
@@ -47,8 +55,8 @@ function A.Tick(player:Player)
   if not Streaming.freeSlot(p) then break end
   local d=p.OwnedCelebs[id]
   if d and d.State=="Ads" and p.ActiveStageCeleb~=id
-   and d.TracksReleased<Celebs.MaxTracksPerCeleb
-   and not (p.Career and p.Career.Campaigns[id]) then
+   and type(d.TracksReleased)=="number" and d.TracksReleased<Celebs.MaxTracksPerCeleb
+   and not (p.Career and p.Career.Campaigns and p.Career.Campaigns[id]) then
    Artist.SetCelebState(player,id,"Studio")
   end
  end

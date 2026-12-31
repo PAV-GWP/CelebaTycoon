@@ -144,6 +144,7 @@ local function cloneAvatar(player)
  return m
 end
 local function cleanup(r)
+ if r.hidden then for obj,old in r.hidden do if obj.Parent then if obj:IsA("SurfaceGui") then obj.Enabled=old else obj.LocalTransparencyModifier=old end end end end
  for p,old in r.tints do if p.Parent then p.Color=old end end
  for _,obj in r.created do obj:Destroy() end
  r.group:Destroy()
@@ -225,6 +226,7 @@ local function apply(plot,player,vip,mega,stage,plaque,legend)
   end
  end
  local env=R:FindFirstChild("CustomAssets")
+ require(script.Parent.MegaVenue)(r,plot,player,stage)
  local template=env and env:FindFirstChild("Environment") and env.Environment:FindFirstChild("Airship")
  if template and template:IsA("Model") then
   local air=template:Clone();air.Name="GoldenAirship"
@@ -236,31 +238,20 @@ local function apply(plot,player,vip,mega,stage,plaque,legend)
     if p:IsA("MeshPart") then p.TextureID="" end
    elseif p:IsA("SurfaceAppearance") or p:IsA("Decal") or p:IsA("LayerCollector") then p:Destroy() end
   end
-  air:ScaleTo(air:GetScale()*31/air:GetExtentsSize().X)
+  air:ScaleTo(air:GetScale()*44/air:GetExtentsSize().X)
   local b,sz=air:GetBoundingBox()
   for _,dir in {-1,1} do
-   local board=block(air,V(18,3,.18),b*F(0,0,dir*(sz.Z*.5+.03))*CFrame.Angles(0,dir==1 and math.pi or 0,0),C("211D2C"))
+   local board=block(air,V(28,4,.18),b*F(0,0,dir*(sz.Z*.5+.03))*CFrame.Angles(0,dir==1 and math.pi or 0,0),C("211D2C"))
    board.Material=Enum.Material.SmoothPlastic
    local side=Instance.new("SurfaceGui");side.Face=Enum.NormalId.Front;side.CanvasSize=Vector2.new(900,150);side.LightInfluence=0;side.Parent=board
-   txt(side,"★ "..player.DisplayName,108,false)
+   txt(side,"★ "..player.DisplayName.." • MEGA ARENA ★",108,false).TextColor3=gold
   end
   local offset=b:ToObjectSpace(air:GetPivot())
   local function fly(t)
    local a=t*.064
-   air:PivotTo(cf*F(math.sin(a)*23,69+math.sin(2*a)*1.3,-82+10*math.cos(a))*CFrame.Angles(0,a,0)*offset)
+   air:PivotTo(cf*F(math.sin(a)*27,74+math.sin(2*a)*1.3,cf:PointToObjectSpace(stageCF.Position).Z+13*math.cos(a))*CFrame.Angles(0,a,0)*offset)
   end
   fly(workspace:GetServerTimeNow());air.Parent=r.group;r.fly=fly
- end
- for _,sign in {-1,1} do
-  local lens=block(r.group,V(.56,.56,.56),stageCF*F(sign*size.X*.43,size.Y*.44,0),gold,Enum.PartType.Ball)
-  table.insert(r.sparks,spark(lens))
-  local a=Instance.new("Attachment");a.Parent=lens
-  for i=1,3 do
-   local b=Instance.new("Attachment");b.Position=V(-sign*i*5,12,25);b.Parent=lens
-   local beam=Instance.new("Beam");beam.Width0=.18;beam.Width1=.6;beam.LightEmission=.96;beam.FaceCamera=true
-   beam.Attachment0=a;beam.Attachment1=b;beam.Color=ColorSequence.new(Color3.fromHSV(i/4,.9,1));beam.Enabled=false;beam.Parent=lens
-   table.insert(r.rays,beam)
-  end
  end
  return r
 end
@@ -278,7 +269,7 @@ local function update()
   local player=owner and Players:GetPlayerByUserId(owner)
   local legend=player and player:GetAttribute("Legend")==true
   local vip=player and player:GetAttribute("VIP")==true
-  local mega=player and player:GetAttribute("MegaArena")==true
+  local mega=player and player:GetAttribute("MegaArena")==true and plot:GetAttribute("ArenaStyle")=="MegaArena"
   local head=vip and player.Character and player.Character:FindFirstChild("Head")
   local stage=plot:FindFirstChild("InstalledStage")
   local plaque=plot:FindFirstChild("EntranceMosaicPlaque")
@@ -327,7 +318,8 @@ function api.Init(get,open)
    end
   elseif not raining and #rain>0 then for _,p in rain do p:Destroy() end;table.clear(rain) end
   for i,p in rain do p.CFrame=F(math.sin(i*7)*35+math.sin(phase+i)*2,2+(i*17-phase*8)%42,math.cos(i*13)*49)*CFrame.Angles(i+phase*2,i*.32+phase,.4) end
-  if Gui.ReducedMotionEnabled then return end
+  for _,r in stages do if r.step then r.step(workspace:GetServerTimeNow(),cam) end end
+ if Gui.ReducedMotionEnabled then return end
   for _,r in stages do if r.fly then r.fly(workspace:GetServerTimeNow()) end end
  end)
  local tick=0
@@ -362,7 +354,8 @@ function api.Init(get,open)
   if plots then
    for _,plot in plots:GetChildren() do if plot:GetAttribute("OwnerUserId")==me.UserId then live=plot:GetAttribute("IsConcertActive");break end end
   end
-  banner.Visible=clear and not live and not dismissed and s~=nil and not s.StarterPurchased and (s.OnboardingStep or 0)>=4 and (s.Upgrades and s.Upgrades.Stage or 1)<=3
+  local config=require(R.Shared.Config.MonetizationConfig)
+ banner.Visible=(Run:IsStudio() or (config.EnableRealPurchases and config.Products.Starter.Id>0)) and clear and not live and not dismissed and s~=nil and not s.StarterPurchased and (s.OnboardingStep or 0)>=4 and (s.Upgrades and s.Upgrades.Stage or 1)<=3
   local list={}
   for _,pair in {{"CashBoostUntil","Кэш ×2"},{"StreamsBoostUntil","Стримы ×2"},{"AllBoostUntil","Всё ×2"},{"ServerHypeUntil","Хайп ×2"},{"GiantUntil","Гигант"}} do
    local remain=math.ceil((me:GetAttribute(pair[1]) or R:GetAttribute(pair[1]) or 0)-now)

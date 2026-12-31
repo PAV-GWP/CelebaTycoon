@@ -2,6 +2,7 @@
 -- Commerce is the sole public gateway; no remotes here. The receipt ledger and policy
 -- checks live in MonetizationService. Odds remain identical with or without duplicates.
 local R=require(script.Parent.CommerceRules)
+local EconomyMath=require(game:GetService("ReplicatedStorage").Shared.Math.EconomyMath)
 local C={}
 local rng=Random.new()
 local perkBonus={NeonStatue=.10,LaserArch=.12,GoldenPalm=.15,MythicStatue=.20}
@@ -55,7 +56,14 @@ end
 function C.Check(_player:any,p:any,key:string,op:string):(boolean,string)
  local case=cases[key]
  if not case then return false,"Неизвестный кейс" end
- if op=="CaseCash" and (not case.CashPrice or not (p.Cash>=case.CashPrice)) then return false,"Недостаточно денег" end
+ if op=="CaseCash" then
+  local insufficient=if p.Settings and p.Settings.Language=="EN" then "Not enough cash" else "Недостаточно денег"
+  if not case.CashPrice then return false,insufficient end
+  local allowed,_,reason=EconomyMath.spendQuote(p,case.CashPrice,"CaseCash")
+  if not allowed then
+   return false,if reason=="ContractReserve" then EconomyMath.reserveText(p) else insufficient
+  end
+ end
  return true,""
 end
 function C.Grant(player:any,p:any,key:string,op:string,_purchaseId:string):(boolean,string,any?)

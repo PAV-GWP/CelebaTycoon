@@ -51,6 +51,16 @@ local function attach(
  toast: (string) -> (), toggleKit: () -> (), hasTablet: (any) -> boolean
 )
 	local layer = Instance.new("ScreenGui")
+	local namesEN={Art="Vinyl",Merch="Merch kiosk",Lounge="Lounge",Boombox="Boombox",AirDancer="Air dancer",Arch="Neon arch",Statue="Golden statue",Light="Neon palm",RoofTrophy="Rooftop Trophy"}
+	local function buildQuote(state,id,source)
+		local price,reason=grid.quote(state,id,source)
+		local en=state.Settings and state.Settings.Language=="EN"
+		local explanation=if reason then grid.message(state,id,reason) else ""
+		if not reason and price>0 and not state.OwnedCelebs.twelve_twelve then
+			explanation=if en then "$100 reserved for the 12:12 contract" else "$100 останется на контракт 12:12"
+		end
+		return price,state.Cash-price,reason==nil,explanation,en
+	end
 	layer.Name = "VenueActions"
 	layer.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	layer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -131,55 +141,6 @@ local function attach(
 		b.LayoutOrder = order
 		return b
 	end
-	local intro = Instance.new("Frame")
-	intro.Name = "IntroCard"
-	intro.Visible = false
-	intro.AnchorPoint = Vector2.new(0.5, 1)
-	intro.Position = U(0.5, 0.96)
-	intro.Size = U(0.92, 0.49)
-	intro.BackgroundColor3 = C("11192C")
-	intro.BackgroundTransparency = 0.04
-	intro.Parent = layer
-	local introLimit = Instance.new("UISizeConstraint")
-	introLimit.MaxSize = Vector2.new(780, 292)
-	introLimit.Parent = intro
-	local introCorner = Instance.new("UICorner")
-	introCorner.CornerRadius = UDim.new(0, 18)
-	introCorner.Parent = intro
-	local function introText(name, value, y, h, font, max)
-		local label = Instance.new("TextLabel")
-		label.Name = name
-		label.Text = value
-		label.Position = U(0.06, y)
-		label.Size = U(0.88, h)
-		label.Font = font
-		label.TextColor3 = C("FFF4D9")
-		label.TextWrapped = true
-		label.TextScaled = true
-		label.BackgroundTransparency = 1
-		label.Parent = intro
-		local size = Instance.new("UITextSizeConstraint")
-		size.MaxTextSize = max
-		size.Parent = label
-	end
-	introText("IntroBrand",Brand.GameTitleRu,.028,.102,Enum.Font.GothamBlack,22)
- intro.IntroBrand.TextColor3=C("62FFE2")
- introText(
-  "IntroTitle",
-		"С коробки на улице",
-  0.145,
-  0.21,
-		Enum.Font.GothamBold,
-		52
-	)
-	introText(
-		"IntroStory",
-		"Ни гроша, одна коробка и мечта собрать главный стадион "..Brand.CityNameRu..".",
-		0.34,
-		0.36,
-		Enum.Font.GothamMedium,
-		34
-	)
 	local current, ghost, origin, save, auto, showAtStart, rotate, caption
 	local choice, studioRefresh, refreshPlacement
  local hiddenBuildParts={}
@@ -215,7 +176,7 @@ local function attach(
         end
         table.clear(hiddenBuildParts)
         refreshPlacement=nil
-		intro.Visible = false
+		
 		if choice then choice.Visible=false end
 		studioRefresh=nil
 		window.Visible = false
@@ -230,14 +191,7 @@ local function attach(
 		current = nil
 		caption = nil
 	end
-	local skip =
-		button(intro, "Пропустить ›", U(0.30, 0.74), U(0.40, 0.20), exit, "FED583")
-	skip.TextColor3 = C("11192C")
-	skip.TextScaled = true
-	local skipLimit = Instance.new("UITextSizeConstraint")
-	skipLimit.MaxTextSize = 25
-	skipLimit.Parent = skip
-	button(header,"Закрыть ×",UDim2.new(1,-105,0,7),UDim2.fromOffset(96,40),exit)
+	local closeButton=button(header,"Закрыть ×",UDim2.new(1,-105,0,7),UDim2.fromOffset(96,40),exit)
  local previews={}
  local function modal(name)
 		exit()
@@ -253,6 +207,9 @@ local function attach(
 		end
 		order = 0
 		title.Text=name
+		title.TextWrapped=true
+		local state=get()
+		closeButton.Text=if state and state.Settings and state.Settings.Language=="EN" then "Close ×" else "Закрыть ×"
 	end
 	local function tools(list)
 		for i, v in list do
@@ -346,7 +303,14 @@ local function attach(
 			{ "Выход", exit, "944563" },
 		})
 	end
-	local function build(id, index)
+	local function build(id,index,source,uid)
+		local initialState=get()
+		if not initialState or not initialState.Career or live() then return end
+		local selected=initialState.Career.Items[index]
+		if index>0 and (not selected or selected.ItemId~=id or (uid and grid.uid(selected,index)~=uid)) then return end
+		source=source or (if index>0 then "Storage" elseif (initialState.Career.FreeDecor[id] or 0)>0 then "FreeDecor" else "Purchase")
+		uid=uid or (if selected then grid.uid(selected,index) else id)
+		local requestId=game:GetService("HttpService"):GenerateGUID(false)
 		if not view("build") then
 			return
 		end
@@ -395,7 +359,32 @@ local function attach(
         local zones=Instance.new("Folder")
         zones.Name="ValidPlacementCells"
         zones.Parent=ghost
-        local lastKey
+		local lastKey
+		local freeRows={}
+		local hint=Instance.new("Part")
+		hint.Name="NearestValidCell"
+		hint.Anchored=true
+		hint.CanCollide,hint.CanQuery,hint.CanTouch,hint.CastShadow=false,false,false,false
+		hint.Material=Enum.Material.Neon
+		hint.Color=C("83FFE0")
+		hint.Size=V(1.95,.08,1.95)
+		hint.Transparency=1
+		hint.Parent=ghost
+		local warning=Instance.new("BillboardGui")
+		warning.Size=UDim2.fromOffset(238,44)
+		warning.StudsOffsetWorldSpace=origin.LookVector*4
+		warning.AlwaysOnTop=true
+		warning.Parent=ghost
+		local explanation=Instance.new("TextLabel")
+		explanation.Size=U(1,1)
+		explanation.BackgroundColor3=C("401F32")
+		explanation.BackgroundTransparency=.12
+		explanation.TextColor3=C("FFE7DD")
+		explanation.Font=Enum.Font.GothamBold
+		explanation.TextSize=13
+		explanation.TextWrapped=true
+		explanation.Parent=warning
+		Instance.new("UICorner",explanation).CornerRadius=UDim.new(0,10)
         -- The server's placement predicate is the sole source of truth. Green
         -- tiles describe legal snapped item centres, not the item's outline.
         local function refreshZones(initial)
@@ -404,14 +393,17 @@ local function attach(
             local key={tostring(r),tostring(state.Upgrades.Stage),tostring(state.Upgrades.Cars),tostring(state.Upgrades.Promo),tostring(state.Upgrades.Studio),tostring(state.Passes and state.Passes.Legend)}
             for _,artist in state.OwnedCelebs do table.insert(key,tostring(artist.TracksReleased)) end
             for _,decor in state.Career.Items do
-                table.insert(key,table.concat({decor.ItemId,tostring(decor.LocalX),tostring(decor.LocalZ),tostring(decor.RotY)},":"))
+				table.insert(key,table.concat({decor.ItemId,decor.Variant or "",tostring(decor.LocalX),tostring(decor.LocalZ),tostring(decor.RotY)},":"))
             end
             key=table.concat(key,";")
             if key==lastKey then return end
             lastKey=key
-            zones:ClearAllChildren()
+			zones:ClearAllChildren()
+			table.clear(freeRows)
+			local check=grid.checker(state,id,r,index)
             local nearest,nearestX,nearestZ
-            local function strip(first,last,z)
+			local function strip(first,last,z)
+				table.insert(freeRows,{first,last,z})
                 local tile=Instance.new("Part")
                 tile.Name="FreeRow";tile.Size=V(last-first+1.91,.04,1.91)
                 tile.CFrame=origin*F((first+last)/2,.095,z)
@@ -422,7 +414,7 @@ local function attach(
             for zz=-96,36,2 do
                 local first
                 for xx=-edge,edge,2 do
-                    local valid=grid.valid(state,id,xx,zz,r,index)
+					local valid=check(xx,zz)==nil
                     if valid then
                         first=first or xx
                         local distance=xx*xx+(zz-24)^2
@@ -437,16 +429,33 @@ local function attach(
         end
 		local function paint()
 			ghost.CFrame = origin * F(x, 0.3, z) * CFrame.Angles(0, math.rad(r), 0)
-			ghost.Color = C(if grid.valid(get(), id, x, z, r, index) then "22DC92" else "FD4760")
+			local state=get()
+			if not state or not state.Career then return end
+			local ok,reason,nearest=grid.valid(state,id,x,z,r,index,freeRows)
+			local _,denied=grid.quote(state,id,source)
+			local actual=state.Career.Items[index]
+			if index>0 and (not actual or grid.uid(actual,index)~=uid) then denied="Unavailable" end
+			if denied and reason~="DecorLimit" then ok,reason,nearest=false,denied,nil end
+			ghost.Color=C(if ok then "22DC92" else "FD4760")
+			warning.Enabled=not ok
+			explanation.Text=if ok then "" else grid.message(state,id,reason)
+			hint.Transparency=if nearest then .32 else 1
+			if nearest then hint.CFrame=origin*F(nearest.X,.18,nearest.Z) end
 			preview:PivotTo(ghost.CFrame * F(0,-.3,0))
 			for _, piece in parts do piece.Color = ghost.Color end
 		end
+		local confirmation=nil
+		local refreshConfirmation=nil
+		local lastRotation=-1
 		rotate = function()
+			if confirmation or os.clock()-lastRotation<.08 then return end
+			lastRotation=os.clock()
 			r = (r + 90) % 360
             refreshZones(false)
 			paint()
 		end
 		local function aim(point)
+			if confirmation then return end
 			local ray = camera:ScreenPointToRay(point.X, point.Y)
 			if ray.Direction.Y >= -0.01 then
 				return
@@ -454,11 +463,14 @@ local function attach(
 			local pos = origin:PointToObjectSpace(
 				ray.Origin + ray.Direction * ((origin.Y - ray.Origin.Y) / ray.Direction.Y)
 			)
-			x = 2 * math.round(pos.X / 2)
-			z = 2 * math.round(pos.Z / 2)
+			local nextX,nextZ=2*math.round(pos.X/2),2*math.round(pos.Z/2)
+			if nextX==x and nextZ==z then return end
+			x,z=nextX,nextZ
 			paint()
 		end
+		local pinned=false
 		local a = input.InputBegan:Connect(function(i, processed)
+			if not processed and i.KeyCode==Enum.KeyCode.R and rotate then rotate();return end
 			if
 				not processed
 				and (
@@ -466,6 +478,7 @@ local function attach(
 					or i.UserInputType == Enum.UserInputType.MouseButton1
 				)
 			then
+				pinned=true
 				aim(i.Position)
 			end
 		end)
@@ -476,7 +489,7 @@ local function attach(
 					i.UserInputType == Enum.UserInputType.Touch
 					or (
 						i.UserInputType == Enum.UserInputType.MouseMovement
-						and input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+						and (not pinned or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1))
 					)
 				)
 			then
@@ -486,6 +499,8 @@ local function attach(
 		ghost.Destroying:Connect(function()
 			a:Disconnect()
 			b:Disconnect()
+			if confirmation then confirmation:Destroy();confirmation=nil end
+			refreshConfirmation=nil
 		end)
 		local gridFrame = Instance.new("Part")
 		gridFrame.Name = "Grid"
@@ -523,39 +538,152 @@ local function attach(
 		end
         local resizeView=camera:GetPropertyChangedSignal("ViewportSize"):Connect(zoom)
         ghost.Destroying:Connect(function() resizeView:Disconnect() end)
-        refreshPlacement=function() refreshZones(false);paint() end
+        refreshPlacement=function()
+            refreshZones(false)
+            paint()
+            if refreshConfirmation then refreshConfirmation() end
+        end
 		zoom()
         refreshZones(true)
 		paint()
+		local function submitPlacement()
+			local state=get()
+			if not state or not state.Career or live() then return end
+			local reason=grid.checker(state,id,r,index)(x,z)
+			local _,denied=grid.quote(state,id,source)
+			if reason or denied then
+				toast(grid.message(state,id,reason or denied))
+				return
+			end
+			if index>0 then
+				remote:FireServer("Build",uid,source,{X=x,Z=z},r,requestId)
+				exit()
+				return
+			end
+			if confirmation then return end
+			local shade=Instance.new("TextButton")
+			shade.Name="BuildConfirmation"
+			shade.Size=U(1,1)
+			shade.Text=""
+			shade.AutoButtonColor=false
+			shade.BackgroundColor3=C("091222")
+			shade.BackgroundTransparency=.38
+			shade.BorderSizePixel=0
+			shade.Active=true
+			shade.ZIndex=40
+			shade.Parent=layer
+			confirmation=shade
+			local sheet=Instance.new("Frame")
+			sheet.Name="Purchase"
+			sheet.AnchorPoint=Vector2.new(.5,.5)
+			sheet.Position=U(.5,.5)
+			sheet.Size=UDim2.new(1,-24,1,-24)
+			sheet.BackgroundColor3=C("182032")
+			sheet.BorderSizePixel=0
+			sheet.Active=true
+			sheet.ZIndex=41
+			sheet.Parent=shade
+			local constraint=Instance.new("UISizeConstraint")
+			constraint.MaxSize=Vector2.new(390,246)
+			constraint.Parent=sheet
+			Instance.new("UICorner",sheet).CornerRadius=UDim.new(0,18)
+			local function line(name,y,height,color,limit)
+				local text=Instance.new("TextLabel")
+				text.Name=name
+				text.Position=U(.05,y)
+				text.Size=U(.9,height)
+				text.BackgroundTransparency=1
+				text.Font=Enum.Font.GothamBold
+				text.TextScaled=true
+				text.TextWrapped=true
+				text.TextColor3=C(color)
+				text.ZIndex=42
+				text.Parent=sheet
+				Instance.new("UITextSizeConstraint",text).MaxTextSize=limit
+				return text
+			end
+			local heading=line("Item",.04,.16,"F3FAFF",21)
+			local amount=line("Price",.21,.12,"E8EEF8",17)
+			local balanceText=line("BalanceAfter",.34,.14,"6BF6CC",19)
+			local reason=line("Reserve",.49,.22,"FFD17D",15)
+			local function dismiss()
+				if confirmation~=shade then return end
+				confirmation=nil
+				refreshConfirmation=nil
+				shade:Destroy()
+			end
+			local quotedPrice=nil
+			local cancel=button(sheet,"Cancel",U(.05,.75),U(.425,.2),dismiss)
+			cancel.ZIndex=42
+			local accept=button(sheet,"Confirm",U(.525,.75),U(.425,.2),function()
+				if confirmation~=shade then return end
+				local latest=get()
+				if not latest or not latest.Career or live() then dismiss();return end
+				local price,_,allowed,message=buildQuote(latest,id,source)
+				if price~=quotedPrice then
+					if refreshConfirmation then refreshConfirmation() end
+					return
+				end
+				if not allowed then
+					if refreshConfirmation then refreshConfirmation() end
+					toast(message)
+					return
+				end
+				local invalid=grid.checker(latest,id,r,index)(x,z)
+				if invalid then
+					dismiss()
+					toast(grid.message(latest,id,invalid))
+					return
+				end
+				dismiss()
+				remote:FireServer("Build",uid,source,{X=x,Z=z},r,requestId)
+				exit()
+			end,"12755D")
+			accept.ZIndex=42
+			shade.Activated:Connect(dismiss)
+			refreshConfirmation=function()
+				if confirmation~=shade then return end
+				local latest=get()
+				if not latest or not latest.Career then dismiss();return end
+				local price,balance,allowed,message,isEnglish=buildQuote(latest,id,source)
+				quotedPrice=price
+				heading.Text=if isEnglish then "Place "..namesEN[id].."?" else "Установить «"..grid.items[id][4].."»?"
+				amount.Text=if price==0 then (if isEnglish then "Free placement · $0" else "Бесплатная установка · $0")
+					else (if isEnglish then "Price $" else "Цена $")..price
+				balanceText.Text=(if isEnglish then "Balance after placement " else "Остаток после установки ")
+					..(if balance<0 then "−$"..(-balance) else "$"..balance)
+				balanceText.TextColor3=C(if allowed then "6BF6CC" else "FF9A9A")
+				reason.Text=message
+				cancel.Text=if isEnglish then "Cancel" else "Отмена"
+				accept.Text=if allowed then (if isEnglish then "Confirm" else "Подтвердить")
+					else (if isEnglish then "Unavailable" else "Недоступно")
+				accept.BackgroundColor3=C(if allowed then "12755D" else "493344")
+				accept.AutoButtonColor=allowed
+			end
+			refreshConfirmation()
+		end
+		local buildState=get()
+		local buildEnglish=buildState and buildState.Settings and buildState.Settings.Language=="EN"
 		tools({
-			{ "Повернуть", rotate },
+			{ if buildEnglish then "Rotate (R)" else "Повернуть (R)", rotate },
 			{
-				"Поставить",
-				function()
-					if grid.valid(get(), id, x, z, r, index) then
-						remote:FireServer("Build", id, x, z, r, index)
-						exit()
-					else
-						toast(
-							"Красная зона • выбери свободное место"
-						)
-					end
-				end,
+				if buildEnglish then "Place" else "Поставить",
+				submitPlacement,
 				"12755D",
 			},
 			{
-				"Убрать",
+				if existing and existing.LocalX~=nil then (if buildEnglish then "Store" else "На склад") else (if buildEnglish then "Cancel" else "Отмена"),
 				function()
-					if index > 0 then
-						remote:FireServer("Build", id, nil, nil, nil, index)
+					if existing and existing.LocalX~=nil and not live() then
+						remote:FireServer("Build",uid,"Storage",nil,nil,requestId)
 					end
 					exit()
 				end,
 			},
-			{ "Выход", exit },
+			{ if buildEnglish then "Exit" else "Выход", exit },
 		})
 		toast(
-			"Зелёные клетки • доступно для установки. Нажми или перетащи объект"
+			if buildEnglish then "Green cells are available • tap or drag to place" else "Зелёные клетки • доступно для установки. Нажми или перетащи объект"
 		)
 	end
 	local function preview(parent, id, pos, size)
@@ -597,24 +725,48 @@ local function attach(
 		limit.Parent = l
 		return l
 	end
-	local function inventory()
+	local function inventory(tab)
 		local state = get()
 		if not state or not state.Career or live() then return end
-		local specials=0
-        for _,it in state.Career.Items do if it.Variant then specials+=1 end end
-        modal("Стройка   " .. (#state.Career.Items-specials) .. "/12"..(if specials>0 then "   ★ "..specials.."/4" else ""))
-		local function card(id,index,stored)
-			local item = grid.items[id]
-			local card = row("",function() build(id,index) end,"212E46")
+		local placed,stored,specials=0,0,0
+		local career=state.Career
+		local credits=career.FreeDecor or {}
+		local catalog={"Art","Boombox","Light","AirDancer","Merch","Lounge","Arch","Statue"}
+		for _,v in career.Items do
+			if v.LocalX==nil then stored+=1
+			elseif v.Variant then specials+=1
+			else placed+=1 end
+		end
+		local storageIds=table.clone(catalog)
+		table.insert(storageIds,"RoofTrophy")
+		for _,id in storageIds do
+			local n=credits[id]
+			stored+=if n==true then 1 else n or 0
+		end
+		local en=state.Settings and state.Settings.Language=="EN"
+		local mine=tab=="Storage" or (tab~="Purchase" and stored+placed+specials>0)
+		modal((if en then "Yard: " else "На дворе: ")..placed.."/12 · ★ "..specials.."/4\n"..(if en then "In storage: " else "На складе: ")..stored)
+		local tabs=row("",function() end,"182032")
+		tabs.AutoButtonColor=false
+		button(tabs,if en then "Mine" else "Моё",U(0,0),U(.49,1),function() inventory("Storage") end,if mine then "12755D" else "283450")
+		button(tabs,if en then "Buy" else "Купить",U(.51,0),U(.49,1),function() inventory("Purchase") end,if mine then "283450" else "12755D")
+		local function card(id,index,storedItem,source,quantity)
+			local item=grid.items[id]
+			local uid=if index>0 then grid.uid(career.Items[index],index) else id
+			local card=row("",function() build(id,index,source,uid) end,"212E46")
 			card.Name = id .. index
-			card.Size = UDim2.new(1,-12,0,110)
+			local bonus=id=="Merch" or id=="Lounge"
+			card.Size=UDim2.new(1,-12,0,if bonus then 142 else 110)
 			preview(card,id,U(.01,.03),U(.34,.94))
 			local special=index>0 and state.Career.Items[index].Variant
-            local titles={NeonStatue="Неон • +10%",LaserArch="Лазер • +12%",GoldenPalm="Золото • +15%",MythicStatue="Миф • +20%"}
-            label(card,if special then "★ "..(titles[special] or item[4]) else item[4],U(.36,.08),U(.61,.26),if special then "FFCB68" else "FCF8EF",18)
+			local titles=if en then {NeonStatue="Neon · +10%",LaserArch="Laser · +12%",GoldenPalm="Gold · +15%",MythicStatue="Mythic · +20%"}
+				else {NeonStatue="Неон · +10%",LaserArch="Лазер · +12%",GoldenPalm="Золото · +15%",MythicStatue="Миф · +20%"}
+			local name=if special then "★ "..titles[special] elseif en then namesEN[id] else item[4]
+			if quantity then name..=" ×"..quantity end
+			label(card,name,U(.36,.04),U(.61,.24),if special then "FFCB68" else "FCF8EF",18)
 			if id == "Merch" or id == "Lounge" then
 				local badge = Instance.new("Frame")
-				badge.Size, badge.Position = UDim2.fromOffset(24,24), U(.36,.37)
+				badge.Size,badge.Position=UDim2.fromOffset(24,24),U(.36,.28)
 				badge.BackgroundColor3 = C(if id == "Merch" then "FFCB68" else "68E9CE")
 				badge.Parent = card
 				Instance.new("UICorner",badge).CornerRadius = UDim.new(1,0)
@@ -632,14 +784,41 @@ local function attach(
 					end
 				end
 			end
-			label(card,item[5],if id=="Merch" or id=="Lounge" then U(.46,.37) else U(.36,.37),U(.51,.23),"6BF6CC",16)
-			local action = if index == 0 then "$" .. item[3] .. "   /   Купить"
-				elseif stored then "Из инвентаря" else "Перенести или убрать"
-			label(card,action,U(.36,.66),U(.61,.24),"FFD17D",16)
+			local description=if en then ({Merch="+5% show cash",Lounge="+5% listeners",Light="Lighting",Arch="Lighting"})[id] or "Decor" else item[5]
+			label(card,description,if bonus then U(.46,.28) else U(.36,.34),U(.51,.19),"6BF6CC",16)
+			if bonus then
+				local note=if en then "Duplicates do not stack (max. 1 active bonus)" else "Бонус не суммируется от дублей (макс. 1 активный бонус)"
+				local detail=label(card,note,U(.36,.48),U(.61,.26),"B9C9E6",13)
+				detail.TextWrapped=true
+			end
+			local price,balance,allowed=buildQuote(state,id,source)
+			local action
+			if index==0 then
+				local cost=if price==0 then (if en then "Free" else "Бесплатно") else "$"..price
+				local after=if balance<0 then "−$"..(-balance) else "$"..balance
+				action=cost..(if en then " · Left " else " · Остаток ")..after
+			elseif storedItem then
+				action=(if en then "Storage · $0 · Left $" else "Склад · $0 · Остаток $")..balance
+			else
+				action=if en then "Move or remove" else "Перенести или убрать"
+			end
+			label(card,action,U(.36,if bonus then .76 else .65),U(.61,.2),if allowed then "FFD17D" else "FF9A9A",16)
 		end
-		for i,v in state.Career.Items do card(v.ItemId,i,v.LocalX == nil) end
-		for _,id in {"Merch","Lounge","Boombox","AirDancer","Arch","Statue","Light","Art"} do
-			card(id,0,false)
+		if mine then
+			for _,id in storageIds do
+				local n=if credits[id]==true then 1 else credits[id] or 0
+				if n>0 then card(id,0,true,"FreeDecor",n) end
+			end
+			for _,onYard in {false,true} do
+				for i,v in career.Items do
+					if (v.LocalX~=nil)==onYard then card(v.ItemId,i,not onYard,"Storage") end
+				end
+			end
+			if stored+placed+specials==0 then
+				row(if en then "Storage is empty · Browse catalog" else "Склад пуст · Открыть каталог",function() inventory("Purchase") end)
+			end
+		else
+			for _,id in catalog do card(id,0,false,"Purchase") end
 		end
 	end
 	choice = Instance.new("Frame")
@@ -671,6 +850,10 @@ local function attach(
 		l.TextWrapped=true
 		return l
 	end
+	local function wording(ru,en)
+		local state=get()
+		return if state and state.Settings.Language=="EN" then en else ru
+	end
 	local function choose(name,rows,submit)
 		local slim=openChoice(name,false)
 		for i,item in rows do
@@ -690,7 +873,7 @@ local function attach(
 			centered(card,title,x,if slim then .045 else .399,w,.148,"E8EEF8",20)
 			centered(card,benefit,x,if slim then .215 else .55,w,if slim then .235 else .115,tint,18)
 			centered(card,disabled or hint,x,if slim then .46 else .677,w,if slim then .175 else .111,"ABBCD5",13)
-			local go=centered(card,if disabled then "ПОКА ЗАКРЫТО" else (if get().Settings.Language=="EN" then "START" else "ПОЕХАЛИ!"),x,if slim then .684 else .812,w,if slim then .264 else .148,"0E1320",16)
+			local go=centered(card,if disabled then wording("ПОКА ЗАКРЫТО","LOCKED") else wording("ЗАПУСТИТЬ","START"),x,if slim then .684 else .812,w,if slim then .264 else .148,"0E1320",16)
 			go.BackgroundColor3=C(if disabled then "8291AC" else tint)
 			go.BackgroundTransparency=0
 			Instance.new("UICorner",go).CornerRadius=UDim.new(0,10)
@@ -702,17 +885,18 @@ local function attach(
 		local d=s.OwnedCelebs[id]
 		local c=s.Career
 		if c.Campaigns[id] then
-			toast("Промо закончится через "..math.max(0,c.Campaigns[id].Ends-os.time()).." с")
+			toast(wording("Кампания артиста закончится через ","Artist campaign ends in ")..math.max(0,c.Campaigns[id].Ends-os.time())..wording(" с","s"))
 			return
 		end
-		if live() and s.ActiveStageCeleb==id then toast("Дождись конца шоу"); return end
+		if live() and s.ActiveStageCeleb==id then toast(wording("Дождись конца шоу","Wait for the show to end")); return end
 		local slot=d.TracksReleased
 		local pending=s.Music.Artists[id].Tracks[slot+1]
-		local clip=if slot>=TRACKS then "Все хиты записаны" elseif pending and pending.Status=="Ready" then "Сначала выпусти хит" elseif c.PressUsed and c.PressUsed[id]==slot+1 then "Клип уже снят" else nil
-		choose("Реклама  /  30 секунд",{
-			{"Teaser","Позвать на шоу","+25% к кассе","На следующем шоу","51E1AC",if c.Tickets then "Сначала сыграй шоу" else nil},
-			{"Air","Хит в Спотикайф","+50% за стримы","Последний хит на 2 минуты","79B6FF",if slot<1 then "Сначала выпусти хит" elseif c.Radio and c.Radio.Ends>os.time() then "Хит уже в эфире" else nil},
-			{"Press","Снять клип","+слушатели сразу","Запись короче на 30%","F9B843",clip},
+		local releaseFirst=wording("Сначала выпусти хит","Release a hit first")
+		local clip=if slot>=TRACKS then wording("Все хиты выпущены","All hits released") elseif pending and pending.Status=="Ready" then releaseFirst elseif c.PressUsed and c.PressUsed[id]==slot+1 then wording("Клип уже снят","Video already filmed") else nil
+		choose(wording("Кампания артиста  /  30 секунд","Artist campaign  /  30 seconds"),{
+			{"Teaser",wording("Тизер","Teaser"),wording("+25% к кассе","+25% ticket earnings"),wording("На следующем шоу","Next show"),"51E1AC",if c.Tickets then wording("Сначала сыграй шоу","Play a show first") else nil},
+			{"Air",wording("Эфир","On air"),wording("+50% за стримы","+50% stream earnings"),wording("Последний хит на 2 минуты","Latest hit for 2 minutes"),"79B6FF",if slot<1 then releaseFirst elseif c.Radio and c.Radio.Ends>os.time() then wording("Хит уже в эфире","Already on air") else nil},
+			{"Press",wording("Клип","Video"),wording("+слушатели сразу","Instant listeners"),wording("Время в студии −30%","Studio time −30%"),"F9B843",clip},
 		},function(goal)
 			remote:FireServer("Campaign",id,goal,if goal=="Teaser" then 0 elseif goal=="Air" then slot else slot+1)
 		end)
@@ -720,10 +904,10 @@ local function attach(
 	local function studio(id,send)
 		local s=get()
 		if not s or not s.OwnedCelebs[id] then return end
-		if s.Career.Campaigns[id] then toast("Сначала закончим рекламу"); return end
-		if live() and s.ActiveStageCeleb==id then toast("Дождись конца шоу"); return end
+		if s.Career.Campaigns[id] then toast(wording("Дождись конца кампании артиста","Wait for the artist campaign to end")); return end
+		if live() and s.ActiveStageCeleb==id then toast(wording("Дождись конца шоу","Wait for the show to end")); return end
 		local artist=artists.ById[id]
-		openChoice("Студия  /  "..loc.Get("RU",artist.NameKey),true)
+		openChoice(wording("Студия  /  ","Studio  /  ")..loc.Get(s.Settings.Language,artist.NameKey),true)
 		grid.icon(choice,"Portrait",U(.19,.132),U(.62,.425),rep.CustomAssets.Artists:FindFirstChild(artist.CustomAssetName))
 		local stripe=Instance.new("Frame")
 		stripe.Size,stripe.Position=U(.8,.024),U(.1,.66)
@@ -745,7 +929,7 @@ local function attach(
 			elseif not owner.StudioFinishTime and index<=TRACKS then
 				local busy=0
     for _,member in get().OwnedCelebs do if member.State=="Studio" then busy+=1 end end
-    if busy>=(get().StudioSlots or 1) then toast("Все места заняты. Дождись конца записи"); return end
+    if busy>=(get().StudioSlots or 1) then toast(wording("Все места заняты. Дождись конца записи","Studio full. Wait for a recording to finish")); return end
     send("Studio",index)
 			end
 		end,"10B981")
@@ -753,7 +937,7 @@ local function attach(
 		action.TextColor3=C("0E1320")
 		action.TextScaled=true
 		Instance.new("UITextSizeConstraint",action).MaxTextSize=18
-  local fast=button(choice,"Ускорить запись →",U(.64,.74),U(.31,.2),function()
+  local fast=button(choice,wording("Ускорить запись →","Speed up recording →"),U(.64,.74),U(.31,.2),function()
    local channel=user.PlayerGui:FindFirstChild("FestivalAction")
    if channel and channel:IsA("BindableEvent") then
     exit()
@@ -770,13 +954,13 @@ local function attach(
 			local count=who.TracksReleased
 			local song=snapshot.Music.Artists[id].Tracks[count+1]
 			local ready=song and song.Status=="Ready"
-			local duration=who.StudioRemainingSec or snapshot.RecordSeconds[id] or artist.StudioDurationSec
+			local duration=who.StudioRemainingSec or (snapshot.RecordSeconds and snapshot.RecordSeconds[id]) or artist.StudioDurationSec
 			local left=who.StudioFinishTime and math.max(0,who.StudioFinishTime-os.time())
    fast.Visible=canFast and type(left)=="number" and not ready and left>0
    action.Size=U(if fast.Visible then .56 else .89,.20)
-   progress.Text=math.min(TRACKS,count+(if ready then 1 else 0)).." / "..TRACKS.." хитов"
-			fill.Size=U((count+(if ready then 1 elseif left then math.clamp(1-left/duration,0,1) else 0))/TRACKS,1)
-			action.Text=if ready then "ВЫПУСТИТЬ ХИТ!" elseif left then "Идёт запись  /  "..left.." с" elseif count>=TRACKS then "Все хиты выпущены" else "ЗАПИСАТЬ ХИТ ("..duration.." сек)"
+   progress.Text=wording("Выпущено: ","Released: ")..count.." / "..TRACKS.." · +"..(count*15)..wording("% к базе концерта","% base concert earnings")..(if ready then wording(" · 1 готов к релизу!"," · 1 ready to release!") else "")
+			fill.Size=U((count+(if ready then 1 elseif left then math.clamp(1-left/math.max(1,duration),0,1) else 0))/TRACKS,1)
+			action.Text=if ready then wording("Релиз: стримы и +15% к базе концерта","Release: streams and +15% base concert earnings") elseif left then wording("Запись  /  ","Recording  /  ")..left..wording(" с","s") elseif count>=TRACKS then wording("Все хиты выпущены","All hits released") else wording("Записать хит (","Record hit (")..duration..wording(" сек)","s)")
 			action.BackgroundColor3=C(if ready then "53F4AD" elseif left then "90BCFF" else "10B981")
 		end
 		studioRefresh()
@@ -784,28 +968,112 @@ local function attach(
 	local function program()
 		local s=get()
 		if live() or not s then return end
-  if (s.ConcertCooldownEndsAt or 0)>os.time() then toast("Дождись следующего шоу"); return end
-  if not s.ActiveStageCeleb then toast("Сначала поставь артиста на сцену"); return end
+  local ru=s.Settings.Language~="EN"
+  if (s.ConcertCooldownEndsAt or 0)>os.time() then toast(if ru then "Дождись следующего шоу" else "Wait for the next show"); return end
+  if not s.ActiveStageCeleb then toast(if ru then "Сначала поставь артиста на сцену" else "Put an artist on stage first"); return end
+  local economy=require(rep.Shared.Math.EconomyMath)
+  local function showTier(state)
+   local stage=state.Upgrades.Stage
+   if stage<=2 then return wording("Грув · 3 дорожки","Groove · 3 lanes") end
+   if stage<=6 then return wording("Ответ зала · золотые ноты · с этапа 3 — 4 дорожки","Crowd response · gold notes · 4 lanes from stage 3") end
+   if stage<=11 then return wording("Соло-припев · комбо ×1,5 · 4 дорожки","Solo chorus · ×1.5 combo · 4 lanes") end
+   return wording("Финальный энкор · 4 дорожки","Final encore · 4 lanes")
+  end
+  local function studioJobs(state)
+   local jobs=0
+   local now=os.time()
+   for _,member in state.OwnedCelebs do
+    if member.State=="Studio" and (member.StudioFinishTime or 0)>now then jobs+=1 end
+   end
+   if jobs==0 then return wording("Запусти запись в студии, чтобы ускорить её на шоу!","Start a studio recording to speed it up during the show!") end
+   return wording("Ускорит активных записей в студии: ","Active studio recordings accelerated: ")..jobs..wording(" (−3с за Perfect)"," (−3s per Perfect)")
+  end
+  local function audienceText(q,state)
+   local demand=q.Demand or q.Seats
+   local cap=q.Capacity or state.Capacity
+   local lines={
+    if ru then "Спрос: "..demand.." фанатов" else "Demand: "..demand.." fans",
+    if ru then "Вместимость зала: "..cap.." мест" else "Venue capacity: "..cap.." seats",
+   }
+   local hint=economy.demandHint(demand,cap,not ru)
+   if hint~="" then table.insert(lines,hint) end
+   if q.FanWave then
+    table.insert(lines,if ru then "Фан-волна · +35% к спросу · шанс редкого гостя ×1,5" else "Fan Wave · +35% demand · rare guest chance ×1.5")
+   end
+   if state.ActiveStageCeleb=="crazy_k1d" then table.insert(lines,studioJobs(state)) end
+   return table.concat(lines,"\n")
+  end
+  local function startProgram(key)
+   local latest=get()
+   local forecast=latest and latest.Forecasts and latest.Forecasts[key]
+   if forecast then toast(showTier(latest).."\n"..audienceText(forecast,latest)) end
+   launch(key)
+  end
 		if s.OnboardingStep<4 then
 			tablet.SetOpen(false)
 			exit()
-			launch("Cash")
+			startProgram("Cash")
 			return
 		end
-		local ru=s.Settings.Language~="EN"
-        local fmt=require(rep.Shared.Math.EconomyMath).formatNumber
-        local rows={}
-        for _,info in {{"Cash","КАССА","CASH","56E1AC"},{"Hype","ХАЙП","HYPE","79B6FF"},{"XP","ОПЫТ","XP","F9B843"}} do
-            local q=s.Forecasts[info[1]]
-            if not q then
-                toast(if ru then "Выбери артиста" else "Select an artist")
-                return
-            end
-            table.insert(rows,{info[1],(if ru then info[2] else info[3]).." · "..q.Seats.."/"..s.Capacity,
-                "$"..fmt(q.Low).."–$"..fmt(q.High).." · "..fmt(q.XP).." XP",
-                "+"..q.MinFans.."–"..q.MaxFans..(if ru then " слушателей" else " listeners"),info[4]})
-        end
-        choose(if ru then "Программа · прогноз по качеству шоу" else "Program · estimated by performance",rows,launch)
+  local fmt=economy.formatNumber
+  local forecasts=s.Forecasts
+  if not forecasts or not forecasts.Cash or not forecasts.Hype or not forecasts.XP then
+   toast(wording("Выбери артиста","Select an artist"))
+   return
+  end
+  local maxLevel=s.ManagerLevel>=30
+  local reputation=(s.Career and s.Career.TourReputation) or 0
+  local slim=openChoice(wording("Программа · ","Program · ")..showTier(s),false)
+  local audience=audienceText(forecasts.Cash,s)
+  local _,breaks=string.gsub(audience,"\n","")
+  local summaryHeight=.105+breaks*.032
+  local summary=centered(choice,audience,.035,.137,.93,summaryHeight,if forecasts.Cash.FanWave then "FFD778" else "87F9DF",15)
+  summary.Name="AudienceForecast"
+  local top=.15+summaryHeight
+  local height=.975-top
+  local programs={
+   {"Cash",wording("КАССА","CASH"),wording("Собрать кассу","Collect takings"),"56E1AC"},
+   {"Hype",wording("ХАЙП","HYPE"),wording("Разогнать хайп","Build hype"),"79B6FF"},
+   {"XP",if maxLevel then wording("Репутация тура · MAX LV","Tour reputation · MAX LV") else wording("ОПЫТ","XP"),if maxLevel then wording("Тур-престиж","Tour prestige") else wording("Качать уровень","Level up"),"F9B843"},
+  }
+  for i,info in programs do
+   local key,title,caption,tint=unpack(info)
+   local q=forecasts[key]
+   local cash="$"..fmt(q.Low).."–$"..fmt(q.High)
+   local fans="+"..fmt(q.MinFans).."–"..fmt(q.MaxFans)..wording(" слушателей"," listeners")
+   local xp=if maxLevel then "" else "+"..fmt(q.XP).." XP"
+   local primary,detail
+   if key=="Cash" then
+    primary=cash
+    detail=fans..(if maxLevel then "" else " · "..xp)
+   elseif key=="Hype" then
+    primary=fans
+    detail=cash..(if maxLevel then "" else " · "..xp).."\n"..wording("Фан-волна · +35% спроса на следующее шоу","Fan Wave · +35% demand next show")
+   else
+    primary=if maxLevel then wording("+1 престиж","+1 prestige") else xp
+    detail=cash.." · "..fans
+    if maxLevel then
+     detail..="\n"..wording("До бесплатного прокрута: ","Prestige to free spin: ")..(3-reputation%3).."/3"
+    end
+   end
+   local pos=if slim then U(.035,top+(i-1)*height/3) else U(.022+(i-1)*.323,top)
+   local size=if slim then U(.93,height/3-.01) else U(.309,height)
+   local card=button(choice,"",pos,size,function()
+    exit()
+    startProgram(key)
+   end,"20293D")
+   card.Name=key
+   local x=if slim then .27 else .035
+   local w=if slim then .70 else .93
+   Prism.icon(card,key,if slim then U(.045,.035) else U(.08,.265),if slim then U(.17,.55) else U(.22,.19))
+   centered(card,title,if slim then .012 else .31,if slim then .59 else .265,if slim then .25 else .65,if slim then .36 else .19,"E8EEF8",15)
+   centered(card,primary,x,.025,w,if slim then .30 else .235,tint,24)
+   centered(card,detail,x,if slim then .33 else .465,w,if slim then .32 else .265,"B8C8DF",13)
+   local go=centered(card,caption,x,if slim then .675 else .755,w,if slim then .285 else .205,"0E1320",16)
+   go.BackgroundColor3=C(tint)
+   go.BackgroundTransparency=0
+   Instance.new("UICorner",go).CornerRadius=UDim.new(0,10)
+  end
 	end
  local festival=require(script.Parent.FestivalHUD).mount(layer,hud,{
   get=get,live=live,plot=plot,toast=toast,tablet=tablet,remote=remote,build=inventory,
@@ -899,14 +1167,7 @@ local function attach(
 			toggles.NoFlight.Text = if ru then (if s.Career.NoFlight then "Пролёт: нет" else "Пролёт: да") else (if s.Career.NoFlight then "Flyby: off" else "Flyby: on")
 		end
 		local stage = s.Upgrades.Stage
-		if not lastStage and not s.Career.Seen and s.OnboardingStep == 0 then
-			if not view("intro") then
-				return
-			end
-			remote:FireServer("Seen")
-			intro.Visible = true
-   Prism.panel(intro,true)
-		elseif lastStage and stage > lastStage then
+		if lastStage and stage > lastStage then
 			toast("Глава " .. stage .. " • " .. (upgrade.Visuals.Stage[stage] and upgrade.Visuals.Stage[stage].DisplayName or tostring(stage)))
 			if not s.Career.NoFlight and not current and not tablet.IsOpen() and not live() then
 				view("flight")
@@ -915,8 +1176,9 @@ local function attach(
 		lastStage = stage
 	end
 	run.RenderStepped:Connect(function(dt)
-		local cam = workspace.CurrentCamera
-		if save and save.camera ~= cam then
+		if user.PlayerGui:GetAttribute("CityIntro") then return end
+ local cam = workspace.CurrentCamera
+ if save and save.camera ~= cam then
 			exit()
 		elseif pendingSubject and not save and cam then
 			local subject = humanoid()
@@ -936,11 +1198,34 @@ local function attach(
 		end
 		local state = get()
   local nowLive=live()
-  if nowLive and not showWasLive and not current and not blocked and state and state.Upgrades.Stage>=8 and not state.Career.NoFlight then
+  local venue = if nowLive and (not showWasLive or current == "frontrow") then plot() else nil
+  local flightProgress = nil
+  if venue then
+   local audioStartAt = venue:GetAttribute("AudioStartAt")
+   local flightEndAt = venue:GetAttribute("FlightEndAt")
+   local playAt = venue:GetAttribute("PlayAt")
+   local serverNow = workspace:GetServerTimeNow()
+   if typeof(audioStartAt) == "number" and typeof(flightEndAt) == "number"
+    and typeof(playAt) == "number" and serverNow >= audioStartAt then
+    local deadline = math.min(flightEndAt, playAt - 3)
+    if deadline > audioStartAt then
+     flightProgress = math.clamp((serverNow - audioStartAt) / (deadline - audioStartAt), 0, 1)
+    end
+   end
+  end
+  if nowLive and not showWasLive and flightProgress and flightProgress < 1
+   and not current and not blocked and state and state.Upgrades.Stage >= 8
+   and state.Career and not state.Career.NoFlight then
    view("frontrow")
   end
-  showWasLive=nowLive
-  if current=="frontrow" and (not nowLive or not user.Character or not humanoid() or humanoid().Health<=0) then exit() end
+  showWasLive = nowLive and (showWasLive or flightProgress ~= nil)
+  if current == "frontrow" then
+   local subject = humanoid()
+   if not nowLive or not venue or not flightProgress or not user.Character
+    or not subject or subject.Health <= 0 or (state and state.Career and state.Career.NoFlight) then
+    exit()
+   end
+  end
   festival.update(state~=nil and (not current or current=="drone" or current=="frontrow") and not blocked,current=="drone")
 
 		hud:SetAttribute("FocusMenu", blocked or window.Visible or choice.Visible or current == "build")
@@ -955,20 +1240,28 @@ local function attach(
 		if not save or current == "build" then
 			return
 		end
-		local t = os.clock() - opened
-		if current=="frontrow" then
-   cam.FieldOfView=if cam.ViewportSize.X<cam.ViewportSize.Y then 76 else 62
-   local venue=plot()
-   local vip=venue and (venue:GetAttribute("ShowAttendance") or 0)>80
-   if vip and t<5.7 and not game:GetService("GuiService").ReducedMotionEnabled then
-    local angle=.31-t*.082
-    cam.CFrame=origin*CFrame.lookAt(V(88*math.sin(angle),47-t*1.6,88*math.cos(angle)),V(0,27,-3))
-    return
+		if current == "frontrow" then
+   cam.FieldOfView = if cam.ViewportSize.X < cam.ViewportSize.Y then 76 else 62
+   local vip = venue and (venue:GetAttribute("ShowAttendance") or 0) > 80
+   local reduced = game:GetService("GuiService").ReducedMotionEnabled
+   local progress = if reduced then 1 else (flightProgress or 1)
+   local settled = origin * CFrame.lookAt(V(-2.2,10,-17), V(0,10,-63))
+   if vip and progress < 1 then
+    local orbit = .31 - progress * .46
+    local wide = origin * CFrame.lookAt(
+     V(88 * math.sin(orbit),47 - progress * 9,88 * math.cos(orbit)), V(0,27,-3))
+    local blend = math.clamp((progress - .38) / .62, 0, 1)
+    cam.CFrame = wide:Lerp(settled, blend * blend * (3 - 2 * blend))
+   elseif progress < 1 then
+    local approach = origin * CFrame.lookAt(V(-2.2,15,-3), V(0,10,-63))
+    cam.CFrame = approach:Lerp(settled, progress * (2 - progress))
+   else
+    cam.CFrame = settled
    end
-   local zoom=math.clamp((t-(if vip then 5.7 else 0))/5,0,1)
-   cam.CFrame=origin*CFrame.lookAt(V(-2.2+math.sin(t*.23)*2,15-zoom*5,-3-zoom*14),V(0,10,-63))
    return
-  elseif current == "drone" then
+  end
+  local t = os.clock() - opened
+  if current == "drone" then
    if not input:GetFocusedTextBox() then
 				for _, key in { "A", "D", "W", "S" } do
 					if input:IsKeyDown(Enum.KeyCode[key]) then
@@ -986,7 +1279,7 @@ local function attach(
 				angle += dt * 0.22
 			end
 		else
-			local dur = if current == "intro" then 11 else 1.65
+			local dur = 1.65
 			if t >= dur then
 				exit()
 				return

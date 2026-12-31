@@ -24,7 +24,8 @@ local PlotService = require(script.Parent.PlotService)
 type ActiveConcert = {
 	AutoCursor: number,
 	BasePay: number,
-	Quote:any,
+	Quote: EconomyService.ShowForecast,
+	RecentHits: {number},
 	BeatCredit: number,
 	Attendance: number,
 	Capacity: number,
@@ -33,6 +34,7 @@ type ActiveConcert = {
 	ProgramId: EconomyConfig.ConcertProgramId,
 	IsTutorial: boolean,
 	StartedAt: number,
+	Closing: boolean,
 	EndsAt: number,
 	TotalCues: number,
 	SuccessfulTaps: number,
@@ -81,15 +83,37 @@ local function emit(player: Player, eventType: string, payload: { [string]: any 
 	end
 end
 
+local function deactivateConcert(player: Player, concert: ActiveConcert)
+	if activeConcerts[player] ~= concert then return end
+	local venue = PlotService.GetPlot(player)
+	if venue and venue.Owner == player and venue.Model:GetAttribute("ShowId") == concert.ConcertId then
+		local model = venue.Model
+		model:SetAttribute("AudioStartAt", nil)
+		model:SetAttribute("FlightEndAt", nil)
+		model:SetAttribute("PlayAt", nil)
+		model:SetAttribute("EndAt", nil)
+		model:SetAttribute("ShowCapacity", nil)
+		model:SetAttribute("ShowDemand", nil)
+		model:SetAttribute("ShowAttendance", nil)
+		PlotService.SetConcertActive(player, false, 0)
+	end
+	if activeConcerts[player] == concert then
+		activeConcerts[player] = nil
+	end
+end
+
 local function finishConcert(player: Player, concert: ActiveConcert)
-	if activeConcerts[player] ~= concert then
+	if activeConcerts[player] ~= concert or concert.Closing or os.clock() < concert.EndsAt then
 		return
 	end
 	ConcertService.AutoStep(player)
+	if activeConcerts[player] ~= concert or concert.Closing then return end
+	concert.Closing = true
 	local data = DataService.GetSession(player)
 	if data then
 		local profile = data.Profile
 		if concert.RareFanId and not concert.GuestGranted then
+			concert.GuestGranted = true
 			FanCodexService.Grant(player, concert.RareFanId)
 		elseif not concert.RareFanId and concert.Hype >= 1.6 then
 			local fan = FanCodexService.Pick(profile, concert.Hype, true)
@@ -98,13 +122,13 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 			end
 		end
 	end
-	activeConcerts[player] = nil
-	PlotService.SetConcertActive(player, false, 0)
+	if activeConcerts[player] ~= concert then return end
+	deactivateConcert(player, concert)
 	local now = os.time()
 	-- Кулдаун стартует строго ПОСЛЕ окончания концерта
 
 	local session = DataService.GetSession(player)
-	if not session then
+	if not session or not data or session.Profile ~= data.Profile then
 		return
 	end
 	local profile = session.Profile
@@ -115,8 +139,13 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		return
 	end
 
-	local payout = concert.Quote.Low
- local quality = math.clamp((concert.Hype - 1) / math.max(0.6, concert.MicCap - 1), 0, 1)
+	local baseTickets: number = concert.Quote.Low
+	local goldEarned = concert.Paid
+	local noteBonus = concert.Extra - goldEarned
+	local payout = baseTickets + noteBonus + goldEarned
+	local finishCredit = payout - concert.Paid
+ local goods=math.max(0,concert.SuccessfulTaps-concert.Perfects)
+ local quality=math.clamp((concert.Perfects+.6*goods)/math.max(1,concert.TotalCues),0,1)
  local listenersGain=EconomyService.Gain(concert.Quote,quality)
  local artist = Streaming.artist(profile, concert.CelebId, now)
 	artist.LastShow = now
@@ -130,13 +159,30 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	if quality > 0 then
 		artist.BoostUntil = now + math.floor(120 * quality)
 	end
-	local xpGain=concert.Quote.RawXP
- payout += concert.Extra
+	local prestige=concert.ProgramId=="XP" and profile.ManagerLevel>=30
+	local xpGain=if prestige then 0 else concert.Quote.RawXP
+	local spinCredit=0
     if not artist.Best or payout>artist.Best.Cash then
         artist.Best={Cash=payout,Seats=concert.Attendance,Combo=concert.Peak,
         Accuracy=math.round(100*concert.SuccessfulTaps/math.max(1,concert.TotalCues))}
     end
-	profile.RegisterCash += payout - concert.Paid
+	profile.RegisterCash += finishCredit
+	local career: any = profile.Career
+	if not career then
+		career = {}
+		profile.Career = career
+	end
+	career.FirstShowCompleted = true
+	career.BestAttendance=math.max(career.BestAttendance or 0,concert.Attendance)
+	if prestige then
+		career.TourReputation=(career.TourReputation or 0)+1
+		if career.TourReputation%3==0 then
+			local wallet:any=if career.SpinCredits~=nil then career else profile
+			wallet.SpinCredits=(wallet.SpinCredits or 0)+1
+			spinCredit=1
+		end
+	end
+	if concert.ProgramId=="Hype" then career.FanWave=true end
 	celebData.Listeners += listenersGain
 
 	local wasTutorial = concert.IsTutorial and profile.OnboardingStep < 4
@@ -147,7 +193,7 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 		profile.OnboardingStep = 4
 	end
 
-	local leveled = LevelService.AddXp(player, profile, xpGain)
+	local leveled = xpGain>0 and LevelService.AddXp(player,profile,xpGain)
 	PlotService.ApplyProfileVisuals(player, profile)
 
 	if wasTutorial then
@@ -172,11 +218,22 @@ local function finishConcert(player: Player, concert: ActiveConcert)
 	emit(player, "Ended", {
 		ConcertId = concert.ConcertId,
 		Payout = payout,
+		BaseTickets = baseTickets,
+		NoteBonus = noteBonus,
+		GoldEarned = goldEarned,
+		Paid = concert.Paid,
+		FinishCredit = finishCredit,
+		Total = payout,
 		Attendance = concert.Attendance,
 		Capacity = concert.Capacity,
+		Demand = concert.Quote.Demand,
+		FanWave = concert.Quote.FanWave,
 		ShowHype = concert.Hype,
 		ListenersGain = listenersGain+concert.Perfects*concert.Quote.PerfectFans,
 		XpGain = xpGain*LevelService.XpFactor(profile),
+		Prestige = prestige,
+		TourReputation = career.TourReputation or 0,
+		SpinCredit = spinCredit,
 		SuccessfulTaps = concert.SuccessfulTaps,
 		TotalCues = concert.TotalCues,
 		CooldownEndsAt = profile.Music.Cooldown,
@@ -209,27 +266,28 @@ function ConcertService.StartConcert(
 
 	local isTutorial = profile.OnboardingStep < 4
 	local nowTime = os.time()
-	if not isTutorial and nowTime < profile.Music.Cooldown then
+	if nowTime < (profile.Music.Cooldown or 0) then
 		emit(player, "Cooldown", { Remaining = (profile.Music.Cooldown or nowTime) - nowTime })
 		return false, "cooldown"
 	end
 
 	local duration = Timing.Duration
 	local lanes = if profile.Upgrades.Stage < 3 then 3 else 4
-	local chart = Timing.chart(nextConcertId, lanes)
-	local cueCount = #chart
-	local nowClock = os.clock()
 	local concertId = nextConcertId
 	nextConcertId += 1
 
 	local def = CelebConfig.ById[activeCelebId]
-	local capacity=EconomyMath.fanCapacity(profile.Upgrades.FanCapacity or 0)
- local quote=EconomyService.Forecast(profile,def,programId,capacity,isTutorial)
+	local capacity=EconomyMath.capacity(profile.Upgrades.Stage,profile.Upgrades.FanCapacity or 0)
+	local quote,chart=EconomyService.PlanShow(profile,def,programId,capacity,isTutorial,concertId)
+	local cueCount=#chart
  local attendance=quote.Seats
- if profile.Career and profile.Career.Tickets and profile.OwnedCelebs[profile.Career.Tickets] then
-  profile.Career.Tickets=nil
- end
- local concert: ActiveConcert = {
+	local flightDuration=quote.FlightDuration
+	local lead = flightDuration + Timing.Countdown
+	local audioStartAt = Workspace:GetServerTimeNow()
+	local playAt = audioStartAt + lead
+	local deadline = playAt + duration
+	local playClock = os.clock() + lead
+	local concert: ActiveConcert = {
 		AutoCursor=1,Quote=quote,BasePay=quote.Gate,BeatCredit=0,
 		Attendance = attendance,
 		Capacity = capacity,
@@ -237,14 +295,16 @@ function ConcertService.StartConcert(
 		CelebId = activeCelebId,
 		ProgramId = if isTutorial then "Cash" else programId,
 		IsTutorial = isTutorial,
-		StartedAt = nowClock,
-		EndsAt = nowClock + duration,
+		StartedAt = playClock,
+		EndsAt = playClock + duration,
+		Closing = false,
 		TotalCues = cueCount,
 		SuccessfulTaps = 0,
 		Hype = 1,
 		MicCap = Timing.cap(profile.Upgrades.MicSound or 0),
 		Lights = profile.Upgrades.LightsFX or 0,
 		LastHit = {},
+		RecentHits = {},
 		Chart = chart,
 		Lanes = lanes,
 		Energy = 0,
@@ -260,14 +320,24 @@ function ConcertService.StartConcert(
 		RareArrivedAt = math.huge,
 	}
 	activeConcerts[player] = concert
+	local career:any=profile.Career
+	if career then
+		if career.Tickets and profile.OwnedCelebs[career.Tickets] then career.Tickets=nil end
+		if quote.FanWave then career.FanWave=nil end
+	end
 	local venue = PlotService.GetPlot(player)
 	if venue and venue.Model then
-		venue.Model:SetAttribute("ShowAttendance",attendance)
+		venue.Model:SetAttribute("AudioStartAt", audioStartAt)
+		venue.Model:SetAttribute("FlightEndAt", audioStartAt + flightDuration)
+		venue.Model:SetAttribute("PlayAt", playAt)
+		venue.Model:SetAttribute("EndAt", deadline)
+		venue.Model:SetAttribute("ShowAttendance", attendance)
+		venue.Model:SetAttribute("ShowCapacity", capacity)
+		venue.Model:SetAttribute("ShowDemand", quote.Demand)
 		venue.Model:SetAttribute("FeverUntil", 0)
 		venue.Model:SetAttribute("EncoreSeen",false)
 	end
 
-	local deadline = Workspace:GetServerTimeNow() + duration
 	PlotService.SetConcertActive(
 		player,
 		true,
@@ -276,7 +346,7 @@ function ConcertService.StartConcert(
 		concertId,
 		attendance / math.max(1, capacity)
 	)
-	task.delay(duration, finishConcert, player, concert)
+	task.delay(math.max(0, concert.EndsAt - os.clock()), finishConcert, player, concert)
 	-- Кодекс фанатов: на каждом концерте приходят 1–3 фаната (выше на высоких тирах сцены)
 	local arrivals = math.clamp(1 + math.floor((profile.Upgrades.Stage or 1) * 0.5), 1, 3)
 	task.delay(0.35, function()
@@ -292,7 +362,7 @@ function ConcertService.StartConcert(
 			return
 		end
 		local ids: { string } = {}
-		FanCodexService.BonusArrival(player,profile,ids)
+		FanCodexService.BonusArrival(player,profile,ids,concert.Quote.FanWave)
   if profile.Guest then
    profile.Guest=false
    local bonus=CommerceRules.guest(profile,require(ReplicatedStorage.Shared.Config.FanCodexConfig).List)
@@ -310,23 +380,42 @@ function ConcertService.StartConcert(
 		ProgramId = concert.ProgramId,
 		IsTutorial = isTutorial,
 		DurationSec = duration,
-		StartsAt = deadline - duration,
+		StartsAt = audioStartAt,
+		AudioStartAt = audioStartAt,
+		FlightEndAt = audioStartAt + flightDuration,
+		PlayAt = playAt,
+		EndAt = deadline,
 		Lights = concert.Lights,
 		MicCap = concert.MicCap,
 		Attendance = attendance,
 		Capacity = capacity,
+		Demand = quote.Demand,
+		FanWave = quote.FanWave,
 		EndsAt = deadline,
 		TotalCues = cueCount,
 		Chart = concert.Chart,
 		Lanes = lanes,
+		Section = quote.Section,
+		StudioJobs = quote.StudioJobs,
+		Prestige = quote.Prestige,
 	})
 	EconomyService.PushState(player, true)
 	return true, nil
 end
 
+local function canHit(concert:ActiveConcert,now:number):boolean
+	local recent=concert.RecentHits
+	return now-(recent[#recent] or -math.huge)>=Timing.Cooldown
+		and (#recent<4 or now-recent[1]>=1)
+end
+
 -- Only the manual validator and the private server automation scheduler call this.
 local function applyResult(player:Player, concert:ActiveConcert, profile:any, venue:any, note:number, lane:number, now:number, result:string, automatic:boolean):boolean
+	if not canHit(concert,now) then return false end
+	if #concert.RecentHits==4 then table.remove(concert.RecentHits,1) end
+	table.insert(concert.RecentHits,now)
 	concert.LastHit[lane] = now
+	local studioTimers:{number}={}
 	local cue = concert.Chart[note]
 	concert.HitAttempts += 1
 	local delta = if result == "Perfect" then .4 elseif result == "Good" then .2 else -.15
@@ -337,7 +426,8 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 		concert.Combo = 0
 		concert.LastNote = note
 	else
-		concert.Combo = if note == concert.LastNote + 1 then concert.Combo + 1 else 1
+		local increment=if cue.Section=="Solo" then 1.5 else 1
+		concert.Combo=(if note==concert.LastNote+1 then concert.Combo else 0)+increment
 		concert.Peak=math.max(concert.Peak,concert.Combo)
         concert.LastNote = note
 		local gold = cue.Kind == "Gold"
@@ -372,9 +462,11 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 			if def.Role == "Streaming" then
 				profile.OwnedCelebs[concert.CelebId].Listeners += concert.Quote.PerfectFans
 			elseif def.Role == "Studio" then
+				local stamp=os.time()
 				for _, artist in profile.OwnedCelebs do
-					if artist.State == "Studio" and artist.StudioFinishTime then
-						artist.StudioFinishTime = math.max(os.time(), artist.StudioFinishTime - 3)
+					if EconomyService.IsRecording(artist,stamp) then
+						artist.StudioFinishTime=math.max(stamp,artist.StudioFinishTime-3)
+						table.insert(studioTimers,artist.StudioFinishTime-stamp)
 					end
 				end
 			end
@@ -405,6 +497,9 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 		ShowHype = hype,
 		Lane = lane,
 		Kind = cue.Kind,
+		Section = cue.Section,
+		StudioJobs = #studioTimers,
+		StudioTimers = studioTimers,
 		Energy = concert.Energy,
 		ExtraCash = earned,
 		Ignition = ignition,
@@ -412,6 +507,8 @@ local function applyResult(player:Player, concert:ActiveConcert, profile:any, ve
 		Note = note,
 		Combo = concert.Combo,
 		Extra = concert.Extra,
+		NoteBonus = concert.Extra - concert.Paid,
+		GoldEarned = concert.Paid,
 		Fever = now < concert.Fever,
 	})
 	return result ~= "Miss"
@@ -420,7 +517,7 @@ end
 function ConcertService.Hit(player: Player, concertId: number, lane: number, note: number): boolean
 	local concert = activeConcerts[player]
 	local session = DataService.GetSession(player)
-	if not concert or concert.ConcertId ~= concertId or not session then
+	if not concert or concert.Closing or concert.ConcertId ~= concertId or not session then
 		return false
 	end
 	if type(lane) ~= "number" or lane % 1 ~= 0 or lane < 1 or lane > concert.Lanes
@@ -431,8 +528,10 @@ function ConcertService.Hit(player: Player, concertId: number, lane: number, not
 	if not venue or venue.Owner ~= player or venue.Model:GetAttribute("ShowId") ~= concertId
 		or venue.Model:GetAttribute("IsConcertActive") ~= true then return false end
 	local now = os.clock()
-	if now >= concert.EndsAt or now - (concert.LastHit[lane] or -math.huge) < Timing.Cooldown then return false end
-	local elapsed = now - concert.StartedAt - math.clamp(player:GetNetworkPing(), 0, 0.12)
+	if now < concert.StartedAt or now >= concert.EndsAt
+		or now - (concert.LastHit[lane] or -math.huge) < Timing.Cooldown then return false end
+	local elapsed = now - concert.StartedAt - math.clamp(player:GetNetworkPing(), 0, Timing.LatencyAllowance)
+	if elapsed < 0 then return false end
 	local nearest, distance = Timing.nearest(elapsed, concert.Chart, lane)
 	if nearest ~= note or distance > Timing.InputWindow then return false end
 	local cue = concert.Chart[note]
@@ -446,7 +545,7 @@ end
 function ConcertService.AutoStep(player:Player)
  local concert=activeConcerts[player]
  local session=DataService.GetSession(player)
- if not concert or not session then return end
+ if not concert or concert.Closing or not session then return end
  local profile=session.Profile
  local venue=PlotService.GetPlot(player)
  if not venue or venue.Owner~=player or venue.Model:GetAttribute("ShowId")~=concert.ConcertId
@@ -454,11 +553,13 @@ function ConcertService.AutoStep(player:Player)
  local auto=profile.Passes and profile.Passes.AutoBeat==true and profile.Automation and profile.Automation.AutoBeat==true
  local now=math.min(os.clock(),concert.EndsAt)
  local elapsed=now-concert.StartedAt
+ if elapsed<0 then return end
  while concert.AutoCursor<=#concert.Chart do
   local index=concert.AutoCursor
   local cue=concert.Chart[index]
-  local due=cue.Time+Timing.InputWindow+.12001
+  local due=cue.Time+Timing.InputWindow+Timing.LatencyAllowance+.00001
   if elapsed<due then break end
+  if auto and index>concert.LastNote and elapsed-due<=.20 and not canHit(concert,now) then break end
   concert.AutoCursor+=1
   if auto and index>concert.LastNote and elapsed-due<=.20 then
    -- Keep every cue playable, ~93% Perfect; occasional Good preserves natural timing and combo.
@@ -472,6 +573,7 @@ function ConcertService.ClaimGuest(player: Player, concertId: number): boolean
 	local concert = activeConcerts[player]
 	if
 		not concert
+		or concert.Closing
 		or concert.ConcertId ~= concertId
 		or not concert.RareFanId
 		or concert.GuestGranted
@@ -493,13 +595,13 @@ end
 
 function ConcertService.ClearPlayer(player: Player)
 	local concert = activeConcerts[player]
-	if concert then
-		if concert.RareFanId and not concert.GuestGranted then
-			FanCodexService.Grant(player, concert.RareFanId)
-		end
-		PlotService.SetConcertActive(player, false, 0)
+	if not concert then return end
+	concert.Closing = true
+	deactivateConcert(player, concert)
+	if concert.RareFanId and not concert.GuestGranted then
+		concert.GuestGranted = true
+		FanCodexService.Grant(player, concert.RareFanId)
 	end
-	activeConcerts[player] = nil
 end
 
 function ConcertService.StartLoop()
@@ -512,7 +614,7 @@ function ConcertService.StartLoop()
 					ConcertService.ClearPlayer(player)
 				elseif now >= concert.EndsAt then
 					finishConcert(player, concert)
-				else
+				elseif now >= concert.StartedAt and not concert.Closing then
 					ConcertService.AutoStep(player)
 				end
 			end

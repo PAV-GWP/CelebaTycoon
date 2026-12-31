@@ -9,6 +9,7 @@ local Policy=game:GetService("PolicyService")
 local Services=script.Parent
 local Config=require(RS.Shared.Config.MonetizationConfig)
 local Upgrades=require(RS.Shared.Config.UpgradeConfig)
+local EconomyMath=require(RS.Shared.Math.EconomyMath)
 local Cards=require(RS.Shared.Config.FanCodexConfig)
 local Data=require(Services.DataService)
 local Economy=require(Services.EconomyService)
@@ -21,6 +22,8 @@ local optional=Services:FindFirstChild("CaseService")
 local cases:any=if optional and optional:IsA("ModuleScript") then require(optional) else nil
 local Potions=require(Services.PotionService)
 local W=require(Services.FortuneWheelService)
+local Plots=require(Services.PlotService)
+local Quests=require(Services.QuestService)
 local M={}
 local busy:any={}
 local last:any={}
@@ -35,7 +38,22 @@ local caseResult=Instance.new("RemoteEvent");caseResult.Name="FestivalCaseResult
 local fortuneResult=Instance.new("RemoteEvent");fortuneResult.Name="FortuneResult"
 local rpc=Instance.new("RemoteFunction");rpc.Name="FestivalCommerce"
 local studio=Run:IsStudio() and Data.IsMockMode()
-local real=Config.EnableRealPurchases and not Run:IsStudio()
+local real=Config.EnableRealPurchases==true
+local function expire(player:Player,p:any)
+ local now=os.time()
+ local a=activePrompt[player]
+ if a and now-a.when>180 then activePrompt[player]=nil end
+ for id,q in p.PendingCommerce do
+  if now-(q.When or 0)>180 then
+   local row=index[tonumber(id)]
+   if row and (row.gift or row.k=="OfflineDouble") then
+    p.DeferredCommerce=p.DeferredCommerce or {}
+    p.DeferredCommerce[id]=q
+   end
+   p.PendingCommerce[id]=nil
+  end
+ end
+end
 local function get(player:Player):any
  local session=Data.GetSession(player)
  return if session then session.Profile else nil
@@ -43,6 +61,9 @@ end
 local function sync(player:Player,p:any)
  if get(player)~=p then return end
  for _,k in {"VIP","MegaArena","Legend"} do player:SetAttribute(k,p.Passes[k]==true) end
+ local plot=Plots.GetPlot(player)
+ local display=if p.ArenaStyle=="MegaArena" and not p.Passes.MegaArena then "Auto" else p.ArenaStyle
+ if plot and plot.Model:GetAttribute("ArenaStyle")~=display then Plots.ApplyProfileVisuals(player,p) end
  Potions.Sync(player,p)
  player:SetAttribute("Skateboard",p.Passes.Skateboard==true or p.SkateOwned==true)
  player:SetAttribute("MagicCarpet",p.Passes.MagicCarpet==true)
@@ -55,6 +76,7 @@ local function sync(player:Player,p:any)
  player:SetAttribute("AutoShowProgram",p.Automation.Program)
  player:SetAttribute("DoubleXP",p.Passes.DoubleXP==true)
  player:SetAttribute("AutoUpgrade",p.AutoUpgrade==true and p.Passes.AutoUpgrade==true)
+ player:SetAttribute("AutoUpgradeTarget",p.Career.AutoUpgradeTarget or "Auto")
  player:SetAttribute("StarterPurchased",p.StarterPurchased)
  player:SetAttribute("FestivalRevision",(player:GetAttribute("FestivalRevision") or 0)+1)
  Levels.SyncLeaderstats(player,p)
@@ -78,7 +100,7 @@ end
 local cashQuotes:{[Player]:any}={}
 local xpQuotes:{[Player]:any}={}
 local function packValue(d:any,need:number):number
- return math.min(1e15,math.max(d.MinCash,math.floor(need*d.GoalFraction)))
+ return math.min(1e15,math.max(d.MinCash,math.floor(math.min(need,1e15/Config.Products.Cash4.GoalFraction)*d.GoalFraction)))
 end
 local function packOffers(player:Player,p:any):any
  local need=Economy.GetReferenceNeed(p)
@@ -111,7 +133,8 @@ local function state(player:Player,p:any):any
  boosts.Server=RS:GetAttribute("ServerHypeUntil") or 0
  boosts.Giant=RS:GetAttribute("GiantUntil") or 0
  local permitted=allowed(player)
- return {DailyRewards=p.DailyRewards,Passes=p.Passes,Boosts=boosts,StarterPurchased=p.StarterPurchased,
+ return {ArenaStyle=p.ArenaStyle,DailyRewards=p.DailyRewards,Passes=p.Passes,Boosts=boosts,StarterPurchased=p.StarterPurchased,
+  AutoUpgradeTarget=p.Career.AutoUpgradeTarget or "Auto",Goal=player:GetAttribute("EndgameGoal") or "Codex",
   GroupClaimed=p.GroupClaimed,AutoUpgrade=p.AutoUpgrade,NextGoal=Economy.GetNextGoalCost(p),CashOffers=packOffers(player,p),XPOffers=xpOffers(player,p),Automation=p.Automation,
   StudioMock=studio,StudioTest=studio and not Config.EnableRealPurchases,FriendBonusPercent=p.FriendBonusPercent,
   PendingOfflineCash=p.PendingOfflineCash,Recording=R.firstRecording(p)~=nil,Guest=p.Guest,
@@ -150,7 +173,10 @@ function M.CheckPlayerPasses(player:Player)
   end
  end
  if get(player)~=p then return end
+ for k,yes in p.Passes do if yes and p.GiftedPasses[k] then passes[k]=true end end
  if not allowed(player) then passes.Luck=nil end
+ if passes.Skateboard then p.SkateOwned=true end
+ if passes.MegaArena and not p.MegaActivated then p.ArenaStyle="MegaArena";p.MegaActivated=true end
  p.Passes=passes
  p.FriendBonusPercent=player:GetAttribute("FriendBonusPercent") or 0
  ready[player]=true
@@ -169,17 +195,23 @@ local function pass(p:any,k:string)
    elseif artist.StudioRemainingSec then artist.StudioRemainingSec=math.ceil(artist.StudioRemainingSec/2) end
   end
  end
+ if k=="Skateboard" then p.SkateOwned=true end
+ if k=="MegaArena" and not p.Passes[k] then p.ArenaStyle="MegaArena";p.MegaActivated=true end
  p.Passes[k]=true
+end
+local function grantRecipient(p:any,key:string,loaded:boolean):boolean
+ if not p or not loaded then return false end
+ p.GiftedPasses[key]=true
+ pass(p,key)
+ return true
 end
 local function deliverGift(player:Player,key:string,id:number):boolean
  if id==player.UserId then return false end
  local recipient=Players:GetPlayerByUserId(id)
  if not recipient then return Data.DeliverOfflineGift(id,key) end
  local p=get(recipient)
- if not p or not ready[recipient] then return false end
- local already=p.GiftedPasses[key]
- p.GiftedPasses[key]=true
- pass(p,key)
+ local already=p and p.GiftedPasses[key]
+ if not grantRecipient(p,key,ready[recipient]==true) then return false end
  if not Data.SavePlayer(recipient,false) then return false end
  if not already and get(recipient)==p then
   sync(recipient,p)
@@ -187,10 +219,20 @@ local function deliverGift(player:Player,key:string,id:number):boolean
  end
  return true
 end
-local function grant(player:Player,p:any,k:string,intent:any,op:string,purchaseId:string):(boolean,string,any?)
+local function grant(player:Player?,p:any,k:string,intent:any,op:string,purchaseId:string):(boolean,string,any?)
  local now=os.time()
  local def=Config.Products[k]
- if isWheel(k) then
+ if k=="FinishTrack" then
+  local d=p.OwnedCelebs[intent.Artist]
+  if d and d.State=="Studio" and d.StudioFinishTime and d.StudioFinishTime>now and d.StudioFinishTime<=intent.Finish then
+   d.StudioFinishTime=now
+  else
+   p.FinishCredits+=1
+   return true,"Запись уже готова: следующая завершится мгновенно",nil
+  end
+ elseif not player then
+  return false,"",nil
+ elseif isWheel(k) then
   return W.Spin(player,p,def.Spins,false)
  elseif isCase(k) then
   if cases then return cases.Grant(player,p,k,op,purchaseId) end
@@ -213,18 +255,8 @@ local function grant(player:Player,p:any,k:string,intent:any,op:string,purchaseI
  elseif k=="ServerHype" then
   Economy.ActivateServerHype(900)
   notice:FireAllClients(player.DisplayName.." запускает ×2 доход и фанатов на 15 минут!")
- elseif k=="FinishTrack" then
-  local d=p.OwnedCelebs[intent.Artist]
-  if d and d.State=="Studio" and d.StudioFinishTime and d.StudioFinishTime>now and d.StudioFinishTime<=intent.Finish then
-   d.StudioFinishTime=now
-  else
-   p.FinishCredits+=1
-   return true,"Запись уже готова: следующая завершится мгновенно",nil
-  end
  elseif k=="OfflineDouble" then
-  -- Apply exactly one extra copy of the pending amount quoted before prompting.
-  local pending=math.min(p.PendingOfflineCash,intent.Amount)
-  p.PendingOfflineCash-=pending
+  local pending=Economy.TakeOfflineCash(player,p,intent)
   R.cash(p,pending+intent.Amount)
  elseif def and def.Levels then
   local _,goal=Levels.PreviewLevels(p,def.Levels)
@@ -248,24 +280,48 @@ local function quote(p:any,key:string,target:number):any
  elseif d and d.GoalFraction then amount=packValue(d,Economy.GetReferenceNeed(p)) end
  return {When=os.time(),Target=target,Amount=amount,Artist=artist or "",Finish=if artist then p.OwnedCelebs[artist].StudioFinishTime else 0}
 end
+local function liveEligible(enabled:boolean,id:any,needsIndex:boolean):boolean
+ return enabled and type(id)=="number" and id>0 and (not needsIndex or index[id]~=nil)
+end
+local function cancelProduct(p:any,id:string,bought:boolean):boolean
+ if bought or not p or not p.PendingCommerce[id] then return false end
+ p.PendingCommerce[id]=nil
+ return true
+end
+local function commitReceipt(p:any,rid:string,apply:()->boolean,save:()->boolean):boolean
+ if rid=="" then return false end
+ if table.find(p.ProcessedReceipts,rid) then return save() end
+ if not apply() then return false end
+ table.insert(p.ProcessedReceipts,rid)
+ return save()
+end
+local function runReceipt(locks:any,owner:any,work:()->boolean):boolean
+ if locks[owner] then return false end
+ locks[owner]=true
+ local ok,done=pcall(work)
+ locks[owner]=nil
+ if not ok then warn("[Commerce] receipt not yet saved: ",done) end
+ return ok and done==true
+end
 local function process(player:Player,info:any):boolean
  local p=get(player)
  if not p or not ready[player] then return false end
- local rid=tostring(info.PurchaseId)
- if table.find(p.ProcessedReceipts,rid) then
-  -- Previous save may have failed; never acknowledge an in-memory marker alone.
-  return Data.SavePlayer(player,false)
- end
+ if type(info.PurchaseId)~="string" then return false end
+ local rid=info.PurchaseId
  local row=index[info.ProductId]
  if not row then return false end
+ local applied=false
+ local msg,result
+ local saved=commitReceipt(p,rid,function()
  local id=tostring(info.ProductId)
- local intent=p.PendingCommerce[id]
+ local intent=p.PendingCommerce[id] or (p.DeferredCommerce and p.DeferredCommerce[id])
  if not intent then
   -- No externally purchased gift/consumable needing a missing target is silently consumed.
-  if row.gift or isWheel(row.k) or isCase(row.k) or row.k=="OfflineDouble" or row.k=="FinishTrack" then return false end
+  if row.gift or row.k=="OfflineDouble" then return false end
   intent=quote(p,row.k,0)
+        if row.k=="FinishTrack" then intent.Artist="";intent.Finish=0 end
  end
- local ok,msg,result
+ local ok
  if row.gift then
   ok=deliverGift(player,row.k,intent.Target)
   msg="Подарок доставлен!"
@@ -273,10 +329,15 @@ local function process(player:Player,info:any):boolean
   ok,msg,result=grant(player,p,row.k,intent,"Receipt",rid)
  end
  if not ok or get(player)~=p then return false end
- table.insert(p.ProcessedReceipts,rid)
+ applied=true
+ if p.DeferredCommerce then p.DeferredCommerce[id]=nil end
+ local a=activePrompt[player]
+ if a and not a.pass and a.id==info.ProductId then activePrompt[player]=nil end
  p.PendingCommerce[id]=nil
- if not Data.SavePlayer(player,false) then return false end
- if get(player)==p then
+ return true
+ end,function() return Data.SavePlayer(player,false) end)
+ if not saved then return false end
+ if applied and get(player)==p then
   sync(player,p)
   notice:FireClient(player,msg)
   if result~=nil then
@@ -294,14 +355,92 @@ local function receipt(info:any)
  local timeout=os.clock()+25
  while (not ready[player] or receiving[player]) and player.Parent==Players and os.clock()<timeout do task.wait(.2) end
  if receiving[player] or not ready[player] then return no end
- receiving[player]=true
- local ok,done=pcall(process,player,info)
- receiving[player]=nil
- if not ok then warn("[Commerce] receipt not yet saved: ",done) end
- return if ok and done then Enum.ProductPurchaseDecision.PurchaseGranted else no
+ local done=runReceipt(receiving,player,function() return process(player,info) end)
+ return if done then Enum.ProductPurchaseDecision.PurchaseGranted else no
+end
+function M.SelfCheck():(boolean,string)
+ if not Run:IsStudio() then return false,"Studio only" end
+ local reports:{string}={}
+ local passed=true
+ local function check(name:string,ok:boolean)
+  if not ok then passed=false end
+  table.insert(reports,name.."="..(if ok then "PASS" else "FAIL"))
+ end
+ local p:any={OwnedCelebs={},FinishCredits=0,ProcessedReceipts={},PendingCommerce={cancel={}},
+  Passes={},GiftedPasses={}}
+ local recipient:any={Passes={},GiftedPasses={}}
+ local locks:any={}
+ local durable=false
+ local saves=0
+ local function save():boolean
+  saves+=1
+  return durable
+ end
+ local function apply():boolean
+  local ok=grant(nil,p,"FinishTrack",{Artist="",Finish=0},"Receipt","fixture")
+  return ok
+ end
+ local function purchase():boolean
+  return commitReceipt(p,"fixture",apply,save)
+ end
+ check("cancel",cancelProduct(p,"cancel",false) and next(p.PendingCommerce)==nil
+  and p.FinishCredits==0 and #p.ProcessedReceipts==0)
+ check("live-zero-id",not liveEligible(true,0,false) and not liveEligible(true,0,true))
+ check("payments-disabled",not real)
+ local blocked=false
+ local first=runReceipt(locks,p,function()
+  blocked=not runReceipt(locks,p,purchase)
+  return purchase()
+ end)
+ check("parallel",blocked and locks[p]==nil)
+ check("deferred-save",not first and p.FinishCredits==1 and saves==1)
+ durable=true
+ check("retry",purchase() and p.FinishCredits==1 and saves==2)
+ check("duplicate",purchase() and p.FinishCredits==1 and #p.ProcessedReceipts==1 and saves==3)
+ local unavailable=commitReceipt(p,"gift",function()
+  return grantRecipient(recipient,"VIP",false)
+ end,save)
+ check("recipient-unavailable",not unavailable and not recipient.Passes.VIP and #p.ProcessedReceipts==1)
+ local gift=commitReceipt(p,"gift",function()
+  return grantRecipient(recipient,"VIP",true)
+ end,save)
+ check("gift",gift and recipient.Passes.VIP==true and recipient.GiftedPasses.VIP==true
+  and not p.Passes.VIP and not p.GiftedPasses.VIP and #p.ProcessedReceipts==2)
+ return passed,table.concat(reports," | ")
 end
 local function request(player:Player,p:any,op:string,key:any,target:any):(boolean,string)
  if op=="State" then return true,"" end
+ if op=="Priority" or op=="Goal" then
+  local en=p.Settings.Language=="EN"
+  if op=="Priority" then
+   if p.Passes.AutoUpgrade~=true then return false,if en then "Pass required" else "Нужен пропуск" end
+   if type(key)~="string" or #key>48 or (key~="Auto" and not Upgrades.ById[key]) then
+    return false,if en then "Unknown upgrade" else "Неизвестное улучшение"
+   end
+   p.Career.AutoUpgradeTarget=key
+   return true,if en then "Priority saved" else "Приоритет сохранён"
+  end
+  if not Quests.IsEndgame(p) or (key~="Codex" and key~="Attendance" and key~="Hard") then
+   return false,if en then "Goal unavailable" else "Цель недоступна"
+  end
+  player:SetAttribute("EndgameGoal",key)
+  return true,if en then "Goal selected" else "Цель выбрана"
+ end
+ if op=="ArenaStyle" then
+ if type(key)~="string" or #key>16 then return false,"Неизвестный стиль" end
+ if key=="MegaArena" then
+ if not p.Passes.MegaArena then return false,"Нужна Мега-Арена" end
+ elseif key~="Auto" then
+ local n=tonumber(key:match("^Stage_(%d+)$"))
+ if not n or n<1 or n>p.Upgrades.Stage or key~="Stage_"..n then return false,"Этот этап ещё закрыт" end
+ end
+ local plot=Plots.GetPlot(player)
+ if not plot then return false,"Площадка ещё загружается" end
+ if plot.Model:GetAttribute("IsConcertActive") and key:match("^Stage_") and key~="Stage_"..p.Upgrades.Stage then return false,"Смени сцену после шоу" end
+ p.ArenaStyle=key
+ task.spawn(Data.SavePlayer,player,false)
+ return true,"Стиль арены сохранён"
+ end
  if op=="Daily" then
   local ok,msg,xp=Daily.claim(p,os.time(),Economy.GetNextGoalCost(p),R,Cards.List)
   if xp>0 then Levels.AddXp(player,p,xp) end
@@ -347,7 +486,7 @@ local function request(player:Player,p:any,op:string,key:any,target:any):(boolea
  elseif test then
   local session=Data.GetSession(player)
   if not studio or not session or not session.UseMock or (Config.EnableRealPurchases and product>0) then return false,"Нужен тестовый режим Studio" end
- elseif not real or product<=0 or (not isPass or gift) and not index[product] then return false,"Покупки отключены" end
+ elseif not liveEligible(real,product,not isPass or gift) then return false,"Покупки отключены" end
  if isWheel(key) and not wheelAllowed(player) then return false,"Платные прокруты недоступны" end
  if isCase(key) or key=="Luck" then
   if not allowed(player) then return false,"Недоступно для этого профиля" end
@@ -369,6 +508,16 @@ local function request(player:Player,p:any,op:string,key:any,target:any):(boolea
  elseif key=="Guest" and p.Guest then return false,"Гость уже приглашён"
  elseif key=="OfflineDouble" and p.PendingOfflineCash<1 then return false,"Нет офлайн-выручки" end
  local intent=quote(p,key,if gift then target else 0)
+ if key=="OfflineDouble" then
+  local productKey=tostring(product)
+  if p.PendingCommerce[productKey] or (p.DeferredCommerce and p.DeferredCommerce[productKey]) then
+   return false,if p.Settings.Language=="EN" then "Purchase pending" else "Покупка ожидает подтверждения"
+  end
+  local session:any=Data.GetSession(player)
+  if not session or session.Profile~=p then return false,"Профиль закрыт" end
+  local info=session.OfflineInfo
+  if info then intent.SettlementId=info.SettlementId end
+ end
  if def.Levels then
   local q=xpQuotes[player]
   local displayed=q and q.offers[key]
@@ -408,9 +557,12 @@ local function request(player:Player,p:any,op:string,key:any,target:any):(boolea
   end
   return ok,msg
  end
+ expire(player,p)
  if activePrompt[player] then return false,"Дождись завершения покупки" end
  if isPass and not gift then
-  local ok=pcall(function() Market:PromptGamePassPurchase(player,product) end)
+  activePrompt[player]={id=product,when=os.time(),pass=true}
+ local ok=pcall(function() Market:PromptGamePassPurchase(player,product) end)
+ if not ok then activePrompt[player]=nil end
   return ok,if ok then "Подтверди в Roblox" else "Окно покупки недоступно"
  end
  local id=tostring(product)
@@ -421,7 +573,7 @@ local function request(player:Player,p:any,op:string,key:any,target:any):(boolea
   p.PendingCommerce[id]=nil
   return false,"Попробуй ещё раз: данные не сохранены"
  end
- activePrompt[player]=product
+ activePrompt[player]={id=product,when=os.time(),pass=false}
  local ok=pcall(function() Market:PromptProductPurchase(player,product) end)
  if not ok then
   activePrompt[player]=nil
@@ -447,20 +599,37 @@ local function invoke(player:Player,op:any,key:any,target:any):any
  if get(player)~=p then return {ok=false,message="Профиль закрыт"} end
  if ok and op~="State" then
   sync(player,p)
-  if op=="Daily" or op=="Group" or op=="CaseCash" then task.spawn(Data.SavePlayer,player,false) end
+  if op=="Daily" or op=="Group" or op=="CaseCash" or op=="Priority" or (op=="Test" and key=="OfflineDouble") then
+   task.spawn(Data.SavePlayer,player,false)
+  end
  end
  return {ok=ok,message=msg,state=state(player,p)}
 end
 local function tickPlayer(player:Player)
  local p=get(player)
  if not p or not ready[player] then return end
+ expire(player,p)
  if p.Passes.AutoCollect and p.RegisterCash>=1 then Economy.CollectRegister(player,false) end
  if p.Passes.AutoUpgrade and p.AutoUpgrade and p.OwnedCelebs.twelve_twelve then
-  local nextItem=Upgrades.StageStatus(p.Upgrades).NextItem
+  local status=Upgrades.StageStatus(p.Upgrades)
+  local nextItem=status.NextItem
   if nextItem then
-   local def=Upgrades.ById[nextItem.Branch]
-   local price=def and def.Prices[(p.Upgrades[nextItem.Branch] or 0)+1]
-   if price and price<=p.Cash then Economy.BuyUpgrade(player,nextItem.Branch) end
+   local branch=nextItem.Branch
+   local preferred=p.Career.AutoUpgradeTarget
+   if not status.Complete and type(preferred)=="string" and preferred~=branch and preferred~="Stage" then
+    local choice=Upgrades.ById[preferred]
+    local level=p.Upgrades[preferred]
+    if choice and type(level)=="number" and choice.Prices[level+1] then
+     local preview=table.clone(p.Upgrades)
+     preview[preferred]=level+1
+     if Upgrades.StageStatus(preview).Count>status.Count then branch=preferred end
+    end
+   end
+   local def=Upgrades.ById[branch]
+   local price=def and def.Prices[(p.Upgrades[branch] or 0)+1]
+   if price and price<=p.Cash and EconomyMath.spendQuote(p,price,"AutoUpgrade") then
+    Economy.BuyUpgrade(player,branch)
+   end
   end
  end
 end
@@ -473,28 +642,46 @@ function M.Init()
  end
  for k,def in Config.Products do register(def.Id,k,false) end
  for k,def in Config.GamePasses do register(def.GiftId,k,true) end
+ local missing={} local passIds={} local readyPass,readyProduct,readyGift=0,0,0
+ for k,d in Config.GamePasses do
+ if d.Id>0 then assert(not passIds[d.Id],"Duplicate pass ID");passIds[d.Id]=true;readyPass+=1 else table.insert(missing,k) end
+ if d.GiftId~=nil then if d.GiftId>0 then readyGift+=1 else table.insert(missing,k..".GiftId") end end
+ end
+ for k,d in Config.Products do if d.Id>0 then readyProduct+=1 else table.insert(missing,k) end end
+ table.sort(missing)
+ print(("[Commerce] EnableRealPurchases=%s | Passes ready: %d/14 | Products ready: %d/18 | Gifts ready: %d/5"):format(tostring(real),readyPass,readyProduct,readyGift))
+ if #missing>0 then print("[Commerce] Id=0: "..table.concat(missing,", ")) end
  Market.ProcessReceipt=receipt
  Market.PromptGamePassPurchaseFinished:Connect(function(player,id,bought)
-  if not bought or not real then return end
+  local a=activePrompt[player]
+ if a and a.pass and a.id==id then activePrompt[player]=nil end
+ if not bought or not real then return end
   local p=get(player)
   if not p then return end
   for key,def in Config.GamePasses do
    if def.Id==id and id>0 and (key~="Luck" or allowed(player)) then
-    local ok,owns=pcall(function() return Market:UserOwnsGamePassAsync(player.UserId,id) end)
-    if ok and owns and get(player)==p then pass(p,key);sync(player,p) end
-    break
+    pass(p,key)
+ task.spawn(Data.SavePlayer,player,false)
+ sync(player,p)
+ notice:FireClient(player,"✓ Куплено: "..def.Name.."!")
+ break
    end
   end
  end)
  Market.PromptProductPurchaseFinished:Connect(function(uid,id,bought)
   if not real then return end
   local player=Players:GetPlayerByUserId(uid)
-  if not player or activePrompt[player]~=id then return end
+  local a=player and activePrompt[player]
+ if not player then return end
+ if not a then
+ local p=get(player)
+ if not bought and p and p.DeferredCommerce and p.DeferredCommerce[tostring(id)] then p.DeferredCommerce[tostring(id)]=nil;task.spawn(Data.SavePlayer,player,false) end
+ return end
+ if a.pass or a.id~=id then return end
   activePrompt[player]=nil
   local p=get(player)
   -- This signal can only cancel an uncompleted prompt. Grants use ProcessReceipt exclusively.
-  if not bought and p and p.PendingCommerce[tostring(id)] then
-   p.PendingCommerce[tostring(id)]=nil
+  if cancelProduct(p,tostring(id),bought) then
    Data.SavePlayer(player,false)
   end
  end)

@@ -56,7 +56,7 @@ export type PlayerProfile = {
 	LastLogoutTime: number,
 	PendingOfflineCash: number,
 	ProcessedReceipts: { string },
- DailyRewards:any, Passes:any, GiftedPasses:any, PendingCommerce:any, Boosts:any,
+ IntroSeen:boolean,ArenaStyle:string,MegaActivated:boolean,DeferredCommerce:any,DailyRewards:any, Passes:any, GiftedPasses:any, PendingCommerce:any, Boosts:any,
  ObbyEasyBestMs:number,ObbyHardBestMs:number,ObbyEasyRewardAt:number,ObbyHardRewardAt:number,ObbyBestMs:number,ObbyRewardAt:number,Potions:any, SpinCredits:number, LastFreeSpinAt:number, SkateOwned:boolean, SpeedBoostUntil:number,
  Automation:any, FriendBonusPercent:number, AutoUpgrade:boolean, StarterPurchased:boolean, GroupClaimed:boolean, Guest:boolean, FinishCredits:number, CasePerks:any,
 	UnlockedFans: { [string]: boolean },
@@ -103,7 +103,12 @@ end
 local function createDefaultProfile(): PlayerProfile
 	return {
 		SchemaVersion = EconomyConfig.SchemaVersion,
-		Career = { Items = {}, FreeDecor = {}, Campaigns = {}, Seen = false },
+		Career = {
+			Items = {}, FreeDecor = {}, Campaigns = {}, Seen = false,
+			PromoSeen = false, FirstShowCompleted = false, FanWave = false,
+			TourReputation = 0, BestAttendance = 0, AutoUpgradeTarget = "Auto",
+			SharedEventCompleted = false,
+		},
 		Music = Streaming.restore(nil, {}, os.time()),
 		Cash = 0,
 		TotalEarned = 0,
@@ -121,7 +126,7 @@ local function createDefaultProfile(): PlayerProfile
 			Promo = UpgradeConfig.ById.Promo.StartLevel,
 			Cars = UpgradeConfig.ById.Cars.StartLevel,
 		},
-		OwnedCelebs = {},
+        OwnedCelebs = {},
 		ActiveStageCeleb = nil,
 		Customization = {
 			ColorPreset = CustomizationConfig.DefaultColorPreset,
@@ -136,7 +141,7 @@ local function createDefaultProfile(): PlayerProfile
 		LastLogoutTime = 0,
 		PendingOfflineCash = 0,
 		ProcessedReceipts = {},
- DailyRewards={LastClaimDay=0,Streak=0,Cycles=0}, Passes={}, GiftedPasses={}, PendingCommerce={}, Boosts={Cash=0,Streams=0,All=0},
+ IntroSeen=false,ArenaStyle="Auto",MegaActivated=false,DeferredCommerce={},DailyRewards={LastClaimDay=0,Streak=0,Cycles=0}, Passes={}, GiftedPasses={}, PendingCommerce={}, Boosts={Cash=0,Streams=0,All=0},
  ObbyEasyBestMs=0,ObbyHardBestMs=0,ObbyEasyRewardAt=0,ObbyHardRewardAt=0,ObbyBestMs=0,ObbyRewardAt=0,Potions={Speed=0,Cash2x=0,Streams2x=0,MegaAll2x=0},SpinCredits=0,LastFreeSpinAt=0,SkateOwned=false,SpeedBoostUntil=0,
  Automation={AutoShow=false,AutoBeat=false,AutoStudio=false,Program="Cash"},
  FriendBonusPercent=0, AutoUpgrade=false, StarterPurchased=false, GroupClaimed=false, Guest=false, FinishCredits=0, CasePerks={},
@@ -255,7 +260,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 		end
 	end
 
-	if type(raw.ActiveStageCeleb) == "string" and clean.OwnedCelebs[raw.ActiveStageCeleb] then
+ if type(raw.ActiveStageCeleb) == "string" and clean.OwnedCelebs[raw.ActiveStageCeleb] then
 		if validStageCeleb and validStageCeleb ~= raw.ActiveStageCeleb then
 			clean.OwnedCelebs[validStageCeleb].State = "Ads"
 		end
@@ -310,6 +315,10 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	end
 
 	CommerceRules.restore(clean,raw,now)
+ local skin=if type(raw.ArenaStyle)=="string" then raw.ArenaStyle else "Auto"
+ local stage=tonumber(skin:match("^Stage_(%d+)$"))
+ clean.MegaActivated=raw.MegaActivated==true
+ clean.ArenaStyle=if skin=="MegaArena" or (stage and stage>=1 and stage<=clean.Upgrades.Stage and skin=="Stage_"..stage) then skin else "Auto"
  clean.LastFreeSpinAt=math.min(now,EconomyMath.sanitizeAmount(raw.LastFreeSpinAt))
  clean.ObbyBestMs=EconomyMath.sanitizeAmount(raw.ObbyBestMs)
  if clean.ObbyBestMs<15000 or clean.ObbyBestMs>900000 then clean.ObbyBestMs=0 end
@@ -339,19 +348,53 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	local savedCareer = if type(raw.Career) == "table" then raw.Career else {}
 	local c = clean.Career
 	c.Seen = savedCareer.Seen == true or clean.OnboardingStep > 0
+ clean.IntroSeen=raw.IntroSeen==true or c.Seen
 	c.NoFlight = savedCareer.NoFlight == true
 	c.Light = savedCareer.Light == true
+	c.PromoSeen = savedCareer.PromoSeen == true
+	c.FanWave = savedCareer.FanWave == true
+	c.SharedEventCompleted = savedCareer.SharedEventCompleted == true
+	c.TourReputation = EconomyMath.sanitizeAmount(savedCareer.TourReputation)
+	c.BestAttendance = EconomyMath.sanitizeAmount(savedCareer.BestAttendance)
+	do
+		local target = savedCareer.AutoUpgradeTarget
+		if type(target) == "string" and table.find({
+			"Auto", "Stage", "MicSound", "LightsFX", "Promo", "Cars", "FanCapacity",
+		}, target) then
+			c.AutoUpgradeTarget = target
+		end
+		local function hasShowResult(result: any): boolean
+			if type(result) ~= "table" then return false end
+			local attendance = EconomyMath.sanitizeAmount(result.Attendance)
+			local total = EconomyMath.sanitizeAmount(result.Total)
+			local fans = EconomyMath.sanitizeAmount(result.Fans)
+			if attendance > 0 then
+				c.BestAttendance = math.max(c.BestAttendance, attendance)
+			end
+			return attendance > 0 or total > 0 or fans > 0
+		end
+		local careerShow = hasShowResult(savedCareer.LastShow)
+		local musicShow = hasShowResult(if type(raw.Music) == "table" then raw.Music.LastShow else nil)
+		c.FirstShowCompleted = savedCareer.FirstShowCompleted == true
+			or clean.OnboardingStep >= 4
+			or careerShow or musicShow or c.BestAttendance > 0
+	end
+	local variants:{[string]:string}={NeonStatue="Statue",LaserArch="Arch",GoldenPalm="Light",MythicStatue="Statue"}
+	local issued:{[string]:boolean}={}
 	if type(savedCareer.Items) == "table" then
 		for _, v in savedCareer.Items do
-			if #c.Items >= 16 then
-				break
-			end
 			if
 				type(v) == "table" and type(v.ItemId) == "string" and Placement.items[v.ItemId] ~= nil
 			then
 				local a: any = { ItemId = v.ItemId }
-    local variants={NeonStatue="Statue",LaserArch="Arch",GoldenPalm="Light",MythicStatue="Statue"}
-    if type(v.Variant)=="string" and variants[v.Variant]==v.ItemId and type(raw.CasePerks)=="table" and raw.CasePerks[v.Variant]==true then a.Variant=v.Variant end
+				if type(v.Variant)=="string" and variants[v.Variant]==v.ItemId
+					and type(raw.CasePerks)=="table" and raw.CasePerks[v.Variant]==true then
+					if issued[v.Variant] then continue end
+					issued[v.Variant]=true
+					a.Variant=v.Variant
+				else
+					a.Uid=if type(v.Uid)=="string" and #v.Uid==36 then v.Uid else HttpService:GenerateGUID(false)
+				end
 				if
 					type(v.LocalX) == "number"
 					and type(v.LocalZ) == "number"
@@ -367,6 +410,14 @@ local function sanitizeProfile(raw: any): PlayerProfile
 			end
 		end
 	end
+	if type(raw.CasePerks)=="table" then
+		for variant,id in variants do
+			if raw.CasePerks[variant]==true and not issued[variant] then
+				table.insert(c.Items,{ItemId=id,Variant=variant})
+			end
+		end
+	end
+	Placement.compact(c)
 	local count = 0
 	for id, d in clean.OwnedCelebs do
   if
@@ -405,6 +456,8 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	then
 		c.Radio = savedCareer.Radio
 	end
+	c.PromoSeen = c.PromoSeen or next(c.Campaigns) ~= nil
+		or c.PressUsed ~= nil or c.Tickets ~= nil or c.Radio ~= nil
 	clean.PendingOfflineCash = EconomyMath.sanitizeAmount(raw.PendingOfflineCash)
 
 	if type(raw.ProcessedReceipts) == "table" then

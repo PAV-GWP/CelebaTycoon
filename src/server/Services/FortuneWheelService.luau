@@ -11,7 +11,11 @@ local Math = require(RS.Shared.Math.EconomyMath)
 local P = require(script.Parent.PotionService)
 local W = {}
 local random = Random.new()
-local odds = { 5, 15, 20, 15, 15, 10, 5, 15 }
+-- Weights are tenths of a percent. W.Info and the draw share this list.
+local odds = table.freeze({ 10, 200, 300, 130, 150, 65, 15, 130 })
+local total=0
+for _,weight in odds do total+=weight end
+assert(total==1000, "Invalid wheel total")
 local cooldown = 18000
 local function nextCard(p: any): any?
 	for _, rarity in { "Rare", "Epic" } do
@@ -55,12 +59,12 @@ function W.Info(p: any): { any }
 	}
 	local out = {}
 	for i, probability in ipairs(odds) do
-		out[i] = { Name = labels[i], Odds = probability }
+		out[i] = { Name = labels[i], Odds = probability/10 }
 	end
 	return out
 end
 local function draw(): number
-	local roll = random:NextInteger(1, 100)
+	local roll = random:NextInteger(1, 1000)
 	local cumulative = 0
 	for i, weight in ipairs(odds) do
 		cumulative += weight
@@ -68,7 +72,7 @@ local function draw(): number
 			return i
 		end
 	end
-	return 7
+	error("Invalid wheel roll")
 end
 local function grant(player: Player, p: any, index: number, _now: number): string
 	local ref = need(p)

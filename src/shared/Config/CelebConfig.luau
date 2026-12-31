@@ -48,6 +48,9 @@ export type CelebDef = {
 	read BaseConcertListeners: number,
 	read StudioDurationSec: number,
 	read BPM: number?,
+	read BeatOffset: number,
+	read Accents: {number},
+	read VerificationStatus: string,
 	read AudioAssetId: string,
 	read ModelName: string,
 	read CustomAssetName: string,
@@ -97,7 +100,9 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_TwelveTwelve",
 		CustomAssetName = "1212" :: "1212",
 		AvatarUserId = nil,
-		BPM = nil,
+		BPM = 129.75, BeatOffset = 0.084,
+		Accents = table.freeze({2,2,3,2,3}),
+		VerificationStatus = "CALIBRATED_ESTIMATE",
 		Requirements = table.freeze({
 			ManagerLevel = 1,
 			Stage = 1,
@@ -131,7 +136,9 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_GloomLord",
 		CustomAssetName = "GloomLord" :: "GloomLord",
 		AvatarUserId = nil,
-		BPM = nil,
+		BPM = 76.25, BeatOffset = 0.559,
+		Accents = table.freeze({2,1,1,2,1}),
+		VerificationStatus = "CALIBRATED_ESTIMATE",
 		Requirements = table.freeze({
 			ManagerLevel = 2,
 			Stage = 2,
@@ -165,7 +172,9 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_CrazyK1d",
 		CustomAssetName = "CrazyK1d" :: "CrazyK1d",
 		AvatarUserId = nil,
-		BPM = nil,
+		BPM = 98.25, BeatOffset = 0.572,
+		Accents = table.freeze({1,2,1,1,2}),
+		VerificationStatus = "CALIBRATED_ESTIMATE",
 		Requirements = table.freeze({
 			ManagerLevel = 4,
 			Stage = 3,
@@ -202,7 +211,9 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_IgorKryp",
 		CustomAssetName = "IgorKryp" :: "IgorKryp",
 		AvatarUserId = nil,
-		BPM = nil,
+		BPM = 87, BeatOffset = 0.489,
+		Accents = table.freeze({2,1,2,1,1,1}),
+		VerificationStatus = "CALIBRATED_ESTIMATE",
 		Requirements = table.freeze({
 			ManagerLevel = 6,
 			Stage = 4,
@@ -240,7 +251,9 @@ local CELEBS: { CelebDef } = {
 		ModelName = "Celeb_Bratan",
 		CustomAssetName = "Bratan" :: "Bratan",
 		AvatarUserId = nil,
-		BPM = nil,
+		BPM = 113, BeatOffset = 0.077,
+		Accents = table.freeze({2,1,2,2,1,2}),
+		VerificationStatus = "CALIBRATED_ESTIMATE",
 		Requirements = table.freeze({
 			ManagerLevel = 9,
 			Stage = 5,
@@ -275,6 +288,7 @@ for _,row in EXTRA_ARTISTS do
   NameKey=row.Name,ContractPrice=row.Price,Requirements=table.freeze({ManagerLevel=row.ManagerLevel or 1,Stage=row.StageReq}),
   BaseArtistTicket=row.Ticket,BasePassivePerSec=row.BaseStream,BaseConcertListeners=row.BaseListeners or 100*row.Tier,
   StudioDurationSec=row.StudioDurationSec or 90,AudioAssetId=row.AudioId or "",ModelName="Celeb_"..row.Id,
+  BPM=nil,BeatOffset=0,Accents=table.freeze({2,2,1,2}),VerificationStatus="TECHNICAL_PRESET",
   CustomAssetName=row.Id,Appearance=appearance,Color=color}) :: any)
 end
 local ORDER: {string}={}

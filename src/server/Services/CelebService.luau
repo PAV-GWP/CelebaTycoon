@@ -96,7 +96,8 @@ function CelebService.SignCeleb(player: Player, celebId: string): boolean
 	if not requirementsMet(profile, def) then
 		return false
 	end
-	if profile.Cash < def.ContractPrice then
+	local purpose = if celebId == "twelve_twelve" then "SignCeleb:twelve_twelve" else "SignCeleb"
+	if not EconomyService.CheckSpend(player, profile, def.ContractPrice, purpose) then
 		return false
 	end
 
@@ -120,6 +121,7 @@ function CelebService.SignCeleb(player: Player, celebId: string): boolean
 			end
 			if allowed and total<3 then
 				profile.Career.Campaigns[prior]={Goal="Teaser",Slot=0,Ends=os.time()+30}
+				;(profile.Career :: any).PromoSeen = true
 			end
 		end
 	end

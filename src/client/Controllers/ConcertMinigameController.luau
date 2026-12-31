@@ -58,6 +58,95 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 	root.ZIndex=9
 	local outline=Instance.new("UIStroke",root)
 	outline.Thickness=2
+	local countdownLayer=Instance.new("ScreenGui")
+	countdownLayer.Name="ConcertCountdownLayer"
+	countdownLayer.ResetOnSpawn=false
+	countdownLayer.DisplayOrder=math.max(1000,screen.DisplayOrder+1)
+	countdownLayer.Enabled=false
+	screen.Destroying:Once(function() countdownLayer:Destroy() end)
+	local countdown=label(countdownLayer,"ConcertCountdown",S(.5,.36),UDim2.fromOffset(68,68),48)
+	countdown.BackgroundColor3=C("111C32")
+	countdown.BackgroundTransparency=.16
+	countdown.TextScaled=false
+	countdown.Font=Enum.Font.GothamBold
+	Instance.new("UICorner",countdown).CornerRadius=UDim.new(1,0)
+	countdown.AnchorPoint=Vector2.new(.5,.5)
+	countdown.TextColor3=C("FFF1A0")
+	countdown.TextStrokeColor3=C("182845")
+	countdown.TextStrokeTransparency=.12
+	countdown.ZIndex=100
+	countdown.Visible=false
+	local summaryCard=nil
+	local function clearSummary()
+		if summaryCard then
+			summaryCard:Destroy()
+			summaryCard=nil
+		end
+	end
+	local function summary(payload)
+		clearSummary()
+		local ru=russian()
+		local card=box(screen,"ConcertSummary",S(.5,.46),U(1,-24,1,-24),"111C32",18)
+		summaryCard=card
+		card.AnchorPoint=Vector2.new(.5,.5)
+		card.ZIndex=20
+		local limit=Instance.new("UISizeConstraint",card)
+		limit.MaxSize=Vector2.new(452,280)
+		local border=Instance.new("UIStroke",card)
+		border.Color=C("42DCCB")
+		border.Thickness=2
+		local function textLine(name,text,pos,size,fontSize,color,alignment)
+			local item=label(card,name,pos,size,fontSize)
+			item.Text=text
+			item.TextColor3=C(color)
+			item.TextXAlignment=alignment
+			item.ZIndex=21
+			return item
+		end
+		local left=Enum.TextXAlignment.Left
+		local right=Enum.TextXAlignment.Right
+		textLine("Title",if ru then "ИТОГИ ШОУ" else "SHOW RESULTS",
+			S(.05,.022),U(.95,-54,.135,0),23,"F4FEFF",left)
+		local close=Instance.new("TextButton")
+		close.Name="Close"
+		close.Size=UDim2.fromOffset(44,44)
+		close.Position=U(1,-48,0,2)
+		close.BackgroundTransparency=1
+		close.Font=Enum.Font.GothamBold
+		close.Text="×"
+		close.TextSize=30
+		close.TextColor3=C("D6E8FF")
+		close.ZIndex=22
+		close.Parent=card
+		local function dismiss()
+			if summaryCard==card then clearSummary() end
+		end
+		close.Activated:Connect(dismiss)
+		local function amountRow(name,caption,value,y,color,fontSize)
+			textLine(name,caption,S(.05,y),S(.58,.105),fontSize,color,left)
+			textLine(name.."Amount",string.format("$%.0f",value),S(.64,y),S(.31,.105),fontSize,color,right)
+		end
+		amountRow("BaseTickets",if ru then "База шоу (билеты)" else "Base ticket sales",
+			payload.BaseTickets,.18,"E0ECFF",17)
+		amountRow("NoteBonus",if ru then "Бонус за ноты" else "Note bonus",
+			payload.NoteBonus,.295,"E0ECFF",17)
+		amountRow("GoldEarned",if ru then "Золотые ноты" else "Gold notes",
+			payload.GoldEarned,.41,"FFDB78",17)
+		textLine("GoldCredit",if ru then "Уже начислено в кассу" else "Already credited to the register",
+			S(.05,.51),S(.9,.075),13,"FFDB78",left)
+		local divider=box(card,"Divider",S(.05,.61),U(.9,0,0,1),"456080")
+		divider.ZIndex=21
+		amountRow("Total",if ru then "ИТОГО" else "TOTAL",payload.Total,.635,"77F5C9",22)
+		textLine("Attendance",string.format(
+			if ru then "Зрители %d/%d  ·  Ноты %d/%d" else "Attendance %d/%d  ·  Notes %d/%d",
+			payload.Attendance,payload.Capacity,payload.SuccessfulTaps,payload.TotalCues),
+			S(.05,.77),S(.9,.09),15,"C4D7F5",left)
+		textLine("Rewards",string.format(
+			if ru then "+%d XP  ·  +%d слушателей" else "+%d XP  ·  +%d listeners",
+			payload.XpGain,payload.ListenersGain),
+			S(.05,.87),S(.9,.09),15,"C4D7F5",left)
+		task.delay(10,dismiss)
+	end
     local autoBadge=box(root,"AutoBeatBadge",U(.5,0,0,-6),U(.76,0,0,25),"125B46",9)
     autoBadge.AnchorPoint=Vector2.new(.5,1)
     autoBadge.ZIndex=10
@@ -71,7 +160,7 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
     syncAutoBadge()
     game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("AutoBeat"):Connect(syncAutoBadge)
 	local meter=label(root,"Energy",S(.02,.012),S(.36,.135),16)
-	local sum=label(root,"Extra",S(.68,.079),S(.55,.14),26)
+	local sum=label(root,"Extra",S(.685,.079),S(.59,.14),22)
 	sum.AnchorPoint=Vector2.new(.5,.5)
 	local scale=Instance.new("UIScale",sum)
 	local bounce=Tween:Create(scale,TweenInfo.new(.099,Enum.EasingStyle.Quad,Enum.EasingDirection.Out,0,true),{Scale=1.18})
@@ -104,6 +193,9 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 	local function resize(small)
 		mobile=small
 		local w=screen.AbsoluteSize.X
+		local diameter=math.clamp(math.floor(math.min(w,screen.AbsoluteSize.Y)*.15),44,68)
+		countdown.Size=UDim2.fromOffset(diameter,diameter)
+		countdown.TextSize=math.floor(diameter*.7)
 		local width=if small then math.min(w-20,math.max(192,math.floor(w*.58))) else math.min(340,w-28)
 		local side=w>=800 and screen.AbsoluteSize.Y>=370
   root.AnchorPoint=if side then Vector2.new(1,1) else Vector2.new(.5,1)
@@ -116,6 +208,10 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 		if conn then conn:Disconnect(); conn=nil end
 		for i=1,4 do Context:UnbindAction("PianoBeat"..i) end
 		id=0
+		countdown.Visible=false
+		countdownLayer.Enabled=false
+		countdownLayer.Parent=nil
+		countdown.Text=""
 		field:ClearAllChildren()
 		waves,combo,bank={},0,0
 		bounce:Cancel()
@@ -131,7 +227,7 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 	end
 	local function impact(lane,kind,color)
 		local pad,wave=pads[lane],waves[lane]
-		local tint=if kind=="Gold" then "FFCF57" elseif kind=="Long" then "CA88FF" else color
+		local tint=if kind=="Gold" then "FFCF57" elseif kind=="Accent" then "EC9AFF" else color
 		pad.Position=U(0,0,.69,-6)
 		tween(pad,.17,{Position=S(0,.69)})
 		wave.BackgroundColor3=C(tint)
@@ -158,7 +254,7 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 	end
 	local function attempt(lane)
 		local now=workspace:GetServerTimeNow()
-		if id==0 or locked() or now>=endAt then return end
+		if id==0 or locked() or now<startAt or now>=endAt then return end
 		local elapsed=now-startAt
 		local i,delta=Timing.nearest(elapsed,notes,lane)
 		if now-(last[lane] or -math.huge)<Timing.Cooldown or i<=lastNote or delta>Timing.InputWindow or pressed[i] then
@@ -182,17 +278,18 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 	end
 	local function begin(key,at,deadline,level,chart,lanes)
 		stop()
+		clearSummary()
         syncAutoBadge()
 		id,startAt,endAt,lights,notes,n=key,at,deadline,level,chart,lanes
 		last,feverEnd,lastNote={},0,0
 		outline.Color=C("468BBD")
 		meter.Text=if russian() then "ЭНЕРГИЯ 0%" else "ENERGY 0%"
 		fill.Size=S(0,1)
-		sum.Text=if russian() then "ЭТО ШОУ  +$0" else "SHOW  +$0"
+		sum.Text=if russian() then "БОНУС ЗА НОТЫ +$0" else "NOTE BONUS +$0"
 		result.Text=if russian() then "Лови на линии клавиш" else "Tap at the key line"
 		result.TextTransparency=0
 		result.Position=S(.025,.24)
-		tween(result,2,{TextTransparency=1})
+		local hintPending=true
 		resize(mobile)
 		local columns={}
 		for i=1,n do
@@ -223,35 +320,78 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 				end
 			end)
 			Context:BindActionAtPriority("PianoBeat"..i,function(_,state)
-				if id~=key or locked() then return Enum.ContextActionResult.Pass end
+				local inputTime=workspace:GetServerTimeNow()
+				if id~=key or inputTime<startAt or inputTime>=endAt or locked() then
+					return Enum.ContextActionResult.Pass
+				end
 				if state==Enum.UserInputState.Begin then attempt(i) end
 				return Enum.ContextActionResult.Sink
 			end,false,Enum.ContextActionPriority.High.Value+50,keys[i])
 		end
+		local encoreAt,encorePeriod=math.huge,1
 		for i,note in notes do
-			local tint=if note.Kind=="Gold" then "FFCA41" elseif note.Kind=="Long" then "B27BFF" else palette[note.Lane]
+			if note.Section=="Encore" and encoreAt==math.huge then
+				encoreAt=note.Time
+				if notes[i+1] then encorePeriod=notes[i+1].Time-note.Time end
+			end
+			local tint=if note.Kind=="Gold" then "FFCA41" elseif note.Kind=="Accent" then "DA88FF" else palette[note.Lane]
 			local tile=box(columns[note.Lane],note.Kind..i,S(.06,0),U(.88,0,.135,6),tint,7)
 			tile.Visible=false
 			tile.AnchorPoint=Vector2.new(0,.5)
 			tile.ZIndex=2
-			if note.Kind=="Long" then
-				local trail=box(tile,"Trail",S(.16,-1.55),S(.68,1.63),"9C61FF",7)
-				local grad=Instance.new("UIGradient",trail)
-				grad.Rotation=90
-				grad.Transparency=NumberSequence.new(1,.16)
+			if note.Kind=="Accent" then
+				local rim=Instance.new("UIStroke",tile)
+				rim.Color=C("FFF0FF")
+				rim.Thickness=2
+				local shine=Instance.new("UIGradient",tile)
+				shine.Rotation=90
+				shine.Color=ColorSequence.new(C("FFFFFF"),C("DBB0FF"))
 			end
 			box(tile,"Gloss",S(.1,.09),U(.8,0,0,2),"FFFFFF",2).BackgroundTransparency=.36
-			badge(tile,note.Kind=="Gold")
+			if note.Section=="Solo" then
+				local multiplier=label(tile,"Solo",S(.05,.08),S(.9,.84),17)
+				multiplier.Text="×1.5"
+				multiplier.TextColor3=C("39185D")
+				multiplier.ZIndex=3
+			else
+				badge(tile,note.Kind=="Gold")
+			end
 			tiles[i]=tile
 		end
-		root.Visible=not locked()
-		conn=Run.RenderStepped:Connect(function()
+		local function render()
+			if id~=key then return end
 			local now=workspace:GetServerTimeNow()
 			if now>=endAt then stop(); return end
-			root.Visible=not locked()
-			if not root.Visible then return end
+			local remainingToPlay=startAt-now
+			local counting=remainingToPlay>0 and remainingToPlay<=Timing.Countdown
+			root.Visible=remainingToPlay<=Timing.Countdown and screen.Enabled and not locked()
+			local showCountdown=counting and root.Visible
+			if showCountdown then
+				countdown.Text=tostring(math.clamp(math.ceil(remainingToPlay),1,Timing.Countdown))
+				if countdownLayer.Parent~=screen.Parent then
+					countdownLayer.Parent=screen.Parent
+				end
+			elseif countdown.Visible then
+				countdown.Text=""
+				countdownLayer.Parent=nil
+			end
+			countdown.Visible=showCountdown
+			countdownLayer.Enabled=showCountdown
+			if not root.Visible or remainingToPlay>0 then return end
+			if hintPending then
+				hintPending=false
+				tween(result,2,{TextTransparency=1})
+			end
 			local elapsed=now-startAt
 			local lead=if n==3 then 2.15 else 1.52
+			if elapsed>=encoreAt-lead then
+				local phase=(elapsed-encoreAt)/(encorePeriod*2)
+				for lane,column in columns do
+					local crest=math.max(0,math.cos(2*math.pi*(phase-(lane-1)/n)))^3
+					column.BackgroundColor3=C("182845"):Lerp(C("FFB63F"),crest*.65)
+					column.BackgroundTransparency=.35-.25*crest
+				end
+			end
 			for i,tile in tiles do
 				local remaining=notes[i].Time-elapsed
 				tile.Visible=not pressed[i] and i>lastNote and remaining<lead+.22 and remaining>-.27
@@ -264,7 +404,9 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 				fill.Size=S(0,1)
 				meter.Text=if russian() then "ЭНЕРГИЯ 0%" else "ENERGY 0%"
 			end
-		end)
+		end
+		conn=Run.RenderStepped:Connect(render)
+		render()
 	end
 	local function feedback(payload)
 		if id==0 or payload.ConcertId~=id then return false end
@@ -293,12 +435,13 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 		local ru=russian()
 		local grade=if miss then (if ru then "МИМО" else "MISS") elseif payload.Result=="Perfect" then (if ru then "ИДЕАЛ!" else "PERFECT!") else (if ru then "ЧЁТКО!" else "GOOD!")
 		if payload.Fever and not miss then grade="FEVER!" end
-		result.Text=grade..(if miss then "" else "  +$"..EconomyMath.formatNumber(payload.ExtraCash).."    x"..payload.Combo.." COMBO")
+		local credit=if payload.Kind=="Gold" then (if ru then " в кассу" else " to register") else ""
+		result.Text=grade..(if miss then "" else "  +$"..EconomyMath.formatNumber(payload.ExtraCash)..credit.."    x"..payload.Combo.." COMBO")
 		result.TextColor3=C(color)
 		result.TextTransparency=0
 		result.Position=S(.025,.46)
 		tween(result,.62,{TextTransparency=1,Position=S(.025,.23)})
-		sum.Text=(if ru then "ЭТО ШОУ  +$" else "SHOW  +$")..EconomyMath.formatNumber(payload.Extra)
+		sum.Text=(if ru then "БОНУС ЗА НОТЫ +$" else "NOTE BONUS +$")..EconomyMath.formatNumber(payload.NoteBonus)
 		feverEnd=if payload.Fever then payload.FeverEndsAt else 0
 		meter.Text=if payload.Fever then (if ru then "АНШЛАГ!" else "FEVER!") else (if ru then "ЭНЕРГИЯ " else "ENERGY ")..payload.Energy.."%"
 		outline.Color=C(if payload.Fever then "FFCA41" else "468BBD")
@@ -306,7 +449,7 @@ function Minigame.mount(screen: ScreenGui,request: (number,number,number) -> (),
 		tween(fill,.13,{Size=S(payload.Energy/100,1)})
 		return predicted and not miss
 	end
-	return {start=begin,stop=stop,feedback=feedback,mobile=resize}
+	return {start=begin,stop=stop,feedback=feedback,mobile=resize,summary=summary}
 end
 return Minigame
 

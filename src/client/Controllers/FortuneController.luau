@@ -62,7 +62,7 @@ local function invoke(channel, ...)
 		then result
 		else { ok = false, message = "Сервер не ответил" }
 end
-local odds = { 5, 15, 20, 15, 15, 10, 5, 15 }
+-- Only the server supplies probabilities.
 local titles = {
 	"Скейт",
 	"Скорость",
@@ -127,7 +127,11 @@ function Controller.Init()
 	if pg:FindFirstChild("FortuneHUD") then
 		return
 	end
-	local hud = pg:WaitForChild("CelebaTycoonHUD")
+	local hud = pg:WaitForChild("CelebaTycoonHUD",20)
+	if not hud then return end
+	local Panels=require(script.Parent.FestivalPanels)
+	local ModalStack=Panels.ModalStack
+	local oddsValid=false
 	local layer = Instance.new("ScreenGui")
 	layer.Name = "FortuneHUD"
 	layer.DisplayOrder = 37
@@ -137,12 +141,17 @@ function Controller.Init()
 	layer.Parent = pg
 	local opened, busy, waiting, promptOpen = false, false, false, false
 	local state, commerce = {}, {}
+ local Prices=require(script.Parent.ShopPrices)
+ local Config=require(Rep.Shared.Config.MonetizationConfig)
+ local costs={}
+ local function mode(k) return Prices.mode(Config.Products[k].Id,commerce) end
 	local unread = nil
 	local open, close, refresh, tick
 	local chip, chipText = btn(layer, "Fortune", "", "17224F", function()
 		open()
 	end)
 	chip.AnchorPoint = Vector2.new(1, 1)
+	chip.Visible = false
 	round(chip)
 	ink(chip, 2)
 	local mini = art(chip, 115449094226845, 0.5, 0.5, 1.08)
@@ -166,12 +175,15 @@ function Controller.Init()
 	local window = place(box(overlay, "WheelWindow", "FFFFFF", 0), 0.5, 0.5, 1, 1)
 	window.BackgroundTransparency = 1
 	local title = bold(label(window, "Title", "ВРАЩЕНИЕ КОЛЕСА", "FFFFFF", 35), 35)
-	local quit, q = btn(window, "Close", "×", "F43957", function()
-		close()
+	local quit,q=btn(window,"Close","×","F13658",function()
+		if ModalStack.top()==overlay then close() end
 	end)
 	round(quit)
-	lacquer(quit, "FF647D", "DA143A")
-	bold(q, 29)
+	q.Font=Enum.Font.GothamBold
+	q.TextSize=26
+	local quitSize=Instance.new("UISizeConstraint",quit)
+	quitSize.MinSize=Vector2.new(46,46)
+	quitSize.MaxSize=Vector2.new(46,46)
 	local scroll = window
 	local board = box(window, "WheelBoard", "FFFFFF", 0)
 	board.BackgroundTransparency = 1
@@ -280,22 +292,22 @@ function Controller.Init()
 	ink(legend, 3)
 	Instance.new("UISizeConstraint", legend).MaxSize = Vector2.new(515, 435)
 	local heading = label(legend, "Caption", "ПРИЗЫ  •  ШАНСЫ", "FFE3A0", 21)
-	heading.Position = S(0.03, 0.012)
-	heading.Size = S(0.82, 0.10)
-	place(
-		btn(legend, "HideOdds", "×", "DA2147", function()
-			legend.Visible = false
-		end),
-		0.93,
-		0.061,
-		0.10,
-		0.088
-	)
+	heading.Position=UDim2.fromOffset(12,4)
+	heading.Size=UDim2.new(1,-72,0,46)
+	local hideOdds,hideCaption=btn(legend,"HideOdds","×","F13658",function()
+		if ModalStack.top()==legend then legend.Visible=false end
+	end)
+	hideOdds.AnchorPoint=Vector2.new(1,0)
+	hideOdds.Position=UDim2.new(1,-6,0,4)
+	hideOdds.Size=UDim2.fromOffset(46,46)
+	round(hideOdds)
+	hideCaption.Font=Enum.Font.GothamBold
+	hideCaption.TextSize=26
 	local entries = {}
 	for i = 1, 8 do
 		local row = box(legend, "Prize" .. i, "26264F", 9)
-		row.Position = S(0.025, 0.123 + (i - 1) * 0.108)
-		row.Size = S(0.95, 0.098)
+		row.Position=UDim2.new(.025,(0),(i-1)/8,54-(i-1)*58/8)
+		row.Size=UDim2.new(.95,0,1/8,-58/8-2)
 		local color = box(row, "Swatch", colors[i], 6)
 		color.Position = S(0.022, 0.17)
 		color.Size = S(0.043, 0.66)
@@ -304,18 +316,18 @@ function Controller.Init()
 		text.Position = S(0.09, 0.045)
 		text.Size = S(0.74, 0.91)
 		entries[i] = text
-		local chance = label(row, "Chance", odds[i] .. "%", "FFE3A0", 17)
+		local chance = label(row, "Chance", "…", "FFE3A0", 17)
 		chance.Position = S(0.835, 0.07)
 		chance.Size = S(0.155, 0.86)
 	end
 	local bag, bagLabel = btn(window, "PotionBag", "Зелья", "7145DC", function()
-		if not busy and not promptOpen and not legend.Visible then
+		if ModalStack.top()==overlay and not busy and not promptOpen and not legend.Visible then
 			Pot.Open()
 		end
 	end)
 	local chances, chanceLabel = btn(window, "Chances", "Шансы", "EFA622", function()
-		if not busy and not promptOpen then
-			legend.Visible = not legend.Visible
+		if ModalStack.top()==overlay and not busy and not promptOpen then
+			legend.Visible=true
 		end
 	end)
 	lacquer(bag, "DE82FF", "7F39E8")
@@ -405,7 +417,7 @@ function Controller.Init()
 		tick()
 		local key = productKey
 		task.spawn(function()
-			local test = commerce.StudioTest == true and Run:IsStudio()
+			local test = mode(key)=="Mock"
 			local r = invoke("FestivalCommerce", if test then "Test" else "Buy", key)
 			if not r.ok then
 				waiting = false
@@ -435,11 +447,11 @@ function Controller.Init()
 			or promptOpen
 			or legend.Visible
 			or not commerce.WheelPaidAllowed
-			or not (commerce.WheelRealPurchases or (commerce.StudioTest and Run:IsStudio()))
+			or not state.Sectors or #state.Sectors~=8 or not price or mode(key)=="Off"
 		then
 			return
 		end
-		local test = commerce.StudioTest and Run:IsStudio()
+		local test = mode(key)=="Mock"
 		productKey = key
 		promptOpen = true
 		confirm.Visible = true
@@ -456,11 +468,11 @@ function Controller.Init()
 			)
 		payLabel.Text = if test then "Выдать тест" else "Продолжить"
 	end
-	local p1, l1 = btn(scroll, "Paid1", "1 × 19 R$", "7951BD", function()
-		requestPaid("WheelSpin1", 1, 19)
+	local p1, l1 = btn(scroll, "Paid1", "…", "7951BD", function()
+		requestPaid("WheelSpin1", 1, costs.WheelSpin1)
 	end)
-	local p5, l5 = btn(scroll, "Paid5", "5 × 79 R$", "7951BD", function()
-		requestPaid("WheelSpin5", 5, 79)
+	local p5, l5 = btn(scroll, "Paid5", "…", "7951BD", function()
+		requestPaid("WheelSpin5", 5, costs.WheelSpin5)
 	end)
 	lacquer(free, "48CEFF", "1868EB")
 	lacquer(p1, "89FA49", "12B643")
@@ -534,29 +546,31 @@ function Controller.Init()
 			then "Загрузка…"
 			elseif left == 0 then "Бесплатное вращение готово!"
 			else "До бесплатного: " .. clock(left)
-		free.Interactable = count > 0 and not busy and not waiting
-		freeLabel.Text = if busy then "Крутим!" else "Вращение! (" .. count .. ")"
-		local paid = commerce.WheelPaidAllowed == true
-			and (commerce.WheelRealPurchases == true or (commerce.StudioTest == true and Run:IsStudio()))
-		for _, button in { p1, p5 } do
-			button.Interactable = paid and not busy and not waiting
-		end
-		local prefix = if commerce.StudioTest then "Тест: " else ""
-		l1.Text = if paid then prefix .. "1 вращение • 19 R$" else "1 • недоступно"
-		l5.Text = if paid then prefix .. "5 вращений • 79 R$" else "5 • недоступно"
-		for i, v in { freeLabel, l1, l5 } do
-			local w = v.AbsoluteSize.X
-			if w < 177 and i > 1 and paid then
-				v.Text = prefix .. (if i == 2 then "1 • 19 R$" else "5 • 79 R$")
-			end
-			local n = 19
+		local canDraw=oddsValid and not busy and not waiting and not promptOpen and not legend.Visible
+		free.Interactable=count>0 and canDraw
+		freeLabel.Text=if busy then "Крутим!" elseif not oddsValid then "Проверяем шансы" else "▶ Бесплатно ("..count..")"
+		local paid=commerce.WheelPaidAllowed==true
+ for i,v in {freeLabel,l1,l5} do
+ local w=v.AbsoluteSize.X
+ if i>1 then
+ local k=if i==2 then "WheelSpin1" else "WheelSpin5"
+ local button=if i==2 then p1 else p5
+ local cost=costs[k]
+ button.Visible=paid and mode(k)~="Off"
+ button.Interactable=button.Visible and cost~=nil and canDraw
+ local prefix=if mode(k)=="Mock" then "Тест: " else ""
+ v.Text=if cost then prefix..(if w<177 then (if i==2 then "1" else "5") else (if i==2 then "1 вращение" else "5 вращений")).." • "..cost.." R$" else "…"
+ end
+ local n = 19
 			while
 				n > 10 and game:GetService("TextService"):GetTextSize(v.Text, n, v.Font, Vector2.new(999, 99)).X > w - 3
 			do
 				n -= 1
 			end
 			v.TextSize = n
-			v.UIStroke.Thickness = math.max(1, n / 10)
+			v.Font=Enum.Font.GothamBold
+			local outline=v:FindFirstChildOfClass("UIStroke")
+			if outline then outline.Enabled=false end
 		end
 	end
 	local function orient()
@@ -581,7 +595,7 @@ function Controller.Init()
 				mini.Rotation = if badge.Visible then math.sin(now * 2) * 12 else 0
 				badge.Size = S(0.355 + 0.03 * math.sin(now * 5), 0.355 + 0.03 * math.sin(now * 5))
 			end
-			if opened then
+			if opened and ModalStack.top()==overlay then
 				for j, v in lamps do
 					v.BackgroundColor3 = if (j + math.floor(now * 5)) % 4 < 2 then C("FFF476") else C("FFFFFF")
 				end
@@ -596,27 +610,62 @@ function Controller.Init()
 		fetching = true
 		task.spawn(function()
 			local r = invoke("FortuneWheel", "State")
-			if r.ok then
-				state = r
-				for i, sector in (r.Sectors or {}) do
-					if entries[i] and sector.Name then
-						entries[i].Text = tostring(sector.Name)
-						entries[i].Parent.Chance.Text = tostring(sector.Odds) .. "%"
-						if i == 3 or i == 4 or i == 1 or i == 6 then
-							words[i].Text = sector.Name:match("%+%$[%d.,%a]+") or titles[i]
-						end
-					end
+			local sectors=r.ok and r.Sectors
+			local valid=type(sectors)=="table" and #sectors==8
+			local total=0
+			if valid then
+				for i=1,8 do
+					local sector=sectors[i]
+					if type(sector)~="table" or type(sector.Name)~="string" or type(sector.Odds)~="number"
+						or not (sector.Odds>=0 and sector.Odds<=100) then valid=false;break end
+					total+=sector.Odds
 				end
+			end
+			oddsValid=valid and math.abs(total-100)<.00001
+			if oddsValid then
+				state=r
+				for i=1,8 do
+					local sector=sectors[i]
+					local odds=tostring(sector.Odds).."%"
+					local name=sector.Name
+					local compensation=sector.DuplicateCash or sector.CompensationCash or sector.Compensation
+					if type(compensation)=="number" then
+						name..=" · повтор +$"..tostring(compensation)
+					elseif type(compensation)=="string" and compensation~="" then
+						name..=" · повтор "..compensation
+					end
+					entries[i].Text=name
+					entries[i].Parent.Chance.Text=odds
+					words[i].Text=name.."\n"..odds
+					words[i].TextScaled=true
+					words[i].TextWrapped=true
+					words[i].Font=Enum.Font.GothamBold
+				end
+				heading.Text="ПРИЗЫ  •  ШАНСЫ  100%"
+			else
+				heading.Text="Шансы недоступны"
+				for i=1,8 do
+					entries[i].Text=titles[i]
+					entries[i].Parent.Chance.Text="—"
+					words[i].Text=titles[i]
+				end
+				if opened and not busy then outcome.Text="Не удалось проверить шансы. Открой колесо снова." end
 			end
 			if opened then
 				local c = invoke("FestivalCommerce", "State")
 				commerce = c.state or {}
+ for _,k in {"WheelSpin1","WheelSpin5"} do
+  Prices.product(k,commerce,function(n) costs[k]=n;if tick then tick() end end)
+ end
 			end
 			fetching = false
 			tick()
 		end)
 	end
-	function Controller.Animate(results)
+	game:GetService("MarketplaceService").PromptProductPurchaseFinished:Connect(function(uid,id,bought)
+ if uid==player.UserId and not bought and productKey and Config.Products[productKey].Id==id then waiting=false;tick() end
+ end)
+ function Controller.Animate(results)
 		if type(results) ~= "table" or #results == 0 then
 			busy = false
 			waiting = false
@@ -681,7 +730,7 @@ function Controller.Init()
 	end
 	local function blocked()
 		local tablet = hud:FindFirstChild("CelebaTablet")
-		return (tablet and tablet:IsA("GuiObject") and tablet.Visible)
+		return ModalStack.top()~=nil or (tablet and tablet:IsA("GuiObject") and tablet.Visible)
 			or hud:GetAttribute("FocusMenu") == true
 			or pg:GetAttribute("FestivalModal") == true
 			or Concert.IsActive()
@@ -702,7 +751,9 @@ function Controller.Init()
 		if opened or blocked() then
 			return
 		end
+		pg:SetAttribute("MoreOpen", false)
 		opened = true
+		oddsValid=false
 		overlay.Visible = true
 		blur.Enabled = not Gui.ReducedMotionEnabled
 		pg:SetAttribute("FestivalModal", true)
@@ -722,11 +773,37 @@ function Controller.Init()
 			end
 		end
 	end)
-	Input.InputBegan:Connect(function(i, processed)
-		if not processed and i.KeyCode == Enum.KeyCode.Escape then
-			close()
+	ModalStack.track(overlay,close)
+	ModalStack.track(legend,function() legend.Visible=false end)
+	ModalStack.track(confirm,function()
+		if not busy and not waiting then
+			confirm.Visible=false
+			promptOpen=false
+			tick()
 		end
 	end)
+	local function updateLayer()
+		quit.Visible=not legend.Visible and not confirm.Visible
+		if opened then tick() end
+	end
+	legend:GetPropertyChangedSignal("Visible"):Connect(updateLayer)
+	confirm:GetPropertyChangedSignal("Visible"):Connect(updateLayer)
+	local function updateTitle()
+		local goal=hud:GetAttribute("CompactGoal")
+		title.Text=if type(goal)=="string" and goal~="" then "КОЛЕСО  •  "..goal else "ВРАЩЕНИЕ КОЛЕСА"
+		title.TextScaled=true
+		title.Font=Enum.Font.GothamBold
+	end
+	local goalChanged=hud:GetAttributeChangedSignal("CompactGoal"):Connect(updateTitle)
+	layer.Destroying:Once(function()
+		goalChanged:Disconnect()
+		blur:Destroy()
+	end)
+	updateTitle()
+	for _,control in {bag,chances,free,p1,p5,chip} do
+		local minimum=control:FindFirstChildOfClass("UISizeConstraint") or Instance.new("UISizeConstraint",control)
+		minimum.MinSize=Vector2.new(44,44)
+	end
 	game:GetService("MarketplaceService").PromptProductPurchaseFinished:Connect(function(uid, _, bought)
 		if uid == player.UserId and waiting and not bought then
 			waiting = false
@@ -755,10 +832,38 @@ function Controller.Init()
 	layout()
 	tick()
 	refresh()
-	task.spawn(function()
+	do
+		local inMenu = false
+		local function updateChip()
+			local completed = pg:GetAttribute("FirstShowCompleted") == true
+			local expanded = not completed and pg:GetAttribute("MoreOpen") == true
+			local slot = pg:GetAttribute("MoreFortunePosition")
+			if expanded and typeof(slot) == "Vector2" then
+				inMenu = true
+				chip.Size = UDim2.fromOffset(54, 54)
+				chip.Position = UDim2.fromOffset(slot.X, slot.Y)
+			elseif inMenu then
+				inMenu = false
+				layout()
+			end
+			chip.Visible = (completed or expanded) and not opened and not blocked()
+				and os.clock() >= (tonumber(player:GetAttribute("HUDNoticeUntil")) or 0)
+		end
+		local moreChanged = pg:GetAttributeChangedSignal("MoreOpen"):Connect(updateChip)
+		local showChanged = pg:GetAttributeChangedSignal("FirstShowCompleted"):Connect(updateChip)
+		local slotChanged = pg:GetAttributeChangedSignal("MoreFortunePosition"):Connect(updateChip)
+		local stackChanged=ModalStack.Changed:Connect(updateChip)
+		layer.Destroying:Connect(function()
+			stackChanged:Disconnect()
+			moreChanged:Disconnect()
+			showChanged:Disconnect()
+			slotChanged:Disconnect()
+		end)
+		updateChip()
+		task.spawn(function()
 		local last = 0
 		while layer.Parent do
-			chip.Visible = not opened and not blocked() and os.clock()>=(tonumber(player:GetAttribute("HUDNoticeUntil")) or 0)
+			updateChip()
 			if os.clock() - last >= 1 then
 				tick()
 				last = os.clock()
@@ -768,6 +873,7 @@ function Controller.Init()
 			end
 			task.wait(0.25)
 		end
-	end)
+		end)
+	end
 end
 return Controller

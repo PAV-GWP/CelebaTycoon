@@ -10,6 +10,7 @@ local CelebConfig = require(Shared.Config.CelebConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath=require(game.ReplicatedStorage.Shared.Math.EconomyMath)
 local UpgradeConfig = require(Shared.Config.UpgradeConfig)
+local FanCodexConfig = require(Shared.Config.FanCodexConfig)
 
 export type QuestSnapshot = {
 	Id: string,
@@ -34,7 +35,69 @@ function QuestService.SetConcertGuard(fn: (player: Player) -> boolean)
 	isInConcertFn = fn
 end
 
+local audiences:{[any]:any}=setmetatable({}, {__mode="k"})
+
+function QuestService.IsEndgame(profile:any):boolean
+ if profile.Upgrades.Stage<15 then return false end
+ for _,def in CelebConfig.List do
+  if not profile.OwnedCelebs[def.Id] then return false end
+ end
+ return true
+end
+
+function QuestService.ObserveAttendance(profile:any,capacity:number,count:number,active:boolean)
+ local a=audiences[profile] or {best=0,active=false}
+ audiences[profile]=a
+ a.capacity=capacity
+ a.forecast=count
+ if active and not a.active then
+  a.previous=a.best
+  a.current=count
+  a.best=math.max(a.best,count)
+ end
+ a.active=active
+end
+
+local function endgame(player:Player,profile:any):QuestSnapshot
+ local goal=player:GetAttribute("EndgameGoal")
+ local progress,target=0,#FanCodexConfig.List
+ local id,tab="goal_codex","Codex"
+ local ru,en="Собери Кодекс","Complete the Codex"
+ local subRu,subEn="Проводи шоу и открывай фанатов","Play shows to discover fans"
+ if goal=="Attendance" then
+  id,tab="goal_attendance","Venue"
+  ru,en="Побей рекорд аншлага","Beat your attendance record"
+  local a=audiences[profile]
+  local capacity=if a then a.capacity else EconomyMath.capacity(profile.Upgrades.Stage,profile.Upgrades.FanCapacity or 0)
+  local best=if a then (if a.active then a.previous else a.best) else 0
+  target=if best>0 then math.min(capacity,best+1) else capacity
+  progress=if a then (if a.active then a.current else a.forecast) else 0
+  subRu=if a and a.active then "На шоу · рекорд "..best else "Прогноз · рекорд "..best
+  subEn=if a and a.active then "At the show · record "..best else "Forecast · record "..best
+ elseif goal=="Hard" then
+  id,tab="goal_hard","Obby"
+  ru,en="Пройди Hard-паркур на время","Finish the Hard time trial"
+  subRu,subEn="Пройди все точки и финишируй","Reach every checkpoint and finish"
+  local hard=player:GetAttribute("ObbyMode")=="Hard"
+  local checkpoints=if hard then tonumber(player:GetAttribute("ObbyCheckpointCount")) or 10 else 0
+  target=math.max(1,checkpoints+1)
+  if (tonumber(player:GetAttribute("ObbyHardBestMs")) or 0)>0 then
+   progress=target
+  elseif hard then
+   progress=math.clamp(tonumber(player:GetAttribute("ObbyCheckpoint")) or 0,0,target-1)
+  end
+ else
+  for _,fan in FanCodexConfig.List do
+   if profile.UnlockedFans[fan.Id] then progress+=1 end
+  end
+ end
+ local status=string.format("%d/%d",progress,target)
+ return {Id=id,TitleRu=ru,TitleEn=en,SubRu=subRu,SubEn=subEn,
+  Progress=progress,Target=target,StatusRu=status,StatusEn=status,ActionTab=tab,Ready=false}
+end
+
 function QuestService.Compute(player: Player, profile: any): QuestSnapshot
+	if QuestService.IsEndgame(profile) then return endgame(player,profile) end
 	local clearedCount = 0
 	for _, tid in EconomyConfig.TrashIds do
 		if profile.TrashCleared[tid] == true then
@@ -162,14 +225,15 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		local artist=profile.Music.Artists.twelve_twelve
 		local track=artist and artist.Tracks[1]
 		local ready=track and track.Status=="Ready"
-		local busy=debut.State=="Studio"
+		local busy=not ready and debut.State=="Studio"
 		return {
 			Id="release",
 			TitleRu=if ready then "Выпусти первый хит!" elseif busy then "Хит записывается" else "Запиши первый хит",
 			TitleEn=if ready then "Release your first hit" elseif busy then "Recording" else "Record your first hit",
 			SubRu="Открой Спотикайф", SubEn="Open Spotikaif",
 			Progress=if ready then 1 else 0, Target=1,
-			StatusRu=if busy then "Идёт запись" else "Студия", StatusEn="Studio",
+			StatusRu=if ready then "1 готов к релизу!" elseif busy then "Идёт запись" else "Студия",
+			StatusEn=if ready then "1 ready to release!" elseif busy then "Recording" else "Studio",
 			ActionTab="Music", Ready=not busy,CelebId="twelve_twelve",
 		}
 	end
@@ -230,19 +294,24 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		local price = UpgradeConfig.ById[item.Branch].Prices[item.Level]
 		local ready = profile.Cash >= price
 		local collect = not ready and profile.RegisterCash + profile.Cash >= price
+		local finale=stage==15 and not status.Complete
+		local itemRu=if item.Branch=="Promo" then "Оформление арены "..item.Level else item.DisplayName
+		local itemEn=if item.Branch=="Promo" then "Arena design "..item.Level else item.NameEn
 		return {
 			Id = if status.Complete then "stage_upgrade" else "stage_item",
-			TitleRu = if status.Complete
-				then "Улучши сцену до этапа " .. item.Level
-				else "Этап " .. stage .. " · " .. item.DisplayName,
-			TitleEn = if status.Complete
-				then "Upgrade to stage " .. item.Level
-				else "Stage " .. stage .. " · " .. item.NameEn,
-			SubRu = if ready
+			TitleRu = if finale then "Сцена 15 открыта"
+				elseif status.Complete then "Улучши сцену до этапа " .. item.Level
+				else "Этап " .. stage .. " · " .. itemRu,
+			TitleEn = if finale then "Stage 15 unlocked"
+				elseif status.Complete then "Upgrade to stage " .. item.Level
+				else "Stage " .. stage .. " · " .. itemEn,
+			SubRu = if finale then "Оснащение финала · "..itemRu
+				elseif ready
 				then "Планшет → Арена"
 				elseif collect then "Забери деньги в кассе"
 				else "Повтори шоу и забери выручку",
-			SubEn = if ready
+			SubEn = if finale then "Final equipment · "..itemEn
+				elseif ready
 				then "Tablet → Venue"
 				elseif collect then "Collect from the till"
 				else "Play more shows and collect",
@@ -258,14 +327,15 @@ function QuestService.Compute(player: Player, profile: any): QuestSnapshot
 		}
 	end
 
+	local equipped=profile.Upgrades.Stage==15 and status.Complete
 	return {
 		Id = "all_done",
-		TitleRu = "Топ-лейбл собран!",
-		TitleEn = "Top label built!",
-		SubRu = "Качай уровни, треки и новые концерты",
-		SubEn = "Level up, drop tracks & run shows",
-		Progress = #CelebConfig.List,
-		Target = #CelebConfig.List,
+		TitleRu = if equipped then "Оснащение финала готово" else "Топ-лейбл собран!",
+		TitleEn = if equipped then "Final equipment ready" else "Top label built!",
+		SubRu = if equipped then "Сцена 15 открыта · Все артисты подписаны" else "Качай уровни, треки и новые концерты",
+		SubEn = if equipped then "Stage 15 unlocked · All artists signed" else "Level up, drop tracks & run shows",
+		Progress = if equipped then status.Count else #CelebConfig.List,
+		Target = if equipped then status.Total else #CelebConfig.List,
 		StatusRu = "MAX",
 		StatusEn = "MAX",
 		ActionTab = "Codex",

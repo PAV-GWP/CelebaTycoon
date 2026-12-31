@@ -84,7 +84,7 @@ function Visuals.install(
 		local desk = nextModel:FindFirstChild("DJBooth")
 		if desk and desk:IsA("Model") then
 			-- Decorative mixer stays behind the artist on the deck, outside the crowd.
-			local base = if compact then cf(0, 1.42, -7.1) else cf(-8, 2.2, if plot.Origin:PointToObjectSpace(frame.Position).Z < -30 then plot.Origin:PointToObjectSpace(frame.Position).Z-6 else -26)
+			local base = if compact then cf(0, 1.42, plot.Origin:PointToObjectSpace(frame.Position).Z-3.1) else cf(-8, 2.2, if plot.Origin:PointToObjectSpace(frame.Position).Z < -30 then plot.Origin:PointToObjectSpace(frame.Position).Z-6 else -26)
 			local delta = plot.Origin * base * (frame * cf(0, 0, -3)):Inverse()
 			desk:PivotTo(delta * desk:GetPivot())
 		end
@@ -112,8 +112,10 @@ function Visuals.apply(
 )
 	local origin: CFrame = plot.Origin
 	local deck = origin * cf(0, 0, if stage>=8 then -66 elseif stage==7 then -45 elseif stage==6 then -32 elseif stage == 1 then -4 else -22)
-	local set = Visuals.install(plot, "Stage", "Stage", "Stage_" .. stage, deck)
-	local mount = deck * cf(0, if stage == 1 then 1.42 else 2.2, 0)
+	-- Keep the unlocked plot, speaker tier and audience capacity. Only swap the set.
+ local skin=math.clamp(plot.Model:GetAttribute("VisualStage") or stage,1,stage)
+ local set = Visuals.install(plot, "Stage", "Stage", "Stage_" .. skin, deck)
+	local mount = deck * cf(0, if skin == 1 then 1.42 else 2.2, 0)
 	local sound = Visuals.install(
 		plot,
 		"MicSound",

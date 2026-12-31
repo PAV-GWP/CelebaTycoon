@@ -347,8 +347,9 @@ function Yard.resize(plot: any, level: number, promo: number, cars: number, stud
 	floor.Size = v(left + right, 2, 36 + rear)
 	floor.CFrame = center * cf(0, -1, 0)
 	local bounds = model.AudioBounds
-	bounds.Size = v(left + right, 32, 36 + rear)
-	bounds.CFrame = center * cf(0, 15, 0)
+	local audioFront = 48
+	bounds.Size = v(left + right, 32, audioFront + rear)
+	bounds.CFrame = origin * cf((right - left) / 2, 15, (audioFront - rear) / 2)
 	local parking = level>=4 or cars>0
 	local key = (left * 10000 + right * 100 + rear) * 2 + (if promo > 0 then 1 else 0)
 	key=key*2+(if parking then 1 else 0)

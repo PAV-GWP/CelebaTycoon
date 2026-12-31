@@ -132,9 +132,11 @@ render=function(msg)
   label(footer,"Случайные покупки недоступны для этого аккаунта.",0,0,width-32,49,15,"FFBCA4",true);return
  end
  local def=Config.Products[key]
- local mock=Run:IsStudio() and (state.StudioTest or (state.StudioMock and (def.Id or 0)==0))
+ local prices=require(script.Parent.ShopPrices)
+ local mode=prices.mode(def.Id,state)
+ local mock=mode=="Mock"
  local hasCash=type(quote.CashPrice)=="number" and quote.CashPrice>0
- local bw=if hasCash then (width-44)/2 else width-32
+ local bw=if hasCash and mode~="Off" then (width-44)/2 else width-32
  if hasCash then
   local cost=quote.CashPrice
   action(footer,"Cash",fmt(cost),0,0,bw,48,"85F6BC",function()
@@ -150,14 +152,12 @@ render=function(msg)
   local b,l=action(footer,"Purchase","Проверяем цену…",width-32-bw,0,bw,48,"5B6E80",function()
    if cost then openConfirm("Buy",cost.." R$ • Финальная цена в Roblox. Известные шансы указаны выше.","Продолжить") end
   end,true)
-  task.spawn(function()
-   local ok,info=pcall(function() return Market:GetProductInfoAsync(def.Id,Enum.InfoType.Product) end)
-   if not l.Parent or not b.Parent then return end
-   if ok and info and info.IsForSale~=false and tonumber(info.PriceInRobux) then
-    cost=tonumber(info.PriceInRobux);l.Text=cost.." R$";b.BackgroundColor3=C("8AD8FF")
-   else l.Text="Недоступно" end
-  end)
- else action(footer,"Unavailable","Robux не подключены",width-32-bw,0,bw,48,"39485E",nil) end
+  prices.product(key,state,function(n)
+ if not l.Parent or not b.Parent then return end
+ cost=n
+ if n then l.Text=n.." R$";b.BackgroundColor3=C("8AD8FF") else l.Text="Недоступно" end
+ end)
+ elseif not hasCash then status.Text="Этот кейс сейчас недоступен" end
 end
 local function reveal(k,result)
  if not colors[k] or type(result)~="table" or type(result.Name)~="string" then return end
@@ -193,6 +193,11 @@ local function reveal(k,result)
   if seq==token then finish() end
  end)
 end
+Market.PromptProductPurchaseFinished:Connect(function(uid,id,bought)
+ if uid==Players.LocalPlayer.UserId and not bought and key and Config.Products[key] and id==Config.Products[key].Id and (phase=="Waiting" or phase=="Request") then
+ seq+=1;phase="";if screen and screen.Enabled then render("Покупка отменена") end
+ end
+ end)
 function api.Init()
  if live then return end
  live=true

@@ -19,7 +19,11 @@ local V, F = Vector3.new, CFrame.new
 -- One measurement per show. Only real treads can become reserved seats.
 -- All coordinates below are plot-local; the boulevard is on the +Z side.
 type Tread = { X: number, Y: number, Near: number, Far: number, Edge: number }
-type Layout = { Gate: number, StageZ: number, Aisle: number, DeckFront: number, Rows: { [number]: { Tread } } }
+type TierSeat = { Row: number, Z: number }
+type Layout = {
+	Gate: number, StageZ: number, Aisle: number, DeckFront: number,
+	Rows: { [number]: { Tread } }, Seats: { [number]: { TierSeat } },
+}
 local function measure(plot: Model, origin: CFrame): Layout
 	local l: Layout = {
 		Gate = (plot:GetAttribute("CrowdGateZ") :: number?) or 35.6,
@@ -27,6 +31,7 @@ local function measure(plot: Model, origin: CFrame): Layout
 		DeckFront = -14,
 		Aisle = 9.7,
 		Rows = { [-1] = {}, [1] = {} },
+		Seats = { [-1] = {}, [1] = {} },
 	}
 	local stage = plot:FindFirstChild("InstalledStage")
 	if not stage then
@@ -70,44 +75,37 @@ local function measure(plot: Model, origin: CFrame): Layout
 	return l
 end
 
+local floorDepths = { -10, -29, -6.2, -37, -2.4, -45, 1.4, -33, -41, -25 }
 local function plan(l: Layout, level: number, index: number, count: number): (Vector3, { Vector3 })
 	local side = if index % 2 == 1 then -1 else 1
 	local pair = math.floor((index - 1) / 2)
-	local lane = side * (if pair % 2 == 0 then 1.35 else 2.65)
+	local lane = side * (if (pair + math.floor(pair / 2)) % 2 == 0 then 1.35 else 2.65)
 	local spawn = V(lane, 0, l.Gate + 3.6 + (pair % 2) * 2.8 + (pair % 3) * 0.17)
 	-- Stay within the no-build corridor until the reserved fan area.
 	local path = { V(lane, 0, l.Gate - 3.6), V(lane, 0, 21.5) }
 	if level >= 8 then
 		local rows = l.Rows[side]
-		local slot = pair - 12
-		if slot >= 0 and #rows > 0 then
+		local seats = l.Seats[side]
+		local seat = if pair % 2 == 1 then seats[math.floor(pair / 2) + 1] else nil
+		if seat then
+			local row = rows[seat.Row]
 			local aisleZ = rows[1].Near + 1.5
-			local order=if level==15 then {8,3,6,1} elseif level==12 then {7,3,5,1} else {}
-   if #order>0 and #rows~=order[1] then order={} end
-   if #order==0 then for i=#rows,1,-2 do table.insert(order,i) end end
-   for _,r in order do
-				local row = rows[r]
-				local count = math.max(1, math.floor((row.Near - row.Far - 3.2) / 3.3))
-				if slot < count then
-					table.insert(path, V(lane, 0, -5))
-					table.insert(path, V(side * (rows[1].Edge - 1.6), 0, -5))
-					table.insert(path, V(side * (rows[1].Edge - 1.6), 0, aisleZ))
-					-- The generated side access steps are immediately in front of every row.
-					for k = 1, r do
-						local step = rows[k]
-						table.insert(path, V(side * step.Edge, step.Y, aisleZ))
-						table.insert(path, V(side * step.X, step.Y, aisleZ))
-					end
-					table.insert(path, V(side * row.X, row.Y, row.Far + 2.3 + slot * 3.3))
-					return spawn, path
-				end
-				slot -= count
+			table.insert(path, V(lane, 0, -5))
+			table.insert(path, V(side * (rows[1].Edge - 1.6), 0, -5))
+			table.insert(path, V(side * (rows[1].Edge - 1.6), 0, aisleZ))
+			for k = 1, seat.Row do
+				local step = rows[k]
+				table.insert(path, V(side * step.Edge, step.Y, aisleZ))
+				table.insert(path, V(side * step.X, step.Y, aisleZ))
 			end
+			table.insert(path, V(side * row.X, row.Y, seat.Z))
+			return spawn, path
 		end
+		pair -= math.min(math.floor((pair + 1) / 2), #seats)
 		-- Bypass the T apron at |x| <= 12.45 and z = -22..-14.
 		local x = 7 + (pair % 4) * 4.65
 		local row = math.floor(pair / 4)
-		local z = if row < 6 then -45 + row * 4 else -10 + (row - 6) * 3.8
+		local z = floorDepths[row + 1] + side * 0.35 + (pair % 2) * 0.42
 		table.insert(path, V(lane, 0, 9))
 		local via = if level >= 12 and z < -22 then math.max(15, x) else x
 		table.insert(path, V(side * via, 0, 9))
@@ -118,7 +116,7 @@ local function plan(l: Layout, level: number, index: number, count: number): (Ve
 		table.insert(path, V(side * x, 0, z))
 	elseif level >= 6 then
 		local x = 4.5 + (pair % 5) * 3.85
-		local z = l.DeckFront + 4.5 + math.floor(pair / 5) * 3.25
+		local z = l.DeckFront + 4.5 + math.floor(pair / 5) * 3.25 + (pair % 2) * 0.48
 		table.insert(path, V(side * x, 0, 11))
 		table.insert(path, V(side * x, 0, z))
 	else
@@ -172,6 +170,10 @@ type Batch = {
 	EscortStart: number?,
 	Stage: number,
 	Layout: Layout,
+	ShowId: number,
+	Random: Random,
+	Bands: { { Body: Part, Light: Part, Phase: number, Section: number } },
+	NextWave: number,
 }
 local activePlotFans: { [Model]: Batch } = {}
 local departing: { [Batch]: boolean } = {}
@@ -184,14 +186,14 @@ function CrowdController.SetTempo(start: number, bpm: number)
 	epoch = start
 	tempo = bpm
 end
-local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boost: number)
+local function animateFan(entry: FanEntry, t: number, concertMode: boolean, reaction: number)
 	local setT = CharacterFactory.SetJointTransform
 	local j = entry.Joints
 	if concertMode then
-		local theta = (t - epoch) * tempo / 60 * math.pi + entry.Phase
+		local theta = t * math.pi + entry.Phase
 		local swing = math.sin(theta)
 		local wave = math.sin(theta * 2)
-		local k = (entry.Style + math.floor((t - epoch) * tempo / 960)) % 5
+		local k = (entry.Style + math.floor(t / 16)) % 5
 		local power = entry.Intensity
 		local clap = if k == 2 then 22 + 21 * wave else 0
 		local left = if k == 0
@@ -202,8 +204,8 @@ local function animateFan(entry: FanEntry, t: number, concertMode: boolean, boos
 			else 40
 		local right = if k == 1 then 62 - 38 * swing elseif k == 3 then 55 else left
 		local rad = math.rad
-		setT(j.LeftShoulder, CFrame.Angles(rad(-left * power - boost * 25), rad(clap), rad(-15 + 12 * swing)))
-		setT(j.RightShoulder, CFrame.Angles(rad(-right * power - boost * 30), rad(-clap), rad(15 + 12 * swing)))
+		setT(j.LeftShoulder, CFrame.Angles(rad(-left * power - reaction * 25), rad(clap), rad(-15 + 12 * swing)))
+		setT(j.RightShoulder, CFrame.Angles(rad(-right * power - reaction * 30), rad(-clap), rad(15 + 12 * swing)))
 		setT(j.LeftElbow, CFrame.Angles(rad(12 + clap), 0, 0))
 		setT(j.RightElbow, CFrame.Angles(rad(12 + clap), 0, 0))
 		setT(j.Waist, CFrame.Angles(rad(6 * wave), rad(10 * swing), rad(if k == 4 then swing * 17 else 5 * swing)))
@@ -238,6 +240,7 @@ local function live(b: Batch): boolean
 		and not b.Ended
 		and p:GetAttribute("IsConcertActive") == true
 		and p:GetAttribute("ConcertSessionId") == b.Id
+		and p:GetAttribute("ShowId") == b.ShowId
 		and p:GetAttribute("OwnerUserId") == b.Owner
 end
 
@@ -270,6 +273,73 @@ local function invite(b: Batch, e: FanEntry)
 end
 
 local colors = { Common = "B2E9E4", Rare = "56C7FF", Epic = "CC88FF", Legendary = "FFD35F" }
+local sectionNames = { "SectorA", "SectorB", "SectorC", "SectorD" }
+local sectionColors = {
+	Color3.fromHex("51F1DE"), Color3.fromHex("AC86FF"),
+	Color3.fromHex("FF789B"), Color3.fromHex("FFD875"),
+}
+
+local function silhouettePart(parent: Instance, name: string, cf: CFrame, size: Vector3, color: Color3): Part
+	local part = Instance.new("Part")
+	part.Name, part.Size, part.CFrame, part.Color = name, size, cf, color
+	part.Anchored, part.CastShadow = true, false
+	part.CanCollide, part.CanTouch, part.CanQuery = false, false, false
+	part.Parent = parent
+	return part
+end
+
+local function prepareSections(b: Batch, attendance: number)
+	-- SkyFleet creates two riders per balloon and one per carpet.
+	local riders = 2 * math.clamp(math.ceil((attendance - GROUND_CAP) / 10), 0, 4)
+		+ math.clamp(math.ceil((attendance - 125) / 15), 0, 4)
+	local light = mobile or Workspace:GetAttribute("LightMode") == true
+	local perSide = math.clamp(math.ceil((attendance - GROUND_CAP) / 16), 0, if light then 8 else 20)
+	local candidates: { [number]: { TierSeat } } = { [-1] = {}, [1] = {} }
+	for side, rows in b.Layout.Rows do
+		local slots = candidates[side]
+		if b.Stage >= 8 then
+			for r = #rows, 1, -1 do
+				local row = rows[r]
+				local n = math.max(0, math.floor((row.Near - row.Far - 3.2) / 3.3))
+				for k = 1, n do
+					table.insert(slots, { Row = r, Z = row.Far + 1.6 + (k - 0.5) * (row.Near - row.Far - 3.2) / n })
+				end
+			end
+		end
+		perSide = math.min(perSide, math.ceil(#slots * 0.6))
+	end
+	-- Silhouettes replace ground tickets. Fleet retains the entire overflow.
+	b.Count = math.min(b.Count, GROUND_CAP - math.max(riders, 2 * perSide))
+	for side, slots in candidates do
+		local detailed = math.floor((b.Count + (if side < 0 then 1 else 0)) / 4)
+		local n = math.min(#slots, detailed + perSide)
+		for i = 1, n do
+			local seat = slots[math.floor((i - 0.5) * #slots / n) + 1]
+			if i > perSide then
+				table.insert(b.Layout.Seats[side], seat)
+				continue
+			end
+			local row = b.Layout.Rows[side][seat.Row]
+			local far = seat.Z < (row.Near + row.Far) * 0.5
+			local section = if side < 0 then (if far then 1 else 2) else (if far then 4 else 3)
+			local pos = V(side * row.X, row.Y, seat.Z)
+			local cf = b.Origin * CFrame.lookAt(pos, V(0, row.Y, b.Layout.StageZ))
+			local h = b.Random:NextNumber(2.25, 2.85)
+			local shade = Color3.fromRGB(39, 38, 65):Lerp(sectionColors[section], 0.13)
+			local body = silhouettePart(b.Folder, sectionNames[section], cf * F(0, h / 2, 0), V(1.48, h, 0.82), shade)
+			local head = silhouettePart(body, "Head", cf * F(0, h + 0.45, 0), V(1, 1, 1), shade)
+			head.Shape = Enum.PartType.Ball
+			local wrist = if i % 2 == 0 then 0.87 else -0.87
+			silhouettePart(body, "Arm", cf * F(wrist, h, -0.24), V(0.38, 1.28, 0.4), shade)
+			local band = silhouettePart(body, "Bracelet", cf * F(wrist, h + 0.55, -0.24), V(0.5, 0.27, 0.52), sectionColors[section])
+			band.Material, band.Transparency = Enum.Material.Neon, 0.55
+			table.insert(b.Bands, {
+				Body = body, Light = band, Section = section,
+				Phase = seat.Z * 0.13 + row.X * 0.17 + b.Random:NextNumber(-0.45, 0.45),
+			})
+		end
+	end
+end
 local function admit(b: Batch, index: number)
 	if not live(b) or index > b.Count then return end
 	local pos, route = plan(b.Layout, b.Stage, index, b.Count)
@@ -299,7 +369,7 @@ local function admit(b: Batch, index: number)
 	local e: FanEntry = {
 		Model = m,
 		Joints = CharacterFactory.GetRigJoints(m),
-		Phase = index * 1.43,
+		Phase = b.Random:NextNumber(0, math.pi * 2),
 		Style = index % 5,
 		Intensity = 0.68 + (index % 7) * 0.055,
 		Foot = foot,
@@ -390,7 +460,12 @@ local function fade(e: FanEntry)
 end
 
 local function leave(b: Batch, now: number)
+	if b.Ended or activePlotFans[b.Plot] ~= b then return end
 	b.Ended = now
+	for _, band in b.Bands do
+		band.Body:Destroy()
+	end
+	table.clear(b.Bands)
 	activePlotFans[b.Plot] = nil
  Fleet.Leave(b.Plot,now)
 	if b.Mine then
@@ -447,6 +522,20 @@ local function update(b: Batch, now: number, dt: number, t: number)
 		or not Workspace.CurrentCamera
 		or (Workspace.CurrentCamera.CFrame.Position - b.Origin.Position).Magnitude
 			< CrowdConfig.MaxAnimDistanceStuds
+	local playAt = (b.Plot:GetAttribute("PlayAt") :: number?) or 0
+	local start = if playAt > 0 then playAt elseif b.Mine and epoch > 0 then epoch else t - (now - b.Started)
+	local beats = math.max(0, t - start) * (if b.Mine then tempo else 110) / 60
+	if #b.Bands > 0 and now >= b.NextWave then
+		b.NextWave = now + (if not near then 0.5 elseif light then 0.25 else 0.1)
+		local playing = playAt > 0 and t >= playAt and near
+		local active = (math.floor(beats / 2) + b.ShowId) % 4 + 1
+		for _, band in b.Bands do
+			local pulse = 0.5 + 0.5 * math.sin(beats * math.pi - band.Phase - band.Section * 1.57)
+			local strength = if active == band.Section or fever then 0.85 else 0.42
+			if light then strength *= 0.65 end
+			band.Light.Transparency = if playing then 0.88 - strength * pulse else 0.55
+		end
+	end
 	for _, e in b.Fans do
 		if not e.Model.Parent then
 			continue
@@ -459,6 +548,9 @@ local function update(b: Batch, now: number, dt: number, t: number)
 				end
 			end
 			continue
+		end
+		if not b.Ended and e.Magnet and e.State == "Watching" and now - (e.Model:GetAttribute("Arrival") :: number) >= 2.8 then
+			invite(b, e)
 		end
 		local seat = e.Seat
 		if seat then
@@ -476,10 +568,10 @@ local function update(b: Batch, now: number, dt: number, t: number)
 			end
 			e.NextPose = now + (if light or distance > 65 then 1 / 12 else 1 / 24)
 			local hit = if b.Mine then boost else 0
-			local beat = (t - epoch) * tempo * math.pi / 30
-			local wave = math.max(0, math.sin(beat + e.Position.Z * 0.19))
+			local beat = beats * math.pi * 2
+			local wave = math.max(0, math.sin(beat + e.Position.Z * 0.19 + e.Phase))
 			local lift = wave * (if fever then 0.52 else 0.21) + 0.68 * math.sin(hit * math.pi)
-			animateFan(e, t, true, hit + (if fever then 0.65 else 0))
+			animateFan(e, beats, true, hit + (if fever then 0.65 else 0))
 			e.Model:PivotTo(seat * F(0, lift, 0))
 			continue
 		end
@@ -532,9 +624,6 @@ local function update(b: Batch, now: number, dt: number, t: number)
 				e.Model:PivotTo(b.Origin * CFrame.lookAt(foot, foot + dir))
 			end
 		elseif not b.Ended then
-			if e.Magnet and now - (e.Model:GetAttribute("Arrival") :: number) >= 2.8 then
-				invite(b, e)
-			end
 			if not near then
 				if e.NextPose > 0 then
 					local foot = at + V(0, e.Foot, 0)
@@ -552,8 +641,8 @@ local function update(b: Batch, now: number, dt: number, t: number)
 				then 1.45
 				elseif b.Mine then boost
 				else 0
-			animateFan(e, t, true, power)
-			local jump = math.max(0, math.sin((t - epoch) * tempo * math.pi / 30 + at.Z * 0.26 + at.X * 0.11))
+			animateFan(e, beats, true, power)
+			local jump = math.max(0, math.sin(beats * math.pi * 2 + at.Z * 0.26 + at.X * 0.11 + e.Phase))
 				* (0.25 + power * 0.42)
 			local foot = at + V(0, e.Foot + jump + (if b.Mine then 0.58 * math.sin(math.pi * boost) else 0), 0)
 			e.Model:PivotTo(b.Origin * CFrame.lookAt(foot, V(0, foot.Y, b.Layout.StageZ)))
@@ -613,7 +702,17 @@ function CrowdController.PulseFxBurst()
 end
 
 function CrowdController.Start(getMyPlot: () -> Model?)
-	local plots = Workspace:WaitForChild("Plots")
+	local plots = Workspace:WaitForChild("Plots", 30)
+	if not plots then return end
+	local tracked: { [Model]: boolean } = {}
+	local function track(child: Instance)
+		if child:IsA("Model") then tracked[child] = true end
+	end
+	plots.ChildAdded:Connect(track)
+	plots.ChildRemoved:Connect(function(child: Instance)
+		if child:IsA("Model") then tracked[child] = nil end
+	end)
+	for _, child in plots:GetChildren() do track(child) end
 	-- Perfect already reaches PulseFxBurst through ConcertController. Good only
 	-- drives the body reaction, without creating a second burst of particles.
 	local listening = false
@@ -640,12 +739,12 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 		Fleet.Step(now)
   boost = math.max(0, boost - dt * 2)
 		for _, b in activePlotFans do
-			if not live(b) then
+			if not tracked[b.Plot] or not live(b) then
 				leave(b, now)
 			end
 		end
-		for _, p in plots:GetChildren() do
-			if not p:IsA("Model") or p:GetAttribute("IsConcertActive") ~= true then
+		for p in tracked do
+			if p:GetAttribute("IsConcertActive") ~= true then
 				continue
 			end
 			local id, owner, origin =
@@ -661,6 +760,11 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 			end
 			local b = activePlotFans[p]
 			if not b then
+				local showId = p:GetAttribute("ShowId")
+				local attendance = p:GetAttribute("ShowAttendance")
+				if typeof(showId) ~= "number" or typeof(attendance) ~= "number" or attendance < 1 then
+					continue
+				end
 				if not listening then
 					listenForHits()
 				end
@@ -671,8 +775,6 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 				local level = (p:GetAttribute("StageLevel") :: number?) or 1
 				local layout = measure(p, origin * F(0, 1, 0))
 				-- Snapshot once; purchases apply to the next show.
-				local attendance = (p:GetAttribute("ShowAttendance") :: number?)
-					or (p:GetAttribute("FanCapacity") :: number?) or 1
 				local count = math.clamp(math.floor(attendance), 1, GROUND_CAP)
 				for old in departing do
 					if old.Plot == p then
@@ -684,6 +786,10 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 				local batch: Batch = {
 					Stage = level,
 					Layout = layout,
+					ShowId = showId,
+					Random = Random.new(math.floor(showId + id * 137 + owner % 10000)),
+					Bands = {},
+					NextWave = 0,
 					Plot = p,
 					Id = id,
 					Owner = owner,
@@ -699,6 +805,7 @@ function CrowdController.Start(getMyPlot: () -> Model?)
 					Magnet = false,
 					Mine = mine,
 				}
+				prepareSections(batch, math.floor(attendance))
 				b = batch
 				activePlotFans[p] = batch
     Fleet.Begin(p,batch.Origin,math.floor(attendance),now)

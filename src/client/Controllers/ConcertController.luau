@@ -19,6 +19,62 @@ local StageEffects = require(script.Parent.StageEffects)
 local Juice = require(script.Parent.JuiceController)
 
 local ConcertController = {}
+local CollectionService = game:GetService("CollectionService")
+-- Camera objects do not replicate. Bind the existing on-stage viewport locally.
+local function setPortraitCamera(v: Instance)
+ if not v:IsA("ViewportFrame") or v.CurrentCamera then return end
+ local camera = Instance.new("Camera")
+ camera.FieldOfView = 38
+ camera.CFrame = CFrame.lookAt(Vector3.new(0, .2, -(tonumber(v:GetAttribute("PortraitDepth")) or 3)),Vector3.new(0,.2,0))
+ camera.Parent = v
+ v.CurrentCamera = camera
+end
+CollectionService:GetInstanceAddedSignal("CareerPortrait"):Connect(setPortraitCamera)
+for _,v in CollectionService:GetTagged("CareerPortrait") do setPortraitCamera(v) end
+local lastWorkFrame = 0
+RunService.Heartbeat:Connect(function()
+	local now = Workspace:GetServerTimeNow()
+	if now-lastWorkFrame < .2 then return end
+	lastWorkFrame = now
+	local camera = Workspace.CurrentCamera
+	if not camera then return end
+	for _,panel in CollectionService:GetTagged("CareerWorkPanel") do
+		if not panel:IsA("BasePart") or not panel:IsDescendantOf(Workspace)
+			or (camera.CFrame.Position-panel.Position).Magnitude > 80 then continue end
+		local gui = panel:FindFirstChild("WorkSign")
+		local label = gui and gui:FindFirstChild("Caption")
+		if not gui or not label or not label:IsA("TextLabel") then continue end
+		local kind = panel:GetAttribute("Kind")
+		local finish = panel:GetAttribute("Ends")
+		local first = panel:GetAttribute("Starts")
+		local caption = tostring(panel:GetAttribute("Caption") or "")
+		local bonus = tostring(panel:GetAttribute("Bonus") or "")
+		local timer = if typeof(finish) == "number" then string.format(" · %ds",math.max(0,math.ceil(finish-now))) else ""
+		if kind == "Radio" then
+			local offset = math.floor(now*4)%9+1
+			caption = string.sub("ON AIR   ON AIR   ON AIR   ",offset,offset+15) .. "\n" .. caption
+		end
+		label.Text = caption .. (if bonus ~= "" then "\n"..bonus else "") .. timer
+		local bar = gui:FindFirstChild("Progress")
+		if bar and bar:IsA("Frame") and typeof(first) == "number" and typeof(finish) == "number" then
+			bar.Size = UDim2.fromScale(math.clamp((now-first)/math.max(1,finish-first),0,1),.1)
+		end
+		local group = panel.Parent
+		if group and kind == "Press" and panel:GetAttribute("Lit") then
+			local flash = group:FindFirstChild("Flash")
+			if flash and flash:IsA("BasePart") then
+				flash.Transparency = if now%2.4 < .25 then 0 else .85
+			end
+		elseif group and kind == "Teaser" then
+			local flyer = group:FindFirstChild("Flyer")
+			if flyer and flyer:IsA("BasePart") then
+				local phase = now%2/2
+				flyer.CFrame = panel.CFrame*CFrame.new(.35,.45+.6*math.sin(phase*math.pi),-.1-phase)
+					*CFrame.Angles(0,0,.3-phase*.6)
+			end
+		end
+	end
+end)
 
 type ArtistRig = {
 	Model: Model,
@@ -37,6 +93,40 @@ local CelebConfig = require(Shared.Config.CelebConfig)
 local isActive = false
 local activeConcertId = 0
 local seatsText = ""
+local sectionNames:{[string]:{string}}={
+	Groove={"Грув","Groove"},Response={"Ответ зала","Crowd response"},
+	Solo={"Соло ×1,5","Solo ×1.5"},Encore={"Финальный энкор","Final encore"},
+}
+local studioCue:TextLabel?=nil
+local function clearStudioCue()
+	local cue=studioCue
+	if cue then cue:Destroy() end
+	studioCue=nil
+end
+local function pulseStudio(parent:Instance,message:string,hold:number)
+	clearStudioCue()
+	local cue=Instance.new("TextLabel")
+	studioCue=cue
+	cue.Name="StudioPulse"
+	cue.AnchorPoint=Vector2.new(.5,0)
+	cue.Position=UDim2.fromScale(.5,.19)
+	cue.Size=UDim2.new(.84,0,0,34)
+	cue.BackgroundColor3=Color3.fromHex("142C38")
+	cue.BackgroundTransparency=.12
+	cue.TextColor3=Color3.fromHex("77FFCF")
+	cue.Font=Enum.Font.GothamBold
+	cue.TextScaled=true
+	cue.Text=message
+	cue.ZIndex=15
+	Instance.new("UITextSizeConstraint",cue).MaxTextSize=18
+	Instance.new("UICorner",cue).CornerRadius=UDim.new(0,9)
+	cue.Parent=parent
+	local info=TweenInfo.new(.28,Enum.EasingStyle.Quad,Enum.EasingDirection.Out,0,false,hold)
+	game:GetService("TweenService"):Create(cue,info,{TextTransparency=1,BackgroundTransparency=1}):Play()
+	task.delay(hold+.3,function()
+		if studioCue==cue then clearStudioCue() end
+	end)
+end
 function ConcertController.GetSeats():string
     return seatsText
 end
@@ -101,16 +191,24 @@ local function animateRig(
 	t: number,
 	phase: number,
 	mode: string,
-	boost: number
+	boost: number,
+	artistId: string?
 )
 	local setT = CharacterFactory.SetJointTransform
 	if mode == "OnStage" then
 		local beat = (t - started) * bpm / 60
+		local gloom = artistId == "gloom_lord"
+		local chant = artistId == "bratan" and isActive
+		if gloom then
+			beat = if isActive then math.max(0,beat-2)*.55 else beat*.55
+			phase = 0
+		end
 		local phrase = (math.floor(beat / 8) + style) % 3
 		local angle = beat * math.pi + phase
 		local sway = math.sin(angle)
 		local step = math.sin(angle * 2)
 		local power = if isActive then 0.75 + style * 0.065 + boost * 0.45 else 0.16
+		if gloom then power *= .5 end
 		-- Point to the front row, sweep the crowd, then drive the downbeat.
 		local reach = if phrase == 0
 			then 87 + step * 14
@@ -118,6 +216,10 @@ local function animateRig(
 			else 48 + 38 * step
 		local side = if phrase == 1 then 36 * sway else -14
 		local twist = if phrase == 2 then 21 * sway else 9 * sway
+		if chant then
+			reach = 116 + 34*step
+			side = 35*sway
+		end
 		local rad = math.rad
 		setT(
 			joints.Waist,
@@ -167,9 +269,11 @@ local function ensureAnimLoop()
 	end
 	local lastArtistScan = 0
 	local travel=0
+	local lastChant = -1
+	local chantConcert = 0
 	local plot: Model? = nil
 	animConn = RunService.Heartbeat:Connect(function(dt: number)
-		local t = os.clock()
+		local t = Workspace:GetServerTimeNow()
 		if fxJumpBoost > 0 then
 			fxJumpBoost = math.max(0, fxJumpBoost - dt * 2.4)
 		end
@@ -190,15 +294,36 @@ local function ensureAnimLoop()
 				if rig.Mode == "OnStage" then
 					local amp = if isActive then 0.36 + fxJumpBoost * 0.35 else 0.08
 					local bob = math.sin((t - started) * math.pi * bpm / 60) ^ 2 * amp
-					local fever = isActive and plot~=nil and ((plot:GetAttribute("FeverUntil") :: number?) or 0)>Workspace:GetServerTimeNow()
+					local fever = isActive and plot~=nil and ((plot:GetAttribute("FeverUntil") :: number?) or 0)>t
 					local destination=Juice.StageTravel(plot,rig.BaseCFrame,fever,t)
-					travel+=(destination-travel)*math.min(1,dt*4)
+					local artistId = if plot then plot:GetAttribute("ActiveArtistId") :: string? else nil
+					local beat = (t-started)*bpm/60
+					local speed = 4
+					if artistId == "gloom_lord" then
+						speed = 1.6
+						destination *= .55
+						bob *= .35
+						if isActive and beat < 2 then
+							travel,destination,bob = 0,0,0
+						end
+					elseif artistId == "bratan" and isActive and beat >= 0 then
+						if beat < 4 then bob += .6*math.sin(beat*math.pi)^2 end
+						if chantConcert ~= activeConcertId then
+							chantConcert,lastChant = activeConcertId,-1
+						end
+						local chant = math.floor(beat/4)
+						if chant > lastChant then
+							lastChant = chant
+							CrowdController.PulseFxBurst()
+						end
+					end
+					travel+=(destination-travel)*math.min(1,dt*speed)
 					rig.Model:PivotTo(rig.BaseCFrame * CFrame.new(0, bob, -travel))
 					CharacterFactory.SetJointTransform(
 						rig.Wrist,
 						CFrame.Angles(math.rad(-12 + 4 * fxJumpBoost), 0, 0)
 					)
-					animateRig(rig.Joints, t, style * 0.25, "OnStage", fxJumpBoost)
+					animateRig(rig.Joints,t,style*.25,"OnStage",fxJumpBoost,artistId)
 				elseif rig.Mode == "Studio" then
 					CharacterFactory.SetJointTransform(
 						rig.Wrist,
@@ -260,6 +385,7 @@ function ConcertController.Init(
 		ConcertController.PulseCrowdFx()
 	end)
 	activeSetMobileFn = minigame.mobile
+	local lastConcertId = 0
 
 	task.spawn(CrowdController.Start, findMyPlot)
 	task.delay(1.5, function()
@@ -291,13 +417,23 @@ function ConcertController.Init(
 				Color3.fromHex("F5B974")
 			)
 		elseif eventType == "Started" then
+			local concertId = payload.ConcertId
+			local audioStartAt = payload.AudioStartAt
+			local playAt = payload.PlayAt
+			local deadline = payload.EndsAt
+			if typeof(concertId) ~= "number" or concertId <= lastConcertId
+				or typeof(audioStartAt) ~= "number" or typeof(playAt) ~= "number"
+				or typeof(deadline) ~= "number" or playAt < audioStartAt
+				or deadline <= playAt or deadline <= Workspace:GetServerTimeNow() then return end
+			if isActive then CrowdController.HideMagnetGuest() end
+			lastConcertId = concertId
 			isActive = true
-			activeConcertId = payload.ConcertId or 0
+			activeConcertId = concertId
             seatsText=fmtCash(payload.Attendance,2).."/"..fmtCash(payload.Capacity,2)
-			endsAt = payload.EndsAt or (Workspace:GetServerTimeNow() + 25)
+			endsAt = deadline
 			minigame.start(
 				activeConcertId,
-				payload.StartsAt or endsAt - 25,
+				playAt,
 				endsAt,
 				payload.Lights or 0,
 				payload.Chart, payload.Lanes
@@ -305,15 +441,27 @@ function ConcertController.Init(
 			local def = CelebConfig.ById[payload.CelebId]
 			style = def.Tier
 			bpm = math.clamp(def.BPM or (96 + style * 6), 60, 200)
-			started = os.clock()
-			CrowdController.SetTempo(payload.StartsAt, bpm)
+			started = audioStartAt+def.BeatOffset
+			CrowdController.SetTempo(started,bpm)
+			clearStudioCue()
+			if def.Role=="Studio" then
+				local jobs=payload.StudioJobs or 0
+				local message=if jobs>0 then
+					string.format(if lang=="RU" then "Активных записей: %d · −3 с за Perfect" else "Active recordings: %d · −3s per Perfect",jobs)
+					elseif lang=="RU" then "Запусти запись в студии, чтобы ускорить её на шоу!"
+					else "Start a studio recording to speed it up during the show!"
+				pulseStudio(screenGui,message,math.max(.5,playAt-Workspace:GetServerTimeNow()))
+			end
+			local names=sectionNames[payload.Section] or sectionNames.Groove
 			refreshArtistRigs()
 			ensureAnimLoop()
 			onToast(
 				(if lang=="RU" then "Зрители " else "Attendance ")
 					.. fmtCash(payload.Attendance,2)
 					.. " / "
-					.. fmtCash(payload.Capacity,2),
+					.. fmtCash(payload.Capacity,2)
+					.. " · "..tostring(payload.Lanes)..(if lang=="RU" then " дорожки · " else " lanes · ")
+					.. names[if lang=="RU" then 1 else 2],
 				Color3.fromHex("#16A34A")
 			)
 		elseif eventType == "TimingResult" then
@@ -324,7 +472,17 @@ function ConcertController.Init(
 			if not predicted and payload.Result ~= "Miss" then
 				ConcertController.PulseCrowdFx()
 			end
-			if payload.Fever then fxJumpBoost = 2 end
+			if payload.Fever or (payload.Result~="Miss" and (payload.Section=="Response" or payload.Section=="Encore")) then
+				fxJumpBoost=2
+			end
+			if payload.Result=="Perfect" and (payload.StudioJobs or 0)>0 then
+				local timers:{string}={}
+				for _,seconds in payload.StudioTimers do
+					table.insert(timers,tostring(math.ceil(seconds))..(if lang=="RU" then " с" else "s"))
+				end
+				local prefix=if lang=="RU" then "Студия −3 с" else "Studio −3s"
+				pulseStudio(screenGui,prefix.." ×"..tostring(payload.StudioJobs).."  ·  "..table.concat(timers," / "),.55)
+			end
 			StageEffects.hit(findMyPlot(), if predicted then "Confirmed" else payload.Result,
 				payload.ShowHype,payload.Lane,payload.Kind,payload.Ignition)
 			-- Piano feedback is local; confirmation never plays a second note.
@@ -344,34 +502,25 @@ function ConcertController.Init(
 				id
 			)
 		elseif eventType == "Ended" then
-			if activeConcertId ~= payload.ConcertId then return end
+			if not isActive or activeConcertId ~= payload.ConcertId then return end
 			isActive = false
 			activeConcertId = 0
 			endsAt = 0
 			minigame.stop()
+			clearStudioCue()
 			CrowdController.HideMagnetGuest()
 			AudioController.PlaySfx("CrowdCheer")
 			fxJumpBoost = 0
-			local payout = fmtCash(payload.Payout or 0,2)
-				.. "  •  "
-				.. fmtCash(payload.Attendance,2)
-				.. "/"
-				.. fmtCash(payload.Capacity,2)
-			local xp = payload.XpGain or 0
-			local gained = payload.ListenersGain or 0
-			onToast(
-				string.format(
-					if lang == "RU"
-						then "В кассу +$%s · +%d XP · +%d слуш. · FX %d/%d"
-						else "Till +$%s · +%d XP · +%d listeners · FX %d/%d",
-					payout,
-					xp,
-                    gained,
-					payload.SuccessfulTaps or 0,
-					payload.TotalCues or 0
-				),
-				Color3.fromHex("#16A34A")
-			)
+			minigame.summary(payload)
+			if payload.Prestige then
+				local reward=if lang=="RU" then "Репутация тура +1" else "Tour reputation +1"
+				if payload.SpinCredit==1 then
+					reward..=if lang=="RU" then " · +1 бесплатный прокрут" else " · +1 free spin"
+				else
+					reward..=" · "..tostring(payload.TourReputation%3).."/3"
+				end
+				onToast(reward,Color3.fromHex("FFCF57"))
+			end
 		end
 	end)
 end

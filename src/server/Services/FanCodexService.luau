@@ -75,19 +75,25 @@ end
 local function bonusHype(p:any):number
  return require(Shared.Systems.ShowTiming).cap(p.Upgrades.MicSound or 0)
 end
+local function guestChance(luck:boolean,wave:boolean):number
+ return math.min(100,(if luck then 40 else 20)*(if wave then 1.5 else 1))
+end
 function FanCodexService.LuckOdds(p:any):any
  local pool,total=eligible(p,bonusHype(p),true)
  local result:any={}
  if total>0 then
+  local wave=p.Career~=nil and p.Career.FanWave==true
+  local before,after=guestChance(false,wave),guestChance(true,wave)
+  local en=p.Settings~=nil and p.Settings.Language=="EN"
   for _,row in pool do
-   table.insert(result,{Name=row.Def.NameRu,Before=20*row.Weight/total,After=40*row.Weight/total})
+   table.insert(result,{Name=if en then row.Def.NameEn else row.Def.NameRu,Before=before*row.Weight/total,After=after*row.Weight/total})
   end
-  table.insert(result,{Name="Без доп. гостя",Before=80,After=60})
+  table.insert(result,{Name=if en then "No extra guest" else "Без доп. гостя",Before=100-before,After=100-after})
  end
  return result
 end
-function FanCodexService.BonusArrival(player:Player,p:any,ids:{string})
- local chance=if p.Passes and p.Passes.Luck then 40 else 20
+function FanCodexService.BonusArrival(player:Player,p:any,ids:{string},wave:boolean?)
+ local chance=guestChance(p.Passes~=nil and p.Passes.Luck==true,wave==true)
  if rng:NextInteger(1,100)>chance then return end
  local fan=FanCodexService.Pick(p,bonusHype(p),true)
  if fan and FanCodexService.Grant(player,fan.Id) then table.insert(ids,fan.Id) end
@@ -156,6 +162,7 @@ function FanCodexService.ClaimReward(player: Player, fanId: string): boolean
 	LevelService.SyncLeaderstats(player, profile)
 	EconomyService.Notify(player, "NOTIFY_CASH_COLLECTED", { amount = def.RewardCash })
 	EconomyService.PushState(player, true)
+	require(script.Parent.PlotService).UpdateCodexMarks(player, profile)
 	return true
 end
 
@@ -172,10 +179,8 @@ function FanCodexService.ClaimAll(player:Player)
 	end
 	p.Cash+=total
 	p.TotalEarned+=total
-	for level=1,p.ManagerLevel do
-		LevelService.ClaimReward(player,level)
-	end
 	LevelService.SyncLeaderstats(player,p)
 	EconomyService.PushState(player,true)
+	require(script.Parent.PlotService).UpdateCodexMarks(player, p)
 end
 return FanCodexService

@@ -1,15 +1,32 @@
 --!strict
 -- Pure server domain. Both live sessions and the Lune pacing model call these functions.
 local S = {}
+local EconomyMath = if game then require(game:GetService("ReplicatedStorage").Shared.Math.EconomyMath) else nil
+
+local function canSpendMusic(p: any, cost: number, onReserve: (() -> ())?): boolean
+	if not (cost > 0 and cost < math.huge) then
+		return false
+	end
+	if EconomyMath then
+		local allowed, _, reason = EconomyMath.spendQuote(p, cost, "Music")
+		if reason == "ContractReserve" and onReserve then
+			onReserve()
+		end
+		return allowed
+	end
+	-- Standalone pacing runs have no Roblox DataModel.
+	return type(p.Cash) == "number" and p.Cash < math.huge and p.Cash >= cost
+		and (p.OwnedCelebs.twelve_twelve ~= nil or p.Cash - cost >= 100)
+end
 S.Order = { "Recommendations", "Monetization", "Marketing" }
 S.Steps = { Recommendations = 25, Marketing = 25, Monetization = 15 }
 S.Prices = { 120, 550, 3000, 15000, 60000 }
 local titles:{[string]:{string}}={
- twelve_twelve={"Mint Circuit","Cloud Arcade","Tape Lantern","Velvet Pixel","Two Moons Up"},
- gloom_lord={"Ink Parade","Dusk Hotel","Cinder Bloom","Glass Raven","Quiet Voltage"},
- crazy_k1d={"Lime Rocket","Turbo Chalk","Bubble Riot","Sticker Rush","Jelly Comet"},
- igor_kryp={"Blue Receipt","Paper Metro","Rain Ticket","Copper Mile","Roof Letters"},
- bratan={"Block Sunrise","Yard Signal","Bench Stories","Gold Tram","Home Frequency"},
+ twelve_twelve={"Stairwell Light","Last Tram","Tape Lantern","Velvet Pixel","Two Moons Up"},
+ gloom_lord={"Tunnel Light","Static Drift","Cinder Bloom","Glass Raven","Quiet Voltage"},
+ crazy_k1d={"Pocket Spring","Dead String Double","Bubble Riot","Sticker Rush","Jelly Comet"},
+ igor_kryp={"Flash Frame","Glass Lift","Rain Ticket","Copper Mile","Roof Letters"},
+ bratan={"After Shift","Opposite Lane","Bench Stories","Gold Tram","Home Frequency"},
 }
 S.TracksPerArtist=5
 function S.adCapacity(stage:number):number return if stage>=10 then 5 else 3 end
@@ -27,6 +44,7 @@ local function track(id: string, i: number, status: string, raw: any, now: numbe
 		Title = if titles[id] then titles[id][i] else id.." "..i,
 		Status = status,
 		Released = if status == "Live" then math.floor(num(t.Released, now)) else 0,
+		ManualPremiere = status == "Live" and t.ManualPremiere == true,
 		Plays = num(t.Plays, 1e15),
 		Earned = num(t.Earned, 1e15),
 		Promo = math.floor(num(t.Promo, 3)),
@@ -165,7 +183,8 @@ function S.record(p: any, id: string, now: number): boolean
 		return false
 	end
 	member.StudioSlot=slot
- a.Tracks[i] = track(id, i, "Recording", nil, now)
+	a.Tracks[i] = track(id, i, "Recording", nil, now)
+	a.Tracks[i].StartedAt = now
 	return true
 end
 function S.finish(p: any, id: string, now: number): boolean
@@ -175,31 +194,101 @@ function S.finish(p: any, id: string, now: number): boolean
 		return false
 	end
 	t.Status = "Ready"
- d.StudioSlot=nil
+	t.ReadySlot = d.StudioSlot
+	t.ReadyAt = d.StudioFinishTime
+	d.StudioSlot = nil
 	d.State = if p.ActiveStageCeleb then "Ads" else "OnStage"
 	if not p.ActiveStageCeleb then p.ActiveStageCeleb=id end
 	d.StudioFinishTime = nil
 	d.StudioRemainingSec = nil
 	return true
 end
+
+local firstSeen: {[any]: number} = setmetatable({}, { __mode = "k" }) :: any
+
+function S.getSlotView(p: any, slot: number, now: number): any
+	local capacity = S.capacity(p)
+	if slot < 1 or slot > capacity or slot % 1 ~= 0 then return nil end
+	local artists = obj(obj(p.Music).Artists)
+	local tracks: {[string]: any} = {}
+	local recordingId: string? = nil
+	local readyIds: {string} = {}
+	for id, member in p.OwnedCelebs do
+		local t = obj(obj(artists[id]).Tracks)[(member.TracksReleased or 0) + 1]
+		tracks[id] = t
+		if member.State == "Studio" and member.StudioSlot == slot then
+			recordingId = id
+		end
+		if t and t.Status == "Ready" then
+			table.insert(readyIds, id)
+		end
+	end
+
+	-- READY badges share boxes with recordings without reserving seats.
+	table.sort(readyIds)
+	local badges: {[number]: string} = {}
+	local waiting: {string} = {}
+	for _, id in readyIds do
+		local preferred = tracks[id].ReadySlot
+		if type(preferred) == "number" and preferred >= 1 and preferred <= capacity
+			and preferred % 1 == 0 and not badges[preferred] then
+			badges[preferred] = id
+		else
+			table.insert(waiting, id)
+		end
+	end
+	local index = 1
+	for box = 1, capacity do
+		if index > #waiting then break end
+		if not badges[box] then
+			badges[box] = waiting[index]
+			index += 1
+		end
+	end
+
+	local readyId = badges[slot]
+	local id = recordingId or readyId
+	if not id then return nil end
+	local member = p.OwnedCelebs[id]
+	local timer = tracks[id] or member
+	local observed = firstSeen[timer] or now
+	firstSeen[timer] = observed
+	local readyAt = if recordingId then member.StudioFinishTime
+		or (now + math.max(0, member.StudioRemainingSec or 0))
+		else timer.ReadyAt or observed
+	return {
+		ArtistId = id,
+		ReadyArtistId = readyId,
+		StartedAt = timer.StartedAt or math.min(observed, readyAt),
+		ReadyAt = readyAt,
+		State = if recordingId then "Recording" else "Ready",
+	}
+end
 -- A mature audience adds at most 12%. The first 500 listeners earn half.
 function S.interest(fans:number):number
  return 1+.12*fans/(500+fans)
 end
-function S.attendance(cap:number,fans:number):number
- -- Walk-ins cover most seats. Expansion and popularity never reduce demand.
- return math.min(cap, math.ceil(cap*.90+cap*.10*(fans/(fans+200))))
+function S.attendance(cap:number,fans:number,stage:number?,released:number?,activeRelease:boolean?,ad:boolean?,wave:boolean?):(number,number)
+ local progress=(math.clamp(stage or 1,1,15)-1)/14
+ local audience=math.max(0,fans)
+ local walkIns=1+89*progress^2
+ local listeners=360*math.sqrt(math.min(1,audience/200000))
+ -- Local listeners fill the first purchased rows before the first release.
+ listeners+=math.min(10,audience*.5)*(1-progress^2)
+ local tracks=18*math.max(0,released or 0)+(if activeRelease then 162 else 0)
+ local demand=math.max(1,math.floor((walkIns+listeners+tracks)*(if ad then 1.20 else 1)*(if wave then 1.35 else 1)))
+ return math.min(cap,demand),demand
 end
 function S.price(tier:number,t:any):number
  return (250+75*(math.clamp(tier,1,5)-1))*(t.Promo+1)
 end
 -- Each request targets an exact track or the expected next upgrade level.
-function S.action(p: any, defs: any, op: string, id: string, index: number, now: number, fanMult: number?, quote: any?): boolean
+function S.action(p: any, defs: any, op: string, id: string, index: number, now: number, fanMult: number?, quote: any?, onReserve: (() -> ())?, automatic: boolean?): boolean
 	local levels = p.Music.Levels
-    if op=="DropAll" then
+ if op=="DropAll" then
         local changed=false
         for key,d in p.OwnedCelebs do
-            if S.action(p,defs,"Drop",key,d.TracksReleased+1,now,fanMult,nil) then
+            if S.action(p,defs,"Drop",key,d.TracksReleased+1,now,fanMult,nil,nil,automatic) then
                 changed=true
             end
         end
@@ -214,7 +303,7 @@ function S.action(p: any, defs: any, op: string, id: string, index: number, now:
 			return false
 		end
 		local cost = S.Prices[index]
-		if not cost or cost <= 0 or p.Cash < cost then
+		if not cost or not canSpendMusic(p, cost, onReserve) or p.OwnedCelebs.twelve_twelve == nil then
 			return false
 		end
 		p.Cash -= cost
@@ -232,6 +321,7 @@ function S.action(p: any, defs: any, op: string, id: string, index: number, now:
 	if op == "Drop" and t.Status == "Ready" and index == d.TracksReleased + 1 then
 		t.Status = "Live"
 		t.Released = now
+		t.ManualPremiere = automatic ~= true
 		d.TracksReleased = index
 		d.Listeners += def.BaseConcertListeners * (fanMult or 1)
 		return true
@@ -239,11 +329,14 @@ function S.action(p: any, defs: any, op: string, id: string, index: number, now:
 		local view = quote and quote.Artists[id] and quote.Artists[id].Tracks[index]
 		if not view or not view.Cost then return false end
 		local cost = S.price(def.Tier,t)
-		if cost <= 0 or p.Cash < cost then
+		if not canSpendMusic(p, cost, onReserve) then
 			return false
 		end
 		p.Cash -= cost
 		t.Promo += 1
+		if p.Career then
+			p.Career.PromoSeen = true
+		end
 		d.Listeners += math.floor(def.BaseConcertListeners * (1 + levels.Marketing * 0.1)) * (fanMult or 1)
 		return true
 	end
@@ -257,8 +350,21 @@ local function premiere(released:number, now:number, span:number):number
  if span<=0 then return if now>=released and now<released+12 then 1 else 0 end
  return math.clamp((released+12-now+span)/span,0,1)
 end
+function S.activeRelease(p:any,id:string,now:number):boolean
+ local member=p.OwnedCelebs[id]
+ if not member or (member.TracksReleased or 0)<1 then return false end
+ local tracks=S.artist(p,id,now).Tracks
+ for i=1,member.TracksReleased do
+  local song=tracks[i]
+  if song then
+   local released=tonumber(song.ReleasedAt or song.Released) or 0
+   if premiere(released,now,0)>0 then return true end
+  end
+ end
+ return false
+end
 function S.rate(base:number, stageScale:number, bonus:number, levels:any, promo:number, fresh:number, show:number, stage:number):(number,number,number)
- local launch=({0,0,0,.1,.4,.6,.7,.8,2,2.1,2.7,3.2,4.6,6.4,3.9})[math.clamp(stage,1,15)]
+ local launch=({0,0,0,.1,.4,.6,.7,.8,2,2.1,2.7,3.2,4.6,6.4,4.9})[math.clamp(stage,1,15)]
  local roi=(1+0.25*levels.Recommendations)*(1+0.15*levels.Monetization)
  local publicInterest=1+math.clamp(bonus,0,5)*.045+show*.08
  local rate=base*stageScale*(1+promo*.35)*roi*publicInterest*(1+fresh*launch)
@@ -353,8 +459,14 @@ function S.evaluate(
 				local show = if duration == 0
 					then (if a.BoostUntil > now then 1 else 0)
 					else math.clamp((a.BoostUntil - now + duration) / duration, 0, 1)
+				local fraction = premiere(t.Released,now,duration)
 				local plays, royalty, pop = S.rate(def.BasePassivePerSec,stageIncome or 1,bonus,levels,t.Promo,
-                    premiere(t.Released,now,duration),show,p.Upgrades.Stage)
+					fraction,show,p.Upgrades.Stage)
+				if t.ManualPremiere == true and fraction > 0 then
+					local peak = if fraction == 1 then plays else S.rate(
+						def.BasePassivePerSec,stageIncome or 1,bonus,levels,t.Promo,1,show,p.Upgrades.Stage)
+					plays += peak * 0.1 * fraction
+				end
     plays*=S.interest(d.Listeners)
     if p.Passes and p.Passes.Turbo then plays*=1.3 end
     if p.Boosts then

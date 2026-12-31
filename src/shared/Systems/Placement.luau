@@ -1,5 +1,6 @@
 --!strict
 local Brand=require(game:GetService("ReplicatedStorage").Shared.Config.BrandConfig)
+local EconomyMath=require(game:GetService("ReplicatedStorage").Shared.Math.EconomyMath)
 local Grid = {}
 Grid.items = {
 	Merch = { 6, 4, 180, "Киоск мерча", "+5% к кассе" },
@@ -10,6 +11,7 @@ Grid.items = {
 	Arch = { 6, 2, 260, "Неоновая арка", "Свет" },
 	Statue = { 4, 4, 480, "Золотая статуя", "Декор" },
 	Art = { 4, 4, 40, "Винил", "Декор" },
+	RoofTrophy = { 4, 4, 0, "Трофей крыш", "Декор" },
 } :: { [string]: any }
 function Grid.box(id: string, x: number, z: number, r: number)
 	local s = Grid.items[id]
@@ -22,33 +24,99 @@ end
 local function overlap(a: { number }, b: { number })
 	return a[1] < b[2] and b[1] < a[2] and a[3] < b[4] and b[3] < a[4]
 end
-function Grid.valid(p: any, id: string, x: any, z: any, r: any, index: number)
-	if
-		not Grid.items[id]
-		or type(x) ~= "number"
-		or type(z) ~= "number"
-		or x % 2 ~= 0
-		or z % 2 ~= 0
-		or not table.find({ 0, 90, 180, 270 }, r)
-	then
-		return false
+local reasons: {[string]: {string}} = {
+	Outside={"За границей двора","Outside the yard"},
+	Fans={"Проход фанатов","Fan walkway"},
+	Venue={"Мешает постройка арены","Arena structure in the way"},
+	Car={"Мешает машина","Vehicle in the way"},
+	Neighbor={"Мешает соседний предмет","Another item in the way"},
+	DecorLimit={"Лимит двора 12/12","Yard limit 12/12"},
+	SpecialLimit={"Этот особый предмет уже выставлен","This special item is already placed"},
+	Unavailable={"Предмет недоступен","Item unavailable"},
+	Invalid={"Выбери клетку сетки","Choose a grid cell"},
+}
+function Grid.message(p:any,id:string,reason:string?):string
+	local en=p.Settings and p.Settings.Language=="EN"
+	if reason=="ContractReserve" then return EconomyMath.reserveText(p) end
+	if reason=="Cash" and Grid.items[id] then
+		local missing=math.max(0,math.ceil(Grid.items[id][3]-p.Cash))
+		return (if en then "Need another $" else "Нужно ещё $")..missing
 	end
-	local b = Grid.box(id, x, z, r)
+	local pair=reasons[reason or "Invalid"] or reasons.Invalid
+	return pair[if en then 2 else 1]
+end
+function Grid.uid(v:any,index:number):string
+	return v.ItemId.."#"..(v.Variant or v.Uid or tostring(index))
+end
+function Grid.compact(c:any)
+	c.FreeDecor=c.FreeDecor or {}
+	local stored,write=0,0
+	local active:{[string]:boolean}={}
+	for _,v in c.Items do
+		if not v.Variant and v.LocalX==nil then
+			stored+=1
+			if stored>12 then
+				local previous=c.FreeDecor[v.ItemId]
+                c.FreeDecor[v.ItemId]=(if previous==true then 1 else tonumber(previous) or 0)+1
+				continue
+			end
+		end
+		if v.ItemId=="Merch" or v.ItemId=="Lounge" then
+			v.BonusActive=v.LocalX~=nil and not active[v.ItemId]
+			if v.BonusActive then active[v.ItemId]=true end
+		end
+		write+=1
+		c.Items[write]=v
+	end
+	for i=#c.Items,write+1,-1 do c.Items[i]=nil end
+end
+function Grid.quote(p:any,id:string,source:string):(number,string?)
+	if not Grid.items[id] then return 0,"Unavailable" end
+	if id=="RoofTrophy" and source=="Purchase" then return 0,"Unavailable" end
+	if id=="RoofTrophy" and source=="FreeDecor" then
+		for _,v in p.Career.Items do
+			if v.ItemId==id then return 0,"Unavailable" end
+		end
+	end
+	if source=="Storage" then return 0,nil end
+	if source=="FreeDecor" then
+		local credit=(p.Career.FreeDecor or {})[id]
+		if credit==true or (type(credit)=="number" and credit>=1) then return 0,nil end
+		return 0,"Unavailable"
+	end
+	if source~="Purchase" then return 0,"Unavailable" end
+	local price=Grid.items[id][3]
+	local allowed,_,reason=EconomyMath.spendQuote(p,price,"Placement")
+	if not allowed then return price,if reason=="ContractReserve" then reason else "Cash" end
+	return price,nil
+end
+function Grid.checker(p:any,id:string,r:any,index:number,priorOnly:boolean?):(any,any)->string?
+	local selected=p.Career.Items[index]
+	local variant=selected and selected.Variant
+	local ordinary=0
+	local occupied:{{number}}={}
+	local blocked:string?=nil
+	for i,v in p.Career.Items do
+		if priorOnly and i==index then break end
+		if i~=index and v.LocalX~=nil then
+			if not v.Variant then ordinary+=1
+			elseif variant==v.Variant then blocked="SpecialLimit" end
+			table.insert(occupied,Grid.box(v.ItemId,v.LocalX,v.LocalZ,v.RotY))
+		end
+	end
+	if not variant and ordinary>=12 then blocked="DecorLimit" end
 	-- Match Yard.resize. Boundary margin leaves the actual perimeter fence clear.
 	local l = math.clamp(p.Upgrades.Stage, 1, 15)
 	local width = if l >= 6 then 58 else 50
 	local rear = if l >= 8 then 96 elseif l == 7 then 64 elseif l == 6 then 50 else ({11,32,33,35,36})[l]
-	if b[1] < -width + 1 or b[2] > width - 1 or b[3] < 1 - rear or b[4] > 35 then
-		return false
-	end
 	-- Exact footprints plus a modest buffer for rigs/interaction.
 	-- Keep the plaza-side crossing open, but do not reserve the whole promenade.
-	local zones = {
+	local zones:{{number}} = {
 		{-10,10,29,37}, -- festival gate
 		{-4,4,12,29}, -- continuous fan entry
 		{-20,-10,28,37}, -- cash window and the small booth
 		{-27,-19,35,39}, -- fan capacity screen
-		{8,20,16,34.5}, -- press wall, red carpet and photographers
+		{8,20,16,34.5}, -- starter props and rescue crate, then the press area
 	}
 	local releases = 0
 	for _, a in p.OwnedCelebs do
@@ -77,6 +145,7 @@ function Grid.valid(p: any, id: string, x: any, z: any, r: any, index: number)
 	if p.Passes and p.Passes.Legend then
 		table.insert(zones, {-46,-26,25,35})
 	end
+	local fixed=#zones
 	if p.Upgrades.Cars > 0 then
 		-- Parking apron + vehicle paths from the road, not the rear pocket:
 		-- x 44..56 / z -24..-12 stays available on wide stadium plots.
@@ -85,54 +154,107 @@ function Grid.valid(p: any, id: string, x: any, z: any, r: any, index: number)
 	elseif l >= 4 then
 		table.insert(zones, {45,49,-5,17}) -- visible legacy barrier
 	end
-	for _, area in zones do
-		if overlap(b, area) then
-			return false
+	return function(x:any,z:any):string?
+		if not Grid.items[id] or type(x)~="number" or type(z)~="number"
+			or x%2~=0 or z%2~=0 or not table.find({0,90,180,270},r) then return "Invalid" end
+		if blocked then return blocked end
+		local b=Grid.box(id,x,z,r)
+		if b[1]<1-width or b[2]>width-1 or b[3]<1-rear or b[4]>35 then return "Outside" end
+		for i,area in zones do
+			if overlap(b,area) then
+				if i<=2 or (i==7 and l==1) or (i==8 and l>1) then return "Fans" end
+				if i>fixed and p.Upgrades.Cars>0 then return "Car" end
+				return "Venue"
+			end
 		end
-	end
-	for i, a in p.Career.Items do
-		if
-			index ~= i
-			and a.LocalX
-			and overlap(b, Grid.box(a.ItemId, a.LocalX, a.LocalZ, a.RotY))
-		then
-			return false
+		for _,area in occupied do
+			if overlap(b,area) then return "Neighbor" end
 		end
+		return nil
 	end
-	return true
 end
-function Grid.place(p: any, id: string, x: any, z: any, r: any, index: any)
-	local items = p.Career.Items
-	if
-		type(index) ~= "number"
-		or index % 1 ~= 0
-		or index < 0
-		or index > #items
-		or not Grid.items[id]
-	then
-		return false
-	end
-	if index > 0 and items[index].ItemId ~= id then
-		return false
-	end
-	if x == nil and index > 0 then
-		items[index] = { ItemId = id, Variant=items[index].Variant }
-		return true
-	end
-	if not Grid.valid(p, id, x, z, r, index) then
-		return false
-	end
-	if index == 0 then
-		local gifts=p.Career.FreeDecor or {};local free=(gifts[id] or 0)>0;local price=if free then 0 else Grid.items[id][3]
-		local ordinary=0;for _,it in items do if not it.Variant then ordinary+=1 end end
-  if ordinary >= 12 or p.Cash < price then
-			return false
+function Grid.valid(p:any,id:string,x:any,z:any,r:any,index:number,rows:{{number}}?):(boolean,string?,{X:number,Z:number}?)
+	local check=Grid.checker(p,id,r,index)
+	local reason=check(x,z)
+	if not reason then return true,nil,nil end
+	if reason=="Invalid" or reason=="DecorLimit" or reason=="SpecialLimit" then return false,reason,nil end
+	local best=math.huge
+	local nearest:{X:number,Z:number}?=nil
+	local function consider(xx:number,zz:number)
+		local distance=(xx-x)^2+(zz-z)^2
+		if distance<best and not check(xx,zz) then
+			best=distance
+			nearest={X=xx,Z=zz}
 		end
-		if free then gifts[id]-=1 end; p.Cash -= price
-		index = #items + 1
 	end
-	items[index] = { ItemId = id, LocalX = x, LocalZ = z, RotY = r, Variant=if items[index] then items[index].Variant else nil }
-	return true
+	if rows then
+		for _,row in rows do consider(math.clamp(x,row[1],row[2]),row[3]) end
+	else
+		for dx=-12,12,2 do
+			for dz=-12,12,2 do consider(x+dx,z+dz) end
+		end
+	end
+	return false,reason,nearest
+end
+local requests:any=setmetatable({},{__mode="k"})
+function Grid.place(p:any,itemUid:string,source:any,cell:any,rotation:any,requestId:any):(boolean,string?)
+	local c=p.Career
+	local items=c.Items
+	local id,index,x,z=itemUid,0,nil :: any,nil :: any
+	local modern=type(source)=="string"
+	if modern then
+		if type(requestId)~="string" or #requestId<1 or #requestId>64 then return false,"Invalid" end
+		if requests[p] and table.find(requests[p],requestId) then return false,"Repeat" end
+		if source=="Storage" then
+			for i,v in items do
+				if Grid.uid(v,i)==itemUid then index,id=i,v.ItemId;break end
+			end
+			if index==0 then return false,"Unavailable" end
+		elseif source~="Purchase" and source~="FreeDecor" then return false,"Invalid" end
+		if cell~=nil then
+			if type(cell)~="table" then return false,"Invalid" end
+			x,z=cell.X,cell.Z
+			if x==nil or z==nil then return false,"Invalid" end
+		end
+	else
+		if type(requestId)~="number" or requestId%1~=0 or requestId<0 or requestId>#items then return false,"Invalid" end
+		index,x,z=requestId,source,cell
+		if index>0 and items[index].ItemId~=id then return false,"Unavailable" end
+		local credit=(c.FreeDecor or {})[id]
+		source=if index>0 then "Storage" elseif credit==true or (type(credit)=="number" and credit>0) then "FreeDecor" else "Purchase"
+	end
+	if not Grid.items[id] then return false,"Invalid" end
+	if x==nil and index>0 then
+		local v=items[index]
+		if v.LocalX==nil or z~=nil or rotation~=nil then return false,"Invalid" end
+		v.LocalX,v.LocalZ,v.RotY=nil,nil,nil
+	else
+		local reason=Grid.checker(p,id,rotation,index)(x,z)
+		if reason then return false,reason end
+		local price,denied=Grid.quote(p,id,source)
+		if denied then return false,denied end
+		if index==0 then
+			local v={ItemId=id,Uid=game:GetService("HttpService"):GenerateGUID(false)}
+			if source=="FreeDecor" then
+				local credit=c.FreeDecor[id]
+				c.FreeDecor[id]=if credit==true then 0 else credit-1
+			else
+				p.Cash-=price
+			end
+			table.insert(items,v)
+			index=#items
+		end
+		local v=items[index]
+		v.LocalX,v.LocalZ,v.RotY=x,z,rotation
+	end
+	Grid.compact(c)
+	if modern then
+		local history=requests[p] or {}
+		requests[p]=history
+		table.insert(history,requestId)
+		if #history>128 then table.remove(history,1) end
+	end
+	return true,nil
 end
 local function part(parent: Instance, cf: CFrame, name: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string, solid: boolean?, lit: boolean?)
 	local p = Instance.new("Part")
@@ -382,7 +504,23 @@ function Grid.draw(id: string, parent: Instance, f: CFrame)
 		return part(parent,cf,...)
 	end
 	if not Grid.items[id] then return
- elseif id == "Arch" then
+	elseif id == "RoofTrophy" then
+		at(f,"Plinth",0,0.3,0,3.2,0.6,2.6,ink)
+		at(f,"Trim",0,0.65,0,3,0.12,2.4,gold)
+		at(f,"Stem",0,1.35,0,0.55,1.4,0.55,gold).Material=Enum.Material.Metal
+		for i=1,4 do
+			local width=0.85+i*0.36
+			at(f,"Cup",0,1.9+i*0.32,0,width,0.34,1.1,gold).Material=Enum.Material.Metal
+		end
+		for _,side in {-1,1} do
+			at(f,"Handle",side*1.35,2.8,0,0.18,0.98,0.35,gold)
+			for _,y in {2.35,3.2} do
+				at(f,"HandleLink",side*1.04,y,0,0.8,0.16,0.35,gold)
+			end
+			at(f,"Roof",side*0.65,3.95,0,1.65,0.22,0.45,mint,false,true).CFrame*=CFrame.Angles(0,0,-side*0.55)
+		end
+		at(f,"Plaque",0,0.32,1.32,1.75,0.32,0.08,gold)
+	elseif id == "Arch" then
   for _,s in {-1,1} do
    for j=1,6 do at(f,"Ferrule",s*2.48,j-.21,0,.61,.105,.78,"AF945C").Material=Enum.Material.Metal end
    at(f,"Corner",s*2.02,6.43,0,.26,1.44,.38,"758AAE").CFrame*=CFrame.Angles(0,0,-s*.76)
@@ -729,6 +867,7 @@ function Grid.icon(parent: Instance,id:string,pos:UDim2,size:UDim2,source:Model?
 	vf.LightDirection=Vector3.new(-.6,-.9,-1)
 	vf.Position,vf.Size=pos,size
 	vf.Parent=parent
+	if id=="RoofTrophy" and not source and not atlas[id] then id="Art" end
 	if not source and atlas[id] then
 		atlasIcon(vf,id,UDim2.fromScale(.08,.08),UDim2.fromScale(.84,.84))
 		return vf

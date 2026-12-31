@@ -24,15 +24,23 @@ function R.restore(p:any,source:any,now:number)
  p.AutoUpgrade=raw.AutoUpgrade==true
  p.Guest=raw.Guest==true
  p.FinishCredits=num(raw.FinishCredits)
+ p.DeferredCommerce={}
+ for k,v in obj(raw.DeferredCommerce) do
+ if type(k)=="string" and type(v)=="table" then p.DeferredCommerce[k]={Target=num(v.Target),Amount=num(v.Amount),When=num(v.When)} end
+ end
  p.PendingCommerce={}
  for k,v in obj(raw.PendingCommerce) do
   if type(k)=="string" and type(v)=="table" then
    p.PendingCommerce[k]={Target=num(v.Target),Amount=num(v.Amount),When=num(v.When),Artist=if type(v.Artist)=="string" then v.Artist else "",Finish=num(v.Finish)}
   end
  end
- p.Career.FreeDecor={}
+ local credits=p.Career.FreeDecor or {}
+ p.Career.FreeDecor=credits
  for k,v in obj(obj(raw.Career).FreeDecor) do
-  if type(k)=="string" then p.Career.FreeDecor[k]=num(v,99999) end
+  if type(k)=="string" then
+   local amount=if v==true then 1 else num(v,math.huge)
+   credits[k]=if credits==obj(raw.Career).FreeDecor then amount else (credits[k] or 0)+amount
+  end
  end
 end
 function R.cash(p:any,amount:number):number
@@ -44,8 +52,17 @@ function R.extend(p:any,k:string,seconds:number,now:number)
  p.Boosts[k]=math.max(now,p.Boosts[k] or 0)+seconds
 end
 function R.item(p:any,id:string)
- if #p.Career.Items<12 then table.insert(p.Career.Items,{ItemId=id})
- else p.Career.FreeDecor[id]=(p.Career.FreeDecor[id] or 0)+1 end
+ local stored=0
+ for _,v in p.Career.Items do
+  if not v.Variant and v.LocalX==nil then stored+=1 end
+ end
+ if stored<12 then
+  table.insert(p.Career.Items,{ItemId=id,Uid=game:GetService("HttpService"):GenerateGUID(false)})
+ else
+  p.Career.FreeDecor=p.Career.FreeDecor or {}
+  local previous=p.Career.FreeDecor[id]
+  p.Career.FreeDecor[id]=(if previous==true then 1 else num(previous,math.huge))+1
+ end
 end
 function R.card(p:any,list:any,rarity:string,random:boolean):string?
  local eligible={}

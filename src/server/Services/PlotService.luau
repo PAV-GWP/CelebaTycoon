@@ -18,6 +18,9 @@ local CustomizationConfig = require(Shared.Config.CustomizationConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local EconomyMath = require(Shared.Math.EconomyMath)
 local AssetHelper = require(Shared.Systems.AssetHelper)
+local FanCodexConfig = require(Shared.Config.FanCodexConfig)
+local TweenService = game:GetService("TweenService")
+local sideScreens: {[Model]: {stage: Model, refresh: (boolean) -> (), clear: () -> ()}} = {}
 
 local Mosaic = require(script.Parent.Parent.Systems.EntranceMosaic)
 local Yard = require(script.Parent.Parent.Systems.StarterYard)
@@ -79,6 +82,44 @@ export type PlotHandle = {
 
 local Dusk = require(game:GetService("ReplicatedStorage").Shared.Systems.DuskLighting)
 local PlotService = {}
+function PlotService.StudioSeat(plot: PlotHandle, slot: number): CFrame
+	local studio = plot.Installed.Studio
+	local anchor = studio:FindFirstChild("StudioAnchor_" .. slot)
+	if anchor and anchor:IsA("BasePart") then return anchor.CFrame end
+	local extra = plot.Model:GetAttribute("ExtraSeat")
+	return studio:GetPivot() * (if typeof(extra) == "CFrame" then extra else CFrame.new(4,.4,1.35))
+end
+
+function PlotService.AccentLights(plot: PlotHandle, profile: any): boolean
+	return (tonumber(plot.Model:GetAttribute("LightsLevel")) or 0) > 0
+		and profile.Settings.Lights ~= false and profile.Settings.ReducedEffects ~= true
+end
+
+local function updateArtistRim(m: Model, id: string, enabled: boolean)
+	if id ~= "gloom_lord" and id ~= "bratan" then return end
+	local mount = m:FindFirstChild("ConcertRimMount", true)
+	if not enabled then
+		if mount then mount:Destroy() end
+		return
+	end
+	if mount then return end
+	local root = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then return end
+	local gloom = id == "gloom_lord"
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "ConcertRimMount"
+	attachment.CFrame = root.CFrame:ToObjectSpace(m:GetPivot())
+		* CFrame.lookAt(Vector3.new(0,3.4,3.2),Vector3.zero)
+	local rim = Instance.new("SpotLight")
+	rim.Name = "ArtistRim"
+	rim.Color = Color3.fromHex(if gloom then "AF67FF" else "FFCB55")
+	rim.Angle = if gloom then 36 else 66
+	rim.Brightness = if gloom then 4.5 else 3.5
+	rim.Range = 10
+	rim.Shadows = false
+	rim.Parent = attachment
+	attachment.Parent = root
+end
 local plots: { PlotHandle } = {}
 local plotByPlayer: { [Player]: PlotHandle } = {}
 local onTrashPromptFn: ((player: Player, trashId: string) -> ())? = nil
@@ -1829,7 +1870,9 @@ local function resetPlotToEmpty(plot: PlotHandle)
 	plot.GateRunning = false
 	gateAngle(plot, 0)
 	plot.LastCarsLvl = 0
-	plot.Model:SetAttribute("VIPStudio",false)
+	plot.Model:SetAttribute("ArenaStyle","Auto")
+ plot.Model:SetAttribute("VisualStage",1)
+ plot.Model:SetAttribute("VIPStudio",false)
 	applyVisualLevels(plot, 1, 0, 0, 0, 0, Color3.fromRGB(245, 182, 66), false, 0, false)
 	Mosaic.update(plot.Plaque, nil, 1)
 	if plot.RegisterGui then
@@ -1938,7 +1981,9 @@ local function buildCapacity(plot:PlotHandle)
   if prior then prior:Destroy() end
   local gui=Instance.new("BillboardGui");gui.Name="FanReceipt";gui.Size=UDim2.fromOffset(245,42);gui.StudsOffsetWorldSpace=Vector3.new(0,3.8,0);gui.MaxDistance=44;gui.AlwaysOnTop=true;gui.Parent=screen
   local text=Instance.new("TextLabel");text.Size=UDim2.fromScale(1,1);text.BackgroundTransparency=1;text.Font=Enum.Font.GothamBlack;text.TextStrokeTransparency=.12;text.TextColor3=Color3.fromHex(if ok then "8DFFD3" else "FFAB80");text.TextSize=20
-  text.Text=if ok then "+Макс. фанаты!" elseif reason=="InsufficientCash" then "Не хватает денег" else "Пока недоступно";text.Parent=gui
+  local en=plot.Model:GetAttribute("BoardLanguage")=="EN"
+  text.Text=if ok then (if en then "Seats added!" else "Места добавлены!") elseif reason=="InsufficientCash" then (if en then "Not enough cash" else "Не хватает денег") else (if en then "Unavailable" else "Пока недоступно")
+  text.Parent=gui
   game:GetService("TweenService"):Create(gui,TweenInfo.new(.7),{StudsOffsetWorldSpace=Vector3.new(0,6,0)}):Play()
   task.delay(.84,function() if now==stamp then gui:Destroy() end end)
  end)
@@ -1951,31 +1996,35 @@ function PlotService.UpdateFans(player:Player,profile:any)
  local b=plot.Model:FindFirstChild("FanCapacityBoard") or buildCapacity(plot)
  local screen=b:FindFirstChild("Screen") :: BasePart
  local n=profile.Upgrades.FanCapacity or 0
- local cap=EconomyMath.fanCapacity(n)
- local nextCap=EconomyMath.fanCapacity(n+1)
+ local cap=EconomyMath.capacity(profile.Upgrades.Stage,n)
+ local nextCap=EconomyMath.capacity(profile.Upgrades.Stage,n+1)
+ local demand=tonumber(plot.Model:GetAttribute("FanDemand")) or 0
  local price=EconomyMath.fanPrice(n)
  plot.Model:SetAttribute("FanCapacity",cap)
  local fmt=EconomyMath.formatNumber
- local cost="$"..fmt(price,2)
+ local cost=if EconomyMath.isFinite(price) then "$"..fmt(price,2) else "MAX"
  local prompt=screen:FindFirstChild("ExpandFans") :: ProximityPrompt
  local en=profile.Settings.Language=="EN"
  prompt.ActionText=if en then "Add seats" else "Добавить места"
  local delta=tonumber(plot.Model:GetAttribute("GateDelta")) or 0
- prompt.ObjectText=cost.." · "..cap.." → "..nextCap.." · +$"..fmt(delta)
- local showCap=tostring(cap).." → "..tostring(nextCap)
+ local hint=if demand>0 then EconomyMath.demandHint(demand,cap,en) else ""
+ local revenue=if delta>0 then "+$"..fmt(delta) else (if en then "Demand met" else "Спрос покрыт")
+ prompt.ObjectText=cost.." · "..cap.." → "..nextCap.." · "..revenue
+ local showCap=(if en then "Capacity: " else "Вместимость зала: ")..cap..(if en then " seats" else " мест")
  for _,g in screen:GetChildren() do
   if g:IsA("SurfaceGui") then
    local heading=g:FindFirstChild("Title") :: TextLabel
-   heading.Text=if en then "SEATING" else "ВМЕСТИМОСТЬ"
+   heading.Text=if demand>0 then (if en then "Demand: "..demand.." fans" else "Спрос: "..demand.." фанатов") else (if en then "SEATING" else "ВМЕСТИМОСТЬ")
    local action=g:FindFirstChild("Action") :: TextLabel
    action.Text="[E] "..prompt.ActionText
    local capacity=g:FindFirstChild("Capacity") :: TextLabel
-   capacity.Text="Lv."..n.." • "..showCap
+   capacity.Text=showCap.." → "..nextCap.."  •  Lv."..n
    local label=g:FindFirstChild("Price") :: TextLabel
-   label.Text=cost.."  •  +$"..fmt(delta).." / "..(if en then "Cash show" else "шоу «Касса»")
+   label.Text=cost.."  •  "..revenue..(if delta>0 then (if en then " / Cash show" else " / шоу «Касса»") else "")
    local ground=math.min(80,cap)
    local split=g:FindFirstChild("Split") :: TextLabel
-   split.Text=ground..(if en then " arena seats" else " на арене")..(if cap>80 then " + VIP "..(cap-ground) else "")
+   split.Text=if hint~="" then hint else ground..(if en then " arena seats" else " на арене")..(if cap>80 then " + VIP "..(cap-ground) else "")
+   split.TextColor3=Color3.fromHex(if demand>cap then "75FFDA" elseif hint~="" then "FFDA61" else "86F8FF")
   end
  end
 end
@@ -2032,6 +2081,10 @@ function PlotService.ReleasePlot(player: Player)
 	plot.Model:SetAttribute("ConcertActive", false)
 	plot.Model:SetAttribute("OwnerUserId", nil)
 	plot.Model:SetAttribute("OwnerDisplayName", nil)
+	local screens = sideScreens[plot.Model]
+	if screens then screens.clear() end
+	local marks = plot.Model:FindFirstChild("CodexMarks")
+	if marks then marks:Destroy() end
 	plot.Model:SetAttribute("ConcertEndTime", 0)
 	plot.Model:SetAttribute("ActiveArtistId", "")
 	plot.Model:SetAttribute("StageLevel", 1)
@@ -2044,6 +2097,200 @@ function PlotService.ReleasePlot(player: Player)
 		CharacterFactory.SetModelVisible(m, false)
 	end
 	resetPlotToEmpty(plot)
+end
+
+local function artistPortrait(panel: Frame, rig: Model?, id: string)
+	local head = if rig then rig:FindFirstChild("Head", true) else nil
+	local portrait: GuiObject
+	if head and head:IsA("BasePart") and head.Archivable then
+		local view = Instance.new("ViewportFrame")
+		local origin = head.CFrame
+		local function copyPart(part: BasePart)
+			if not part.Archivable then return end
+			local copy = part:Clone()
+			for _, child in copy:GetChildren() do
+				if not (child:IsA("DataModelMesh") or child:IsA("Decal") or child:IsA("SurfaceAppearance")) then
+					child:Destroy()
+				end
+			end
+			copy.Anchored, copy.CanCollide, copy.Transparency = true, false, 0
+			copy.CFrame = origin:ToObjectSpace(part.CFrame)
+			copy.Parent = view
+		end
+		copyPart(head)
+		if rig then
+			for _, accessory in rig:GetChildren() do
+				if not accessory:IsA("Accessory") then continue end
+				local handle = accessory:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") and (handle.Position - head.Position).Magnitude < 2 then
+					copyPart(handle)
+				end
+			end
+		end
+		view:SetAttribute("PortraitDepth",math.max(head.Size.X,head.Size.Y)*2.2)
+        view:AddTag("CareerPortrait")
+        view.Ambient = Color3.fromRGB(205, 205, 220)
+		portrait = view
+	else
+		local def: any = CelebConfig.ById[id]
+		local uid = (rig and rig:GetAttribute("AvatarUserId")) or (def and def.AvatarUserId)
+		if type(uid) ~= "number" or uid <= 0 or uid % 1 ~= 0 then return end
+		local image = Instance.new("ImageLabel")
+		image.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(uid) .. "&w=150&h=150"
+		image.ScaleType = Enum.ScaleType.Fit
+		portrait = image
+	end
+	portrait.Name, portrait.BackgroundTransparency = "Portrait", 1
+	portrait.Size, portrait.Parent = UDim2.fromScale(0.44, 1), panel
+end
+
+local function bindSideScreens(plot: PlotHandle)
+	local root, stage = plot.Model, plot.Installed.Stage
+	local previous = sideScreens[root]
+	if previous and previous.stage == stage then previous.refresh(false) return end
+	if previous then previous.clear() end
+	if not stage then return end
+	local panels: {Frame} = {}
+	local hidden: {TextLabel} = {}
+	local draws: {() -> ()} = {}
+	local pulses: {TextLabel} = {}
+	for _, gui in stage:GetDescendants() do
+		local part = gui.Parent
+		if not gui:IsA("SurfaceGui") or not part or not part:IsA("BasePart") or part.Name ~= "SideScreen" then continue end
+		for _, label in gui:GetDescendants() do
+			if label:IsA("TextLabel") and label.Visible then
+				local text = string.upper(label.Text):gsub("%s+", "")
+				if text:find("MUSICLIVE", 1, true) or text:find("MUSICFEST", 1, true) then
+					label.Visible = false
+					table.insert(hidden, label)
+				end
+			end
+		end
+		local panel = Instance.new("Frame")
+		panel.Name, panel.Size = "ConcertPanel", UDim2.fromScale(1, 1)
+		panel.BackgroundColor3, panel.BorderSizePixel = Color3.fromRGB(20, 12, 45), 0
+		panel.Parent = gui
+		table.insert(panels, panel)
+		local function caption(y: number, color: Color3): TextLabel
+			local label = Instance.new("TextLabel")
+			label.Position, label.Size = UDim2.fromScale(0.44, y), UDim2.fromScale(0.53, 0.32)
+			label.BackgroundTransparency, label.TextScaled = 1, true
+			label.Font, label.TextColor3, label.Parent = Enum.Font.GothamBold, color, panel
+			return label
+		end
+		local heart = caption(0.05, Color3.fromRGB(255, 95, 162))
+		local sold = caption(0.39, Color3.new(1, 1, 1))
+		table.insert(pulses, heart)
+		local track = Instance.new("Frame")
+		track.Position, track.Size = UDim2.fromScale(0.46, 0.78), UDim2.fromScale(0.49, 0.1)
+		track.BorderSizePixel, track.BackgroundColor3, track.Parent = 0, Color3.fromRGB(67, 52, 97), panel
+		local bar = Instance.new("Frame")
+		bar.BorderSizePixel, bar.BackgroundColor3, bar.Parent = 0, Color3.fromRGB(91, 243, 211), track
+		local lastId, lastRig = "", nil :: Model?
+		table.insert(draws, function()
+			local id = tostring(root:GetAttribute("ActiveArtistId") or "")
+			local rig = plot.ArtistModels[id]
+			if id ~= lastId or rig ~= lastRig then
+				local old = panel:FindFirstChild("Portrait")
+				if old then old:Destroy() end
+				if id ~= "" then artistPortrait(panel, rig, id) end
+				lastId, lastRig = id, rig
+			end
+			local live = root:GetAttribute("IsConcertActive") == true
+			local fill = if live then math.clamp(tonumber(root:GetAttribute("AudienceFill")) or 0, 0, 1) else 0
+			sold.Text = if live then string.format("Sold Out %d%%", math.floor(fill * 100)) else "Music City"
+			bar.Size = UDim2.fromScale(fill, 1)
+			heart.Text = if live then string.rep("♥", math.max(1, math.ceil(fill * 3))) else "♫"
+		end)
+	end
+	local function refresh(pulse: boolean)
+		for _, draw in draws do draw() end
+		if pulse and root:GetAttribute("IsConcertActive") == true then
+			for _, heart in pulses do
+				heart.TextTransparency = 0
+				TweenService:Create(heart, TweenInfo.new(0.45), {TextTransparency = 0.35}):Play()
+			end
+		end
+	end
+	local connection = root.AttributeChanged:Connect(function(name)
+		if name == "ActiveArtistId" or name == "IsConcertActive" or name == "AudienceFill" then
+			refresh(name == "AudienceFill")
+		end
+	end)
+	sideScreens[root] = {stage = stage, refresh = refresh, clear = function()
+		connection:Disconnect()
+		for _, panel in panels do panel:Destroy() end
+		for _, label in hidden do if label.Parent then label.Visible = true end end
+		sideScreens[root] = nil
+	end}
+	refresh(false)
+end
+
+function PlotService.UpdateCodexMarks(player: Player, profile: any)
+	local plot = plotByPlayer[player]
+	if not plot then return end
+	local collections = FanCodexConfig.Collections(profile.ClaimedCodexRewards)
+	local tier = 0
+	for _, set in collections do
+		if set.Total > 0 and set.Count >= set.Total then tier += 1 end
+	end
+	local folder = plot.Model:FindFirstChild("CodexMarks")
+	if tier == 0 then
+		if folder then folder:Destroy() end
+		return
+	end
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name, folder.Parent = "CodexMarks", plot.Model
+	end
+	local gold = Color3.fromRGB(255, 192, 55)
+	local function mark(name: string, cf: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
+		local existing = (folder :: Instance):FindFirstChild(name)
+		local p = if existing and existing:IsA("Part") then existing else Instance.new("Part")
+		p.Name, p.Anchored, p.CastShadow = name, true, false
+		p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+		p.Size, p.CFrame, p.Color, p.Material, p.Parent = size, cf, color, material, folder
+		return p
+	end
+	local stage = plot.ArtistStageCF
+	local banner = plot.Origin * CFrame.new(-7.3, 5.2, 36.3)
+    mark("GoldBanner", banner, Vector3.new(2.4, 3.6, 0.12), gold, Enum.Material.Metal)
+	mark("BannerRail", banner * CFrame.new(0, 1.8, 0), Vector3.new(3, 0.18, 0.22), gold, Enum.Material.Neon)
+	if tier < 2 then return end
+	local stands = stage * CFrame.new(0, 2, -12)
+	local record = stage * CFrame.new(7, 4, 0) * CFrame.Angles(0, math.pi / 2, 0)
+	local depth = 0.12
+	for slot, installed in plot.Installed do
+		local key = string.lower(slot)
+		if key:find("stand") or key:find("tribune") or key:find("seat") then
+			local cf, size = installed:GetBoundingBox()
+			stands = cf * CFrame.new(0, size.Y / 2 + 0.15, 0)
+		elseif tier >= 3 and key:find("studio") then
+			local cf, size = installed:GetBoundingBox()
+			record = cf * CFrame.new(0, 0, -size.Z / 2 - 0.1) * CFrame.Angles(0, math.pi / 2, 0)
+			for _, glass in installed:GetDescendants() do
+				if glass:IsA("BasePart") and (glass.Material == Enum.Material.Glass or string.lower(glass.Name):find("glass")) then
+					record = glass.CFrame * CFrame.Angles(0, if glass.Size.X < glass.Size.Z then 0 else math.pi / 2, 0)
+					depth = math.min(glass.Size.X, glass.Size.Z) + 0.08
+					break
+				end
+			end
+		end
+	end
+	for _, sign in {-1, 1} do
+		mark("StandAccent" .. sign, stands * CFrame.new(sign * 3, 0, 0), Vector3.new(5, 0.25, 0.3), Color3.fromRGB(96, 238, 255), Enum.Material.Neon)
+	end
+	if tier < 3 then return end
+	mark("PlatinumRecord", record, Vector3.new(depth, 2.5, 2.5), Color3.fromRGB(215, 235, 255), Enum.Material.Metal).Shape = Enum.PartType.Cylinder
+	mark("RecordCenter", record, Vector3.new(depth + 0.04, 0.8, 0.8), Color3.fromRGB(65, 42, 105), Enum.Material.Metal).Shape = Enum.PartType.Cylinder
+	if tier < 4 then return end
+	local crown = stage * CFrame.new(0, 8, 1)
+	mark("CrownBase", crown, Vector3.new(3.2, 0.35, 0.3), gold, Enum.Material.Metal)
+	for i = -1, 1 do
+		local tip = crown * CFrame.new(i * 1.25, 0.7, 0) * CFrame.Angles(0, 0, -i * 0.3)
+		mark("CrownTip" .. i, tip, Vector3.new(0.35, 1.4, 0.3), gold, Enum.Material.Metal)
+		mark("CrownSpark" .. i, tip * CFrame.new(0, 0.8, 0) * CFrame.Angles(0, 0, math.pi / 4), Vector3.new(0.48, 0.48, 0.32), gold, Enum.Material.Neon)
+	end
 end
 
 function PlotService.EmitCashBurst(player: Player)
@@ -2082,7 +2329,14 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 		releasedTracks += owned.TracksReleased
 	end
 
-	plot.Model:SetAttribute("VIPStudio",profile.Passes~=nil and profile.Passes.VIP==true)
+	local stage=profile.Upgrades.Stage or 1
+ local style=profile.ArenaStyle or "Auto"
+ local n=tonumber(string.match(style,"^Stage_(%d+)$"))
+ if style=="MegaArena" and not profile.Passes.MegaArena then style="Auto" end
+ if n and (n<1 or n>stage) then n=nil;style="Auto" end
+ plot.Model:SetAttribute("ArenaStyle",style)
+ plot.Model:SetAttribute("VisualStage",n or stage)
+ plot.Model:SetAttribute("VIPStudio",profile.Passes~=nil and profile.Passes.VIP==true)
 	applyVisualLevels(
 		plot,
 		profile.Upgrades.Stage or 1,
@@ -2119,6 +2373,8 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 	plot.Model:SetAttribute("ActiveArtistId", activeId)
 	plot.Model:SetAttribute("StageLevel", profile.Upgrades.Stage or 1)
 	Mosaic.update(plot.Plaque, player, profile.Upgrades.Stage or 1)
+	PlotService.UpdateCodexMarks(player, profile)
+	bindSideScreens(plot)
 	local artist = CelebConfig.ById[activeId]
 	local title = if artist then Localization.Get("EN", artist.NameKey) else "Скоро шоу"
 	local board = plot.Model:FindFirstChild("BillArtist", true)
@@ -2155,9 +2411,7 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 			and owned.StudioSlot and plot.Installed.Studio
   then
    local slot=owned.StudioSlot
-   local studio=plot.Installed.Studio :: Model
-   local anchor=studio:FindFirstChild("StudioAnchor_"..slot) :: BasePart
-   local seat=if anchor then anchor.CFrame else studio:GetPivot() * (plot.Model:GetAttribute("ExtraSeat") or CFrame.new(4,.4,1.35))
+			local seat = PlotService.StudioSeat(plot, slot)
    m:SetAttribute("StudioSlot",slot)
    m:PivotTo(seat * CFrame.new(0, footOffset, 0))
 			m:SetAttribute("VisibleOnStage", true)
@@ -2169,8 +2423,14 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 			and profile.Career.Campaigns[celebId]
 			and promoPlaced < spots
 		then
-			m:PivotTo(
-				Grid.adFrame(plot.Origin,promoPlaced+1,spots)*CFrame.new(0,footOffset,0))
+			local frame = Grid.adFrame(plot.Origin,promoPlaced+1,spots)
+			local window = plot.CollectPad
+			if profile.Career.Campaigns[celebId].Goal == "Teaser" and window then
+				local pos = plot.Origin:PointToObjectSpace(window.Position)
+				local floorY = plot.Origin:PointToObjectSpace(frame.Position).Y
+				frame = plot.Origin * CFrame.new(pos.X + (if pos.X > 0 then -3.5 else 3.5),floorY,pos.Z)
+			end
+			m:PivotTo(frame * CFrame.new(0,footOffset,0))
    promoPlaced += 1
 			m:SetAttribute("VisibleOnStage", true)
 			m:SetAttribute("ArtistMode", "Promo")
@@ -2180,6 +2440,8 @@ function PlotService.ApplyProfileVisuals(player: Player, profile: any)
 			m:SetAttribute("ArtistMode", "Hidden")
 			CharacterFactory.SetModelVisible(m, false)
 		end
+		updateArtistRim(m,celebId,m:GetAttribute("ArtistMode") == "OnStage"
+			and PlotService.AccentLights(plot,profile))
 	end
 
 	PlotService.UpdateRegister(player, profile.RegisterCash)
@@ -2229,7 +2491,7 @@ function PlotService.SetConcertActive(
 		plot.Model:SetAttribute("FanRoster", "")
 		plot.Model:SetAttribute("MagnetId", "")
 	end
-	plot.Model:SetAttribute("ConcertActive", active)
+ plot.Model:SetAttribute("ConcertActive", active)
 	plot.Model:SetAttribute("IsConcertActive", active)
 	plot.Model:SetAttribute("ConcertEndTime", if active then (endTime or 0) else 0)
 	if artistId ~= nil then
@@ -2251,6 +2513,8 @@ function PlotService.PulseConcertLights(player: Player, kind: string)
 	if not plot then
 		return
 	end
+	local screens = sideScreens[plot.Model]
+	if screens then screens.refresh(true) end
 	if plot.Installed.LightsFX or plot.Model:GetAttribute("LightsLevel") == 0 then
 		return
 	end

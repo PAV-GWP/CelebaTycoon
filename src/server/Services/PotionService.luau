@@ -19,10 +19,9 @@ function P.Drink(pl: Player, p: any, k: any): (boolean, string)
 		return false, "Неизвестное зелье"
 	end
 	if (k == "Speed" or k == "MegaAll2x") and pl:GetAttribute("ObbyRunning") then
-		if P.CancelRun then
-			P.CancelRun(pl)
-		end
-		return false, "Спидран сброшен, зелье сохранено"
+		return false, if p.Settings and p.Settings.Language == "EN"
+			then "Speed boosts are disabled during the run. Potion kept."
+			else "Ускорение отключено до конца забега. Зелье сохранено."
 	end
 	if p.Potions[k] < 1 then
 		return false, "Зелье закончилось"

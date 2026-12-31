@@ -35,32 +35,83 @@ function EconomyMath.isFinite(value: number): boolean
 	return isFinite(value)
 end
 
--- Double precision is the only bound. Preserve meaningful finite arithmetic;
--- levels for which price overflows can never be bought.
+function EconomyMath.spendQuote(profile: any, price: number, purpose: string?): (boolean, number, string?)
+	local cash = profile.Cash
+	if type(cash) ~= "number" or not isFinite(cash) or cash < 0 then
+		return false, 0, "InvalidBalance"
+	end
+	local reserved = purpose ~= "SignCeleb:twelve_twelve"
+		and (not profile.OwnedCelebs or profile.OwnedCelebs.twelve_twelve == nil)
+	local available = math.max(0, cash - (if reserved then 100 else 0))
+	if type(price) ~= "number" or not isFinite(price) or price < 0 then
+		return false, available, "InvalidPrice"
+	end
+	if price == 0 then
+		return true, available, nil
+	end
+	if price > cash then
+		return false, available, "InsufficientCash"
+	end
+	if reserved and (price > available or cash - price < 100) then
+		return false, available, "ContractReserve"
+	end
+	return true, available, nil
+end
+
+function EconomyMath.reserveText(p: any): string
+	local _, available = EconomyMath.spendQuote(p, 0)
+	local amount = tostring(math.floor(available))
+	if p.Settings and p.Settings.Language == "EN" then
+		return "Keep $100 for the 12:12 contract first (you can spend up to $" .. amount .. ")"
+	end
+	return "Сначала оставь $100 на контракт 12:12 (можно потратить до $" .. amount .. ")"
+end
+
+-- Retain the legacy numeric level boundary for existing profiles.
 local late=100000*1.19^34
 local lastPriceLevel=50+math.floor((math.log(1.7976931348623157e308)-math.log(late))/math.log(1.31))
 function EconomyMath.fanLevel(value:unknown):number
  return math.min(lastPriceLevel+1,EconomyMath.sanitizeAmount(value))
 end
-function EconomyMath.fanPrice(level:number):number
- local n=EconomyMath.fanLevel(level)
- if n<3 then return ({60,140,320})[n+1] end
- if n<=5 then return ({360,400,440})[n-2] end
- -- Bridge the old 4867 -> 75000 cliff without inflating early purchases.
- if n>=12 and n<23 then return math.floor((120*1.28^11)*(100000*1.19^7/(120*1.28^11))^((n-11)/12)) end
- if n>=50 then return math.floor(late*1.31^(n-50)) end
- if n>=17 then return math.floor(100000*1.19^(n-16)) end
- return math.floor(120*1.28^n)
-end
+-- Four seat upgrades per reference stage. Ticket values account for the
+-- additional arena seats at the corresponding progression milestones.
+local referenceTickets={16,32,73,151,341,703,1583,3168,7142,14170,31984,63430,143231,322400,641000}
+local stageSeats={1,4,4,10,10,20,20,40,40,70,70,110,110,110,160}
 function EconomyMath.fanCapacity(level:number):number
  local n=EconomyMath.sanitizeAmount(level)
  if n<2 then return 1+2*n end
  return 5*(math.min(n,1.7976931348623157e308/5)-1)
 end
 
+function EconomyMath.capacity(stage:number,level:number):number
+ local n=EconomyMath.sanitizeAmount(level)
+ local base=stageSeats[math.clamp(math.floor(stage),1,15)]
+ -- First two expansions add 2 each. From the third, unlock whole rows of five.
+ return base+(if n<=2 then 2*n else EconomyMath.fanCapacity(n))
+end
+
+function EconomyMath.fanPrice(level:number):number
+ local n=EconomyMath.fanLevel(level)
+ if n>lastPriceLevel then return math.huge end
+ local added=EconomyMath.capacity(1,n+1)-EconomyMath.capacity(1,n)
+ local reference=if n<4 then ({3,7,7,10})[n+1] else referenceTickets[math.min(15,1+math.floor(n/4))]
+ return math.round(added*reference*10)
+end
+
+function EconomyMath.demandHint(demand:number,capacity:number,en:boolean):string
+ if demand*5<capacity*4 then
+  return if en then "Empty seats — run an ad or release a track!" else "Зал не полон — запусти рекламу или релиз!"
+ elseif demand>capacity then
+  local extra=tostring(demand-capacity)
+  return if en then "Sold out! +"..extra.." fans missed out — add seats!" else "Аншлаг! Не влезло +"..extra.." фанатов — расширь места!"
+ end
+ return ""
+end
+
 -- A show locks both attendance and ticket value at booking.
 function EconomyMath.ticket(base:number, stage:number, stageBonus:number, micBonus:number):number
- return base*(1+stageBonus)*2.2^(math.clamp(stage,1,15)-1)*(1+micBonus)
+ local reference=referenceTickets[math.clamp(math.floor(stage),1,15)]
+ return base*(1+stageBonus)*(reference/referenceTickets[1])*(1+micBonus)
 end
 function EconomyMath.showPay(fans:number, ticket:number, combo:number, program:number, mult:number):number
  return math.floor(fans*ticket*math.clamp(combo,1,2.2)*program*mult)

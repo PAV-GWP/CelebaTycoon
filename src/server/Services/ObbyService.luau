@@ -19,22 +19,46 @@ function Service.Init()
 	remote.Name = "ObbyRun"
 	remote.Parent = RS
 	local owners: any = {}
-	local cancelByMode: any = {}
-	local function abort(pl: Player)
-		local k = owners[pl]
-		if k then
-			cancelByMode[k](pl)
-		end
+	local nextRunId = 0
+	local spawnPoints: {[Player]: CFrame} = {}
+	local function trackSpawn(pl: Player)
+		pl.CharacterAdded:Connect(function(char)
+			spawnPoints[pl] = char:GetPivot()
+		end)
 	end
-	Move.CancelRun = abort
-	Pot.CancelRun = abort
+	Players.PlayerAdded:Connect(trackSpawn)
+	for _, pl in Players:GetPlayers() do trackSpawn(pl) end
+	Players.PlayerRemoving:Connect(function(pl) spawnPoints[pl] = nil end)
+	local function returnHome(pl: Player, char: Model, root: BasePart): boolean
+		local spawn = pl.RespawnLocation
+		local target = spawnPoints[pl]
+		if spawn and spawn.Enabled and spawn:IsDescendantOf(workspace) then
+			target = spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + 3.8, 0)
+		end
+		if not target or root.Anchored or char ~= pl.Character then return false end
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = {char}
+		params.RespectCanCollide = true
+		local floor = workspace:Raycast(target.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), params)
+		if not floor or not floor.Instance.Anchored or floor.Normal.Y < 0.7 then return false end
+		local destination = floor.Position + Vector3.new(0, 3.8, 0)
+		char:PivotTo(CFrame.new(destination) * target.Rotation)
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		return true
+	end
+	Move.ObbyNotice = function(pl: Player)
+		remote:FireClient(pl, "Start", "Транспорт недоступен до конца забега")
+	end
 	local function setup(mode: string)
 		local course = B.Build(mode)
 		local hard = mode == "Hard"
 		local bestKey = "Obby" .. mode .. "BestMs"
 		local timeKey = "Obby" .. mode .. "RewardAt"
 		local storeKey = if hard then "CelebaObbyHard_v1" else "CelebaObbyEasy_v1"
-		local runs, finish, waitUntil, limits = {}, {}, {}, {}
+		local runs: {[Player]:any} = {}
+    local finish: {[Player]:Humanoid} = {}
+    local waitUntil, limits = {}, {}
 		local names, localBest, global, pending = {}, {}, {}, {}
 		local steps = course.Steps
 		local V = Vector3.new
@@ -156,7 +180,7 @@ function Service.Init()
 			r.AssemblyLinearVelocity = Vector3.zero
 			r.AssemblyAngularVelocity = Vector3.zero
 		end
-		local function stop(pl: Player, msg: string?, home: boolean?)
+		local function stop(pl: Player, msg: string?, home: boolean?, leaving: boolean?)
 			local run = runs[pl]
 			if not run then
 				return
@@ -164,13 +188,23 @@ function Service.Init()
 			runs[pl] = nil
 			owners[pl] = nil
 			waitUntil[pl] = os.clock() + 1.2
+			local session = Data.GetSession(pl)
+			if session and session.Profile == run.Profile and run.PausedBoostSeconds > 0 then
+				local p = session.Profile
+				if p.SpeedBoostUntil == run.BoostExpiry then
+					p.SpeedBoostUntil = os.time() + (tonumber(run.PausedBoostSeconds) or 0)
+				end
+				pl:SetAttribute("SpeedBoostUntil", p.SpeedBoostUntil)
+			end
 			pl:SetAttribute("ObbyRunning", false)
 			pl:SetAttribute("ObbyStart", nil)
+			pl:SetAttribute("ObbyRunId", nil)
+			pl:SetAttribute("ObbyCheckpoint", nil)
 			if run.h.Parent then
 				run.h.JumpPower = run.jump
 				run.h.UseJumpPower = run.use
 			end
-			Move.Refresh(pl)
+			if not leaving then Move.Refresh(pl) end
 			if home then
 				warp(pl, 1)
 			end
@@ -181,9 +215,9 @@ function Service.Init()
 		local function cancel(pl: Player)
 			stop(pl, "Спидран сброшен: используй только бег и прыжки!", false)
 		end
-		cancelByMode[mode] = cancel
 		local function begin(pl: Player, h: Humanoid)
-			if not Data.GetSession(pl) or h.Health <= 0 or h.Sit then
+			local session = Data.GetSession(pl)
+			if not session or h.Health <= 0 or h.Sit or h.Parent ~= pl.Character then
 				return
 			end
 			if owners[pl] then
@@ -191,11 +225,18 @@ function Service.Init()
 			end
 			owners[pl] = mode
 			pl:SetAttribute("ObbyMode", mode)
+        pl:SetAttribute("ObbyCheckpointCount", course.N)
 			Move.Unmount(pl)
 			local now = os.clock()
+			local p = session.Profile
+			nextRunId += 1
 			local run = {
-				start = now,
-				cp = 0,
+				RunId = nextRunId,
+				StartedAt = now,
+				Checkpoint = 0,
+				Profile = p,
+				BoostExpiry = p.SpeedBoostUntil,
+				PausedBoostSeconds = math.max(0, p.SpeedBoostUntil - os.time()),
 				index = 1,
 				last = now,
 				h = h,
@@ -209,6 +250,8 @@ function Service.Init()
 			runs[pl] = run
 			finish[pl] = nil
 			pl:SetAttribute("ObbyRunning", true)
+			pl:SetAttribute("ObbyRunId", run.RunId)
+			pl:SetAttribute("SpeedBoostUntil", 0)
 			pl:SetAttribute("ObbyCheckpoint", 0)
 			pl:SetAttribute("ObbyStart", workspace:GetServerTimeNow())
 			h.WalkSpeed = 16
@@ -217,21 +260,22 @@ function Service.Init()
 			remote:FireClient(
 				pl,
 				"Start",
-				"Режим спидрана: транспорт и ускорение отключены до финиша!"
+				"Честный забег: транспорт и бусты скорости отключены"
 			)
 		end
 		local function complete(pl: Player, r: any, ms: number)
-			if r.cp ~= course.N or ms < (if hard then 36000 else 21000) then
+			if runs[pl] ~= r or r.Checkpoint ~= course.N or ms < (if hard then 36000 else 21000) then
 				cancel(pl)
 				return
 			end
 			local session = Data.GetSession(pl)
-			if not session then
+			if not session or session.Profile ~= r.Profile then
 				stop(pl, "Профиль закрыт", true)
 				return
 			end
 			local p = session.Profile
 			local first = p[bestKey] == 0
+			local firstRoof = first and (p.ObbyEasyBestMs or 0) == 0 and (p.ObbyHardBestMs or 0) == 0
 			local best = first or p[bestKey] > ms
 			local now = os.time()
 			local bonus = first or now - p[timeKey] >= 600
@@ -244,7 +288,18 @@ function Service.Init()
 				names[pl.UserId] = pl.Name
 			end
 			stop(pl, nil, false)
-			finish[pl] = true
+			finish[pl] = r.h
+			if firstRoof then
+				local credit = (p.Career.FreeDecor or {}).RoofTrophy
+				local owned = credit == true or (type(credit) == "number" and credit > 0)
+				for _, item in p.Career.Items do
+					if item.ItemId == "RoofTrophy" then owned = true; break end
+				end
+				if not owned then
+					Rule.item(p, "RoofTrophy")
+					msg ..= "\n★ Трофей крыш на складе"
+				end
+			end
 			if bonus then
 				p[timeKey] = now
 				if first then
@@ -283,14 +338,15 @@ function Service.Init()
 			remote:FireClient(pl, "Finish", msg)
 		end
 		local function reset(pl: Player, r: any)
-			local step = if r.cp == 0 then steps[1] else course.Checks[r.cp]
+			local step = if r.Checkpoint == 0 then steps[1] else course.Checks[r.Checkpoint]
 			r.index = step:GetAttribute("Step") + 1
 			r.air = 0
 			warp(pl, r.index)
 		end
 		course.Portal.Triggered:Connect(function(pl)
 			local char = pl.Character
-			if finish[pl] and char and (char:GetPivot().Position - pos(#steps)).Magnitude < 14 then
+			if char and not owners[pl] and finish[pl] == char:FindFirstChildOfClass("Humanoid")
+				and finish[pl] and (char:GetPivot().Position - pos(#steps)).Magnitude < 14 then
 				finish[pl] = nil
 				warp(pl, 1)
 				remote:FireClient(pl, "End", "Ты в переулке")
@@ -307,7 +363,7 @@ function Service.Init()
 			local r = runs[pl]
 			if r and op == "Exit" then
 				stop(pl, "Забег завершён", true)
-			elseif r and op == "Restart" then
+			elseif r and op == "Restart" and (r.Checkpoint == 0 or os.clock() - r.last >= 0.75) then
 				stop(pl, nil, false)
 				begin(pl, r.h)
 				if runs[pl] then
@@ -315,25 +371,26 @@ function Service.Init()
 				end
 			elseif r and op == "Back" then
 				reset(pl, r)
-			elseif (op == "Again" or op == "Return") and finish[pl] and not r then
+			elseif (op == "Again" or op == "Return") and finish[pl] and not owners[pl] then
+				local char = pl.Character
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if not char or not h or h ~= finish[pl] or h.Health <= 0 or h.Sit
+					or not root or not root:IsA("BasePart") or root.Anchored or not Data.GetSession(pl) then return end
 				finish[pl] = nil
-				warp(pl, 1)
-				if op == "Again" and pl.Character then
-					local h = pl.Character:FindFirstChildOfClass("Humanoid")
-					if h and not h.Sit and h.Health > 0 then
-						begin(pl, h)
-						if runs[pl] then
-							warp(pl, 1)
-						end
-					end
+				if op == "Again" then
+					begin(pl, h)
+					if runs[pl] then warp(pl, 1) end
 				else
-					remote:FireClient(pl, "End", "Ты в переулке")
+					Move.Unmount(pl)
+					local returned = returnHome(pl, char, root)
+					if not returned then warp(pl, 1) end
+					remote:FireClient(pl, "End", if returned then "Ты дома" else "Дом недоступен — возврат в переулок")
 				end
 			end
 		end)
 		Players.PlayerRemoving:Connect(function(pl)
-			runs[pl] = nil
-			owners[pl] = nil
+			stop(pl, nil, false, true)
 			finish[pl] = nil
 			waitUntil[pl] = nil
 			limits[pl] = nil
@@ -350,6 +407,12 @@ function Service.Init()
 				finish[pl] = nil
 				return
 			end
+			if not hard then
+				local session = Data.GetSession(pl)
+				local settings = session and session.Profile.Settings
+				local language = if settings and settings.Language == "EN" then "EN" else "RU"
+				if pl:GetAttribute("ObbyLanguage") ~= language then pl:SetAttribute("ObbyLanguage", language) end
+			end
 			if pl:GetAttribute(bestKey) == nil then
 				sync(pl)
 			end
@@ -365,7 +428,7 @@ function Service.Init()
 				end
 				return
 			end
-			if now - r.start > 900 then
+			if now - r.StartedAt > 900 then
 				stop(pl, "Время забега истекло", false)
 				return
 			end
@@ -396,22 +459,22 @@ function Service.Init()
 					and math.abs(d.Y - 0.35) < 1.14
 					and math.abs(root.AssemblyLinearVelocity.Y) < 19
 			end
-			local target = course.Checks[r.cp + 1] or steps[#steps]
+			local target = course.Checks[r.Checkpoint + 1] or steps[#steps]
 			if stood(target) then
-				local prior = course.Checks[r.cp] or steps[1]
+				local prior = course.Checks[r.Checkpoint] or steps[1]
 				local separation = ((prior.Position - target.Position) * V(1, 0, 1)).Magnitude
 				if now - r.last < math.max(0.15, separation / 23 - 0.48) then
 					cancel(pl)
 					return
 				end
-				if r.cp == course.N then
-					complete(pl, r, math.floor((now - r.start) * 1000))
+				if r.Checkpoint == course.N then
+					complete(pl, r, math.floor((now - r.StartedAt) * 1000))
 					return
 				end
-				r.cp += 1
+				r.Checkpoint += 1
 				r.last = now
-				pl:SetAttribute("ObbyCheckpoint", r.cp)
-				remote:FireClient(pl, "Check", r.cp)
+				pl:SetAttribute("ObbyCheckpoint", r.Checkpoint)
+				remote:FireClient(pl, "Check", r.Checkpoint)
 			end
 			for _, p in course.Jumps do
 				if now > (r.nextJump or 0) and stood(p) then

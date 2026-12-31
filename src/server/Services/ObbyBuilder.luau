@@ -316,6 +316,29 @@ function B.Build(mode: string)
 		local dir = ((route[i + 1] or route[i]) - (if i == lastIndex then route[i - 1] else route[i])) * V(1, 0, 1)
 		add(i, route[i], dir.Unit)
 	end
+	local start = list[1].CFrame
+	local sign = part(root, "RunInfo", V(19, 3.6, 0.45), start * F(0, 13.6, 0), navy)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local panel = surface(sign, 1140, 216, face)
+		local reward = if hard then "2 вращения" else "1 вращение"
+		local summary = label(panel, "RunReward", title .. " • " .. N .. " точек • Первый финиш: " .. reward .. " + $ + XP", 0.05, 0.43, theme)
+		summary:SetAttribute("ObbyEN", title .. " • " .. N .. " checkpoints • First finish: " .. (if hard then "2 spins" else "1 spin") .. " + $ + XP")
+		label(panel, "FairRun", "Честный забег: транспорт и бусты скорости отключены", 0.53, 0.39, gold)
+	end
+	local arrow = start * F(0, 0.42, 18)
+	part(root, "ApproachArrow", V(0.72, 0.12, 6), arrow, theme, false, true)
+	for _, direction in { -1, 1 } do
+		part(root, "ArrowWing", V(0.72, 0.12, 3.8), arrow * F(direction * 1.25, 0, -1.75)
+			* CFrame.Angles(0, direction * math.pi / 4, 0), theme, false, true)
+	end
+	if hard then
+		local lane = if start.RightVector:Dot(post.Position - start.Position) > 0 then -10 else 10
+		for i = 1, 2 do
+			local beam = start * F(lane, 0.65, 12 + (i - 1) * 8)
+			part(root, "PracticeBeam", V(1.2, 0.6, 6), beam, navy, true)
+			part(root, "PracticeStripe", V(1.2, 0.05, 6), beam * F(0, 0.31, 0), theme, false, true)
+		end
+	end
 	local last = list[lastIndex + 1].Position
 	local portal =
 		part(root, "ReturnPortal", V(6, 7, 0.6), list[lastIndex + 1].CFrame * F(0, 3.8, -4), gold, false, true)

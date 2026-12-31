@@ -13,6 +13,84 @@ local user=Players.LocalPlayer
 local pg=user:WaitForChild("PlayerGui")
 local S,O,C=UDim2.fromScale,UDim2.fromOffset,Color3.fromHex
 local api={}
+local ModalStack={}
+api.ModalStack=ModalStack
+local layers:{GuiObject}={}
+local handlers:{[GuiObject]:()->()}={}
+local muted:{[GuiObject]:boolean}={}
+local changed=Instance.new("BindableEvent")
+ModalStack.Changed=changed.Event
+function ModalStack.top()
+ return layers[#layers]
+end
+local function reconcile()
+ for view in muted do
+  if view.Parent then view.Interactable=true end
+ end
+ table.clear(muted)
+ local top=ModalStack.top()
+ local function mute(view)
+  if view.Interactable then muted[view]=true;view.Interactable=false end
+ end
+ if top then
+  for _,view in layers do
+   if view==top then continue end
+   if not top:IsDescendantOf(view) then mute(view);continue end
+   local child=top
+   while child and child~=view and child.Parent do
+    for _,sibling in child.Parent:GetChildren() do
+     if sibling~=child and sibling:IsA("GuiObject") then mute(sibling) end
+    end
+    child=child.Parent
+   end
+  end
+ end
+ changed:Fire()
+end
+function ModalStack.push(view:GuiObject,back:()->())
+ if handlers[view] then return end
+ handlers[view]=back
+ local owner=view:FindFirstAncestorWhichIsA("ScreenGui")
+ local at=#layers+1
+ for i,other in layers do
+  local host=other:FindFirstAncestorWhichIsA("ScreenGui")
+  if owner and host and host.DisplayOrder>owner.DisplayOrder then at=i;break end
+ end
+ table.insert(layers,at,view)
+ reconcile()
+end
+function ModalStack.pop(view:GuiObject)
+ local at=table.find(layers,view)
+ if not at then return end
+ table.remove(layers,at)
+ handlers[view]=nil
+ reconcile()
+end
+function ModalStack.back()
+ local top=ModalStack.top()
+ if not top then return false end
+ handlers[top]()
+ return true
+end
+function ModalStack.track(view:GuiObject,back:()->(),gate:ScreenGui?)
+ local source:Instance=gate or view
+ local property=if gate then "Enabled" else "Visible"
+ local function update()
+  if view.Parent and (if gate then gate.Enabled else view.Visible) then ModalStack.push(view,back) else ModalStack.pop(view) end
+ end
+ local connection=source:GetPropertyChangedSignal(property):Connect(update)
+ view.Destroying:Once(function() connection:Disconnect();ModalStack.pop(view) end)
+ update()
+end
+function api.bindGoal(hud,caption,prefix)
+ local function update()
+  local goal=hud:GetAttribute("CompactGoal")
+  caption.Text=if type(goal)=="string" and goal~="" then prefix..goal else ""
+ end
+ local connection=hud:GetAttributeChangedSignal("CompactGoal"):Connect(update)
+ caption.Destroying:Once(function() connection:Disconnect() end)
+ update()
+end
 local Preview=require(script.Parent.ShopPreview)
 local finishArtist
 local screen,root,panel,content,toast,status,scale,current,target,modal,busy,motionHost
@@ -118,6 +196,7 @@ local function confirm(title,desc,yes,fn)
  local w,h=panel.Size.X.Offset,panel.Size.Y.Offset
  modal=rect(panel,"Confirmation",0,0,w,h,"080F23",.04)
  modal.BackgroundTransparency=.11;modal.Active=true;modal.ZIndex=20
+ ModalStack.track(modal,dismiss)
  local cw=math.min(362,w-20)
  local m=rect(modal,"Offer",(w-cw)/2,(h-222)/2,cw,222,"19253D",.08);glint(m,"7D71F6");P.panel(m,true)
  label(m,title,16,15,cw-32,32,19,"FFF1BF",true)
@@ -127,18 +206,29 @@ local function confirm(title,desc,yes,fn)
  button(m,"Confirm",yes,27+bw,158,bw,46,"67F2B6",function() dismiss();fn() end,true)
  m.ZIndex=21;for _,v in m:GetDescendants() do if v:IsA("GuiObject") then v.ZIndex=22 end end
 end
-local function price(id,isPass,done)
- local key=if isPass then "pass"..id else "product"..id
- local saved=priceCache[key]
- if saved and os.clock()-saved.t<90 then done(saved.n);return end
- task.spawn(function()
-  local ok,p=pcall(function()
-   return Store:GetProductInfoAsync(id,if isPass then Enum.InfoType.GamePass else Enum.InfoType.Product)
-  end)
-  local cost=if ok and p and p.IsForSale~=false then tonumber(p.PriceInRobux) else nil
-  if cost then priceCache[key]={t=os.clock(),n=cost} end
-  done(cost)
- end)
+local Prices=require(script.Parent.ShopPrices)
+local price=Prices.fetch
+local function valueLabel(row,k,def,x,w,payout,tag,detail)
+ local issued=data.CashOffers or {}
+ if not payout or not issued.Cash1 or k=="Cash1" then return end
+ local a,b
+ local function draw()
+  if not row.Parent or not a or not b or b<=0 or issued.Cash1<=0 then return end
+  local ratio=(payout/b)/(issued.Cash1/a)
+  if ratio<=1 then return end
+  local percent=math.floor((ratio-1)*100+.5)
+  local base=if k=="Cash2" then 35 elseif k=="Cash3" then 65 else 100
+  local msg=if percent>=base and (k~="Cash4" or ratio>=2) then def.ValueBadge else "+"..percent.."% ВЫГОДА"
+  local half=math.floor(w*.4)
+  tag.Size=O(half,21)
+  local old=tag:FindFirstChildOfClass("TextLabel")
+  old.Text="КЭШ";old.Size=O(half-6,19)
+  if percent>base and msg==def.ValueBadge then msg="ОТ "..msg end
+ local h=rect(row,"ValueBadge",x+half+4,11,w-half-4,21,if k=="Cash4" then "FFCB47" else "68FFE0",.42)
+  label(h,msg,3,1,w-half-10,19,13,"141429",true)
+ end
+ Prices.product("Cash1",data,function(n) a=n;draw() end)
+ Prices.product(k,data,function(n) b=n;draw() end)
 end
 local function offer(p,k,def,x,y,w,gift)
  local payout=def.GoalFraction and (data.CashOffers or {})[k]
@@ -146,7 +236,7 @@ local function offer(p,k,def,x,y,w,gift)
  local recipient=if def.Levels then xp and xp.Amount elseif def.GoalFraction then payout elseif k=="FinishTrack" then finishArtist else target
  local isPass=Config.GamePasses[k]~=nil and not gift
  local id=if gift then (def.GiftId or 0) else (def.Id or 0)
- local mock=Run:IsStudio() and (data.StudioTest or (data.StudioMock and id==0))
+ local mock=Prices.mode(id,data)=="Mock"
  local owned=not gift and ((data.Passes or {})[k] or k=="Skateboard" and data.SkateOwned)
  local disabled
  if not gift then
@@ -186,7 +276,8 @@ local function offer(p,k,def,x,y,w,gift)
     run(if gift then "TestGift" else "Test",k,recipient)
    end)
   else
-   confirm(if gift then "Подарить пропуск" else "Проверка покупки",def.Name..who.."\n"..cost.." R$ • Финальная цена в окне Roblox.","Продолжить",function()
+   if not gift and k~="Luck" then run("Buy",k,recipient);return end
+ confirm(if gift then "Подарить пропуск" else "Проверка покупки",def.Name..who.."\n"..cost.." R$ • Финальная цена в окне Roblox.","Продолжить",function()
     run(if gift then "Gift" else "Buy",k,recipient)
    end)
   end
@@ -242,7 +333,9 @@ local function rewards(w)
   local e=Instance.new("UIStroke",o);e.Color=C(c);e.Thickness=t;return e
  end
  local function strong(o,n)
-  o.Font=Enum.Font.GothamBlack;stroke(o,"211636",n);return o
+  o.Font=Enum.Font.GothamBold
+  if n>0 then stroke(o,"211636",math.min(n,1)) end
+  return o
  end
  local function lock(parent,x,y,l)
   local pad=rect(parent,"Lock",x-l*.5,y-l*.5,l,l)
@@ -254,15 +347,19 @@ local function rewards(w)
  end
  local h=panel.Size.Y.Offset
  local tight=h<485
- local sy=if tight then 49 else 76
- local bottom=if tight then 39 else 70
- local gap=if tight or w<620 then 9 else 17
- local total=h-sy-bottom
- local cw=math.floor((w*.72-gap*3)/3)
- local ch=(total-gap)/2
- content.Position=O(15,sy);content.Size=O(w,total);content.ClipsDescendants=false;content.ScrollingEnabled=false
+ local sy=80
+ local bottom=if tight then 38 else 54
+ local gap=if tight or w<620 then 8 else 14
+ local available=math.max(52,h-sy-bottom)
+ local narrow=w<460
+ local cols=if narrow then 2 else 3
+ local cw=math.floor(if narrow then (w-gap-6)/2 else (w*.72-gap*3-6)/3)
+ local ch=math.max(184,math.floor((available-gap-8)/2))
+ local total=if narrow then ch*4+gap*3 else ch*2+gap
+ content.Position=O(15,sy);content.Size=O(w,available)
+ content.ClipsDescendants=true;content.ScrollingEnabled=true
  local pillW=math.min(w*.26,202)
- local flame=rect(panel,"Streak",w-144-pillW,9,pillW,if tight then 31 else 43,"FFFFFF",.46)
+ local flame=rect(panel,"Streak",w-144-pillW,9,pillW,40,"FFFFFF",.46)
  P.gradient(flame,C("FFCB42"),C("FF5D17"),90);stroke(flame,"FFDC78",2)
  P.icon(flame,"Hype",S(.01,.04),S(.23,.9),nil)
  strong(label(flame,"Серия: "..streak.." дн.",pillW*.22,2,pillW*.73,flame.Size.Y.Offset-4,19,"FFFFFF",true),1.6)
@@ -271,33 +368,42 @@ local function rewards(w)
   local done=i<=streak
   local locked=not today and not done
   local mega=i==7
-  local x,y=(i-1)%3*(cw+gap),math.floor((i-1)/3)*(ch+gap)
-  if mega then x=3*(cw+gap);y=0 end
-  local width,height=if mega then w-x else cw,if mega then total else ch
+  local tomorrow=locked and i==streak+(if ready then 2 else 1)
+  local x,y=(i-1)%cols*(cw+gap),math.floor((i-1)/cols)*(ch+gap)
+  if mega and not narrow then x=3*(cw+gap);y=0 end
+  local width,height=if mega then w-x-6 else cw,if mega and not narrow then total else ch
+  x+=3;y+=4
+  if today then content:SetAttribute("TodayY",y-4) end
   local a,b=table.unpack(palette[i])
   local card=rect(content,"Day"..i,x,y,width,height,"FFFFFF",.098)
   local grad=P.gradient(card,C(a),C(b),74)
-  if locked then grad.Color=ColorSequence.new(C(a):Lerp(C("171431"),if mega then .16 else .32),C(b):Lerp(C("171431"),.42)) end
-  local border=stroke(card,if today then "FFFFFF" elseif done then "75FFC4" else a,if today then 4 else 2)
-  if today and not Gui.ReducedMotionEnabled then Motion:Create(border,TweenInfo.new(.86,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Color=C("FFE548")}):Play() end
-  local head=if mega then .105 else .165
-  strong(label(card,"День "..i,2,height*.018,width-4,height*head,if mega then 31 else 24,"FFFFFF",true),if tight then 1.4 else 2)
+  if locked then
+   local shade=if tomorrow then .1 elseif mega then .16 else .32
+   grad.Color=ColorSequence.new(C(a):Lerp(C("171431"),shade),C(b):Lerp(C("171431"),shade+.09))
+  end
+  stroke(card,if today then "FFF55D" elseif tomorrow then "B7F5FF" elseif done then "75FFC4" else a,if today then 4 else 2)
+  local date=os.date("!%d.%m",(day+i-streak-(if ready then 1 else 0))*86400)
+  local heading=if today then "СЕГОДНЯ" elseif tomorrow then "ЗАВТРА" else "День "..i
+  local room=width-(if locked then 26 else 8)
+  strong(label(card,heading,4,3,room,20,17,"FFFFFF",true),0)
+  label(card,date,4,23,room,15,12,"FFFFFF",true)
   if mega then
-   strong(label(card,"МЕГА НАГРАДА!",3,height*.128,width-6,height*.069,22,"FFF490",true),1.6)
+   strong(label(card,"МЕГА НАГРАДА!",3,39,width-6,18,16,"FFF490",true),1)
    for j=1,7 do
     local x1=.5+.4*math.cos(j*2.7);local y1=.39+.158*math.sin(j*2.7)
     label(card,"★",x1*width-11,y1*height-11,22,22,18,"FFF398",true)
    end
   end
-  local r=math.min(width*.8,height*(if mega then .31 else .37))
-  local cy=height*(if mega then .385 else .374)
+  local artTop=if mega then 59 else 39
+  local artBottom=height-54-(if mega then 46 else 32)
+  local r=math.max(16,math.min(width*.76,artBottom-artTop))
+  local cy=(artTop+artBottom)/2
   local art=rect(card,"Art",(width-r)/2,cy-r/2,r,r)
   if i==1 or i==3 then
    local img=Instance.new("ImageLabel");img.Size=S(1,1);img.BackgroundTransparency=1;img.ScaleType=Enum.ScaleType.Fit
    img.Image="rbxthumb://type=Asset&id=126599280576518&w=150&h=150";img.Parent=art
   elseif i==2 or i==5 or mega then
    local bottle=pot.Icon(art,if mega then 4 elseif i==5 then 3 else 2,.5,.5,1,1)
-   if mega and not Gui.ReducedMotionEnabled then Motion:Create(bottle,TweenInfo.new(1.6,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Rotation=-14,Position=S(.5,.46)}):Play() end
   elseif i==4 then P.icon(art,"Invite",S(0,0),S(1,1),nil)
   else
    local radio=rect(art,"Boombox",0,r*.26,r,.62*r,"171738",.13)
@@ -305,15 +411,16 @@ local function rewards(w)
    for _,z in {.06,.55} do local speaker=rect(radio,"Speaker",r*z,.13*r,.38*r,.38*r,"6C51FF",.5);stroke(speaker,"77F6FF",1.6);rect(speaker,"Bass",r*.09,r*.09,r*.2,r*.2,"181534",.5) end
    rect(art,"Strap",.21*r,.13*r,.58*r,.11*r,"202343",.4)
   end
-  if locked then
-   local veil=rect(art,"Veil",0,0,r,r,"181632",.48);veil.BackgroundTransparency=.49
-   lock(art,r*.5,r*.5,r*.64)
-  end
-  strong(label(card,t,4,height*.56,width-8,height*(if mega then .25 else .18),if mega then 21 else 18,"FFFFFF",true),if tight then 1 else 1.5)
-  local bh=math.min(54,height*(if mega then .128 else .206))
-  local buttonObj,l=button(card,if today then "Claim" else "Status",if today then "Получить!" elseif done then "Получено ✓" else "Заблокировано",width*.06,height-bh-height*.046,width*.88,bh,if today then "FFFFFF" elseif done then "147757" else "343253",if today then function() run("Daily") end else nil)
+  if locked then lock(card,width-13,14,16) end
+  strong(label(card,t,4,artBottom,width-8,height-53-artBottom,if mega then 16 else 15,"FFFFFF",true),0)
+  local bh=44
+  local caption=if today then "✓ Забрать" elseif done then "Получено ✓" elseif tomorrow then "Сохрани серию" else "День "..i
+  local buttonObj,l=button(card,if today then "Claim" else "Status",caption,5,height-bh-5,width-10,bh,if today then "FFFFFF" elseif done then "147757" else "343253",if today then function()
+   if screen.Enabled and current==0 and ModalStack.top()==root and not busy and not modal then run("Daily") end
+  end else nil)
+  buttonObj.Interactable=today
   l.UITextSizeConstraint.MaxTextSize=if today then 21 else 16
-  if today then P.gradient(buttonObj,C("AEFF36"),C("24C933"),90);strong(l,1.8);stroke(buttonObj,"286128",2)
+  if today then P.gradient(buttonObj,C("AEFF36"),C("24C933"),90);strong(l,0);l.TextColor3=C("102A28");stroke(buttonObj,"286128",2)
   else l.TextColor3=C(if done then "9EFFCE" else "EAE3FF") end
  end
  local footer=status
@@ -324,11 +431,11 @@ local function rewards(w)
    local now=math.floor(workspace:GetServerTimeNow())
    local left=(day+1)*86400-now
    if left<=0 then refresh();break end
-   footer.Text=if ready then "Ваша награда — Готова!" else string.format("Следующая награда через %02d:%02d:%02d",left//3600,left%3600//60,left%60)
+   footer.Text=if ready then "Сегодня • Забери награду, чтобы сохранить серию" else string.format("Следующая награда через %02d:%02d:%02d",left//3600,left%3600//60,left%60)
    task.wait(.5)
-  until not footer.Parent or not screen.Enabled or current~=0
+  until footer~=status or not footer.Parent or not screen.Enabled or current~=0
  end)
- return total-5
+ return total+8
 end
 local function roster(w)
  local y=6
@@ -370,7 +477,16 @@ local function category(w)
    end,true);y+=111
   end
  end
- local list=table.clone(shelf[current])
+ local list={}
+ local completed=pg:GetAttribute("FirstShowCompleted")==true
+ for _,k in shelf[current] do
+  if not completed and (k=="Starter" or k:match("^Cash[1-4]$")) then continue end
+ local d=Config.GamePasses[k] or Config.Products[k]
+ if d and Prices.mode(if gift then d.GiftId else d.Id,data)~="Off" and (not gift or d.GiftId~=nil) then table.insert(list,k) end
+ end
+ if #list==0 and not gift then
+  label(content,if not completed and current==4 then "Проведи первое шоу, чтобы открыть денежные пакеты" else "Сейчас нет доступных предложений",0,y,w,56,17,"BED4F0",true)
+ end
  local at=table.find(list,info or "")
  if at then table.remove(list,at);table.insert(list,1,info) end
  local cols=if w>=852 then 2 else 1
@@ -409,12 +525,15 @@ local function category(w)
   elseif idx then
    label(row,def.Name or k,tx,34,span,21,17,"E4EDFF")
    label(row,if payout then "+"..amount(payout) else "…",tx,55,span,37,32,"83FFCC")
-   label(row,"Мгновенно на баланс",tx,94,span,21,15,"FFFFFF")
+   local reference=if payout and goal>0 then string.format("≈ %.1f%% стоимости следующего улучшения",100*payout/goal) else "Мгновенно на баланс"
+   local detail=label(row,reference,tx,92,span,25,14,"FFFFFF")
+   detail.TextWrapped=true
+ valueLabel(row,k,def,tx,span,payout,badge,detail)
   else
    label(row,def.Name or k,tx,34,span,31,21,"FFFFFF")
    label(row,desc,tx,66,span,h-120,16,"E4EDFF")
   end
-  local giftable=not gift and (def.GiftId or table.find(shelf[5],k)) and Config.GamePasses[k]
+  local giftable=not gift and Config.GamePasses[k] and def.GiftId~=nil and Prices.mode(def.GiftId,data)~="Off"
   local bx=if cw<408 then 12 else tx
   local width=cw-bx-13
   if giftable then
@@ -451,32 +570,49 @@ render=function(keep)
  panel:ClearAllChildren()
  scale=Instance.new("UIScale");scale.Parent=panel
  local w,h,thin=layout()
+ if root.AbsoluteSize.X>0 and root.AbsoluteSize.Y>0 then
+  w=math.min(w,math.floor(root.AbsoluteSize.X)-10)
+  h=math.min(h,math.floor(root.AbsoluteSize.Y)-10)
+  scale.Scale=1
+  panel.Size=O(w,h)
+ end
+ local hud=pg:FindFirstChild("CelebaTycoonHUD")
+ local objective=label(panel,"",15,54,w-30,21,14,"B9D9FF",true)
+ if hud then api.bindGoal(hud,objective,"› ") end
  local daily=current==0
  if daily then
-  local t=label(panel,"Ежедневные награды",15,3,w-217-math.min(202,w*.26),if h<485 then 40 else 55,32,"FFFFFF")
-  local border=Instance.new("UIStroke",t);border.Color=C("130D28");border.Thickness=2
+  local t=label(panel,if w<500 then "Награды" else "Ежедневные награды",10,5,math.max(38,w-190-math.min(202,(w-31)*.26)),44,24,"FFFFFF")
+  t.Font=Enum.Font.GothamBold
  else
-  P.icon(panel,"Shop",O(13,9),O(41,41),nil)
-  label(panel,"Магазин",61,7,w-313,44,23)
+  if w>=390 then P.icon(panel,"Shop",O(13,9),O(41,41),nil) end
+  label(panel,"Магазин",if w>=390 then 61 else 6,6,math.max(40,w-(if w>=390 then 312 else 257)),44,21)
  end
  if not daily then
-  button(panel,"PotionBag","Зелья",w-250,11,80,34,"7145DC",function() require(script.Parent.PotionPanel).Open() end)
+  button(panel,"PotionBag","Зелья",w-247,5,78,46,"7145DC",function() if ModalStack.top()==root then require(script.Parent.PotionPanel).Open() end end)
  end
- button(panel,"Swap",if daily then "Магазин" else "Календарь",w-164,11,103,34,"36476A",function() current=if daily then 1 else 0;info=nil;target=nil;render() end)
- local quit,txt=button(panel,"Close","×",w-50,7,38,38,"F13658",close)
+ button(panel,"Swap",if daily then "Магазин" else "Календарь",w-163,5,103,46,"36476A",function()
+  if ModalStack.top()~=root or busy then return end
+  current=if daily then 1 else 0;info=nil;target=nil;finishArtist=nil;render()
+ end)
+ local quit,txt=button(panel,"Close","×",w-54,5,46,46,"F13658",function()
+  if ModalStack.top()==root then close() end
+ end)
  quit.UICorner.CornerRadius=UDim.new(1,0);txt.UITextSizeConstraint.MaxTextSize=28
- local top=58
+ local top=80
  if not daily then
   local bw=math.floor((w-48)/5)
   for n,a in tabs do
    local sel=n==current or (current==6 and n==5)
    local stacked=bw<139
    local title=if bw<194 then ({"Хиты","Пропуски","Бусты","Деньги","Подарки"})[n] else a
-   local b,l=button(panel,"Tab"..n,title,14+(n-1)*(bw+5),56,bw,50,if sel then colors[n] else "2A3953",function() current=n;target=nil;info=nil;finishArtist=nil;render() end,sel)
+   local b,l=button(panel,"Tab"..n,title,14+(n-1)*(bw+5),79,bw,50,if sel then colors[n] else "2A3953",function()
+    if ModalStack.top()~=root or busy then return end
+    current=n;target=nil;info=nil;finishArtist=nil;render()
+   end,sel)
    local pos=if stacked then O(math.floor((bw-25)/2),2) else O(10,11)
    P.icon(b,glyphs[n],pos,if stacked then O(25,25) else O(28,28),nil)
-   l.Font=Enum.Font.GothamBlack;l.TextWrapped=false
-   l.UITextSizeConstraint.MaxTextSize=18;l.UITextSizeConstraint.MinTextSize=13
+   l.Font=Enum.Font.GothamBold;l.TextWrapped=false
+   l.UITextSizeConstraint.MaxTextSize=18;l.UITextSizeConstraint.MinTextSize=8
    if stacked then
     l.Size=O(bw-3,20);l.Position=O(1,27)
    else
@@ -484,10 +620,10 @@ render=function(keep)
     l.TextXAlignment=Enum.TextXAlignment.Left
    end
    local npx=18
-   while npx>13 and game:GetService("TextService"):GetTextSize(title,npx,l.Font,Vector2.new(900,90)).X>l.Size.X.Offset-1 do npx-=1 end
+   while npx>8 and game:GetService("TextService"):GetTextSize(title,npx,l.Font,Vector2.new(900,90)).X>l.Size.X.Offset-1 do npx-=1 end
    l.TextSize=npx;l.UITextSizeConstraint.MinTextSize=npx
   end
-  top=114
+  top=136
  end
  content=Instance.new("ScrollingFrame");content.Name="Cards";content.BorderSizePixel=0;content.BackgroundTransparency=1
  content.Size=O(w-17,h-top-33);content.Position=O(15,top);content.ScrollBarThickness=4
@@ -498,12 +634,13 @@ render=function(keep)
  toast.Name="Response";toast.ZIndex=7;toast.BackgroundColor3=C("0B1428");toast.BackgroundTransparency=.04;toast.Visible=false;P.round(toast,.24)
  if not data then
   label(content,"Загружаем витрину…",0,21,cw,47,19,"C9DFFA",true)
-  button(content,"Retry","Обновить",cw/2-72,90,144,42,"35527D",refresh)
+  button(content,"Retry","Обновить",cw/2-72,90,144,46,"35527D",refresh)
   return
  end
  local endY=if daily then rewards(cw) elseif current==6 then roster(cw) else category(cw)
- content.CanvasSize=O(0,endY+5)
- content.CanvasPosition=Vector2.new(0,math.min(was,math.max(0,endY+5-(h-top-33))))
+ content.CanvasSize=O(0,endY+12)
+ local desired=if daily and not keep then content:GetAttribute("TodayY") or 0 else was
+ content.CanvasPosition=Vector2.new(0,math.clamp(desired,0,math.max(0,endY+12-content.Size.Y.Offset)))
  if daily then return end
  status.Text=if data.StudioTest then "STUDIO TEST  /  Без списания Robux" else "Перед покупкой проверь цену в окне Roblox"
 end
@@ -540,11 +677,11 @@ function api.Init(getter)
  root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
   if screen.Enabled and not modal then render(true) end
  end)
- Input.InputBegan:Connect(function(i,processed)
-  if not screen.Enabled or processed then return end
-  if i.KeyCode==Enum.KeyCode.Escape or i.KeyCode==Enum.KeyCode.ButtonB then
-   if modal then dismiss() else close() end
-  end
+ ModalStack.track(root,function()
+  if screen.Enabled and motionHost.Interactable then close() end
+ end,screen)
+ pg:GetAttributeChangedSignal("FirstShowCompleted"):Connect(function()
+  if screen.Enabled and not busy and not modal then render(true) end
  end)
  local revision=0
  user:GetAttributeChangedSignal("FestivalRevision"):Connect(function()

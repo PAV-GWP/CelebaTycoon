@@ -189,10 +189,15 @@ function UIController.Init()
 		Localization.DetectFromLocale(LocalizationService.RobloxLocaleId)
 	local lastVersion = 0
 	local currentState: any = nil
+	local function firstShowDone(s: any): boolean
+		return s ~= nil and ((s.OnboardingStep or 0) >= 4
+			or (s.Career ~= nil and s.Career.FirstShowCompleted == true))
+	end
 	local settingsState =
 		BentoControls.SettingsState(c2s.UpdateSettings, AudioController.ApplySettings)
 	local goalCollapsed = false
 	local introduced = false
+ local Arrival=require(script.Parent.IntroCutsceneController)
 	local tablet: TabletUI.TabletHandle
 	local settingsPanel: Frame
 	local isMobileMode = false
@@ -241,7 +246,10 @@ function UIController.Init()
 	nowLabel.Position = UDim2.fromOffset(42, 0)
 	nowLabel.BackgroundTransparency = 1
 	nowLabel.Font = Enum.Font.GothamBold
-	nowLabel.TextSize = 13
+	nowLabel.Name="LiveHeadline"
+ nowLabel.TextScaled=false
+ nowLabel.TextWrapped=false
+ nowLabel.TextSize=14
 	nowLabel.TextColor3 = PALETTE.TextLight
 	nowLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nowLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -930,6 +938,7 @@ function UIController.Init()
 			return
 		end
 		lastToggle = os.clock()
+		playerGui:SetAttribute("MoreOpen", false)
 		AudioController.PlaySfx("UiClick")
 		tablet.Toggle()
  end
@@ -961,8 +970,21 @@ function UIController.Init()
 		ConcertController.SetMobileLayout(isMobileMode)
   local w,h = screenGui.AbsoluteSize.X,screenGui.AbsoluteSize.Y
   local compact=h<475
-  keysBox.Visible = not isMobileMode and h>=730
-  leftHud.Size=UDim2.fromOffset(if isMobileMode then 238 else 278,if keysBox.Visible then 256 else 162)
+  local early=not firstShowDone(currentState)
+  keysBox.Visible=not early and not isMobileMode and h>=730
+  leftHud.Size=UDim2.fromOffset(if isMobileMode then 238 else 278,if early then 56 elseif keysBox.Visible then 256 else 162)
+  for _,part in {lvlBadge,levelLabel,xpRight,xpFill} do
+   local group:Instance=part
+   while group.Parent and group.Parent~=leftHud and group.Parent~=screenGui do
+    group=group.Parent :: Instance
+   end
+   if group.Parent==leftHud and group:IsA("GuiObject") and group~=cashCard then
+    group.Visible=not early
+   end
+  end
+  fans.Visible=not early
+  ratePill.Visible=not early
+  cashLabel.Size=UDim2.new(1,if early then -64 else -148,0,26)
   if compact then
    hudScales[1].Scale=math.clamp((h-148)/165,.52,.86)
    leftHud.AnchorPoint=Vector2.zero
@@ -1060,6 +1082,12 @@ function UIController.Init()
 	stroke(settingsPanel, PALETTE.Outline, 1.5, 0.25)
 
 	settingsState.mount(settingsPanel, true)
+ local closeSettings=settingsPanel:FindFirstChild("CloseSettings")
+ if closeSettings and closeSettings:IsA("TextButton") then closeSettings.Size=UDim2.fromOffset(88,40);closeSettings.Position=UDim2.fromOffset(189,234) end
+ local replayIntro=makeButton(settingsPanel,"ReplayIntro","▶  Посмотреть интро",UDim2.fromOffset(174,35),PALETTE.Blue,function()
+ settingsPanel.Visible=false;Arrival.Replay()
+ end)
+ replayIntro.ZIndex=21;replayIntro.Position=UDim2.fromOffset(8,236)
 	settingsState.bind(muteBtn, function(settings)
 		slash.Visible = settings.Muted or settings.MusicVolume == 0
 	end)
@@ -1067,7 +1095,7 @@ function UIController.Init()
 	-- ===== Offline Cash Modal =====
 	local offlineModal = Instance.new("Frame")
 	offlineModal.Name = "OfflineModal"
-	offlineModal.Size = UDim2.fromOffset(300, 144)
+	offlineModal.Size = UDim2.fromOffset(300, 242)
 	offlineModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	offlineModal.Position = UDim2.fromScale(0.5, 0.45)
 	offlineModal.BackgroundColor3 = PALETTE.White
@@ -1078,7 +1106,7 @@ function UIController.Init()
 	stroke(offlineModal, PALETTE.Outline, 1)
 
 	local offlineTitle = Instance.new("TextLabel")
-	offlineTitle.Size = UDim2.new(1, -24, 0, 58)
+	offlineTitle.Size = UDim2.new(1, -24, 0, 151)
 	offlineTitle.Position = UDim2.fromOffset(12, 14)
 	offlineTitle.BackgroundTransparency = 1
 	offlineTitle.TextColor3 = PALETTE.Green
@@ -1096,9 +1124,11 @@ function UIController.Init()
 		PALETTE.Green,
 		function()
 			c2s.ClaimOfflineCash:FireServer()
+            offlineModal.Visible=false
+            tablet.OpenTab("Music")
 		end
 	)
-	offlineClaimBtn.Position = UDim2.fromOffset(12, 82)
+	offlineClaimBtn.Position = UDim2.fromOffset(12, 176)
  if script.Parent:FindFirstChild("FestivalPanels") then
   offlineClaimBtn.Size=UDim2.fromOffset(132,48)
   local twice=makeButton(offlineModal,"OfflineDouble","Забрать ×2 →",UDim2.fromOffset(132,48),PALETTE.Blue,function()
@@ -1106,7 +1136,9 @@ function UIController.Init()
    local channel=playerGui:FindFirstChild("FestivalAction")
    if channel and channel:IsA("BindableEvent") then channel:Fire("OfflineDouble") end
   end)
-  twice.Position=UDim2.fromOffset(156,82)
+  twice.Position=UDim2.fromOffset(156,176)
+ local sale=require(ReplicatedStorage.Shared.Config.MonetizationConfig)
+ twice.Visible=game:GetService("RunService"):IsStudio() or (sale.EnableRealPurchases and sale.Products.OfflineDouble.Id>0)
  end
 	backstage = require(script.Parent.Backstage)(
 		screenGui,
@@ -1146,14 +1178,172 @@ function UIController.Init()
   AudioController.PlaySfx("LevelUp")
   task.delay(1.55,function() celebration:Destroy() end)
  end)
+ Arrival.Init(remotesFolder:WaitForChild("Career"),function()return currentState end,function()
+ if ConcertController.IsActive() or player:GetAttribute("ObbyRunning") then return false end
+ if tablet.IsOpen() then tablet.SetOpen(false) end
+ settingsPanel.Visible=false;backstage.exit()
+ return true
+ end,function()
+ if currentState then
+ OnboardingController.UpdateWorldHighlight(currentState)
+ if not introduced and currentState.OnboardingStep==0 then introduced=true;showToast(if lang=="RU" then "Собери оборудование для первого шоу." else "Find the gear for your first show.",PALETTE.Gold) end
+ end
+ end)
  local nextTillNotice=0
+ local renderWallet:(any,any)->()
+ do
+  local detail=Instance.new("TextLabel")
+  detail.Name="WalletBreakdown"
+  detail.BackgroundColor3=PALETTE.Capsule
+  detail.BackgroundTransparency=.05
+  detail.BorderSizePixel=0
+  detail.Position=UDim2.new(0,5,1,-26)
+  detail.Size=UDim2.new(1,-10,0,23)
+  detail.Font=Enum.Font.GothamBold
+  detail.TextScaled=true
+  detail.TextWrapped=false
+  detail.TextColor3=PALETTE.GreenText
+  detail.ZIndex=math.max(8,cashLabel.ZIndex+1)
+  detail.Visible=false
+  detail.Parent=cashCard
+  corner(detail,7)
+  Instance.new("UITextSizeConstraint",detail).MaxTextSize=13
+  local serial=0
+  local sampledAt=os.clock()
+  local previousContract=""
+  local contractAt=-math.huge
+  renderWallet=function(before:any,after:any)
+   local now=os.clock()
+   local elapsed=math.max(0,now-sampledAt)
+   sampledAt=now
+   if not before then return end
+   local delta=after.Cash-before.Cash
+   local ru=lang=="RU"
+   local signed=before.OwnedCelebs.twelve_twelve==nil and after.OwnedCelebs.twelve_twelve~=nil
+   local parts:{string}={}
+   local remaining=delta
+   local function add(reason:string,amount:number)
+    if amount==0 then return end
+    table.insert(parts,reason..(if amount<0 then " −$" else " +$")..tostring(math.abs(amount)))
+    remaining-=amount
+   end
+   if signed then
+    add(if ru then "Контракт" else "Contract",-100)
+   end
+   local earnedLevels:{number}={}
+   local unclaimedTotal=0
+   local claimedBefore=before.ClaimedLevels or {}
+   local claimedAfter=after.ClaimedLevels or {}
+   local highest=math.min(after.ManagerLevel,LevelConfig.MaxLevel)
+   for level=2,highest do
+    local key=tostring(level)
+    local reward=LevelConfig.List[level].CashReward
+    if claimedAfter[key] and not claimedBefore[key] then
+     add((if ru then "Ур. " else "Lv. ")..level,reward)
+    elseif level>before.ManagerLevel and not claimedAfter[key] then
+     table.insert(earnedLevels,level)
+     unclaimedTotal+=reward
+    end
+   end
+   if unclaimedTotal>0 and remaining==unclaimedTotal then
+    for _,level in earnedLevels do
+     add((if ru then "Ур. " else "Lv. ")..level,LevelConfig.List[level].CashReward)
+    end
+   end
+   if delta==0 and (#parts<2 or remaining~=0) then return end
+   local crates=0
+   for id,cleared in (after.TrashCleared or {}) do
+    if cleared and not (before.TrashCleared or {})[id] then crates+=1 end
+   end
+   if crates>0 and remaining>=50*crates then
+    add(if ru then "Реквизит" else "Props",50*crates)
+   end
+   local collected=math.floor(before.RegisterCash)-math.floor(after.RegisterCash)
+   if collected>0 and remaining>=collected then
+    add(if ru then "Касса" else "Register",collected)
+   end
+   local offline=(before.PendingOfflineCash or 0)-(after.PendingOfflineCash or 0)
+   if offline>0 and remaining>=offline then
+    add(if ru then "Офлайн" else "Offline",offline)
+   end
+   local daily=after.DailyRewards and before.DailyRewards
+    and after.DailyRewards.LastClaimDay~=before.DailyRewards.LastClaimDay
+   local purchased=#(after.Career.Items or {})>#(before.Career.Items or {})
+   local upgraded=false
+   for branch,value in (after.Upgrades or {}) do
+    if value>((before.Upgrades or {})[branch] or 0) then upgraded=true;break end
+   end
+   local otherContract=false
+   for id in after.OwnedCelebs do
+    if id~="twelve_twelve" and before.OwnedCelebs[id]==nil then otherContract=true;break end
+   end
+   local rate=math.max(before.PassivePerSec or 0,after.PassivePerSec or 0)
+   if #parts==0 and delta>0 and not daily and not purchased and not upgraded
+    and not otherContract and rate>0 and delta<=math.ceil(rate*(elapsed+1)) then return end
+   if remaining~=0 then
+    local reason=if ru then "Доход" else "Income"
+    if remaining<0 then
+     if otherContract then reason=if ru then "Контракт" else "Contract"
+     elseif purchased then reason=if ru then "Декор" else "Decor"
+     elseif upgraded then reason=if ru then "Улучшение" else "Upgrade"
+     else reason=if ru then "Расход" else "Spent" end
+    elseif daily then
+     reason=if ru then "Награда дня" else "Daily reward"
+    elseif #parts>0 then
+     reason=if ru then "Прочее" else "Other"
+    end
+    add(reason,remaining)
+   end
+   if #parts==0 then return end
+   if signed and #parts==1 then
+    previousContract=parts[1]
+    contractAt=now
+   elseif not signed and now-contractAt<=1.5 and previousContract~=""
+    and (after.ManagerLevel>before.ManagerLevel or string.find(parts[1],if ru then "Ур. " else "Lv. ",1,true)==1) then
+    table.insert(parts,1,previousContract)
+    previousContract=""
+   else
+    previousContract=""
+   end
+   serial+=1
+   local token=serial
+   detail.Text=table.concat(parts," · ")
+   detail.TextColor3=if delta<0 then PALETTE.AmberText else PALETTE.GreenText
+   detail.TextTransparency=0
+   detail.Visible=true
+   task.delay(3.5,function()
+    if token==serial and detail.Parent then detail.Visible=false end
+   end)
+  end
+ end
+ local ModalStack=require(script.Parent.FestivalPanels).ModalStack
+ local function syncHUD()
+  local live=ConcertController.IsActive()
+  local hidden=ModalStack.top()~=nil or tablet.IsOpen() or tablet.Root.Visible
+   or screenGui:GetAttribute("FocusMenu")==true or playerGui:GetAttribute("FestivalModal")==true
+  local compactShow=live and (screenGui.AbsoluteSize.Y<495 or screenGui.AbsoluteSize.X<820)
+  leftHud.Visible=not hidden and not compactShow
+  goalCard.Visible=not hidden and not live
+  nowPill.Visible=not hidden
+  if hidden and playerGui:GetAttribute("MoreOpen")==true then playerGui:SetAttribute("MoreOpen",false) end
+ end
  local function renderState(state: any)
   local prior=currentState
   player:SetAttribute("AutoBeat",state.Passes and state.Passes.AutoBeat==true and state.Automation and state.Automation.AutoBeat==true or false)
 		currentState = state
 		backstage.sync(state)
+ Arrival.Sync(state)
 		local settings = settingsState.hydrate(state.Settings)
 		lang = if settings.Language == "EN" then "EN" else "RU"
+        Localization.SetLanguage(lang,playerGui :: PlayerGui)
+		local quest=state.Quest
+		local goal=if quest and quest.Id~="all_done" then (if lang=="RU" then quest.TitleRu else quest.TitleEn) else ""
+		screenGui:SetAttribute("CompactGoal",goal or "")
+		playerGui:SetAttribute("FirstShowCompleted",firstShowDone(state))
+		if not prior or firstShowDone(prior) ~= firstShowDone(state) then
+			applyResponsiveLayout()
+		end
+		renderWallet(prior, state)
 
 		if prior and hasTablet(state) then
          local function notice(ru:string,en:string,tab:TabletUI.TabId)
@@ -1169,7 +1359,7 @@ function UIController.Init()
               break
           end
          end
-         if prior.OnboardingStep<4 and state.OnboardingStep>=4 then
+         if not firstShowDone(prior) and firstShowDone(state) then
           notice("Больше мест — больше выручка шоу","More seats raise ticket revenue","Venue")
          end
          if state.RegisterCash>0 and os.clock()>=nextTillNotice and (prior.RegisterCash==0 or (prior.Cash+prior.RegisterCash<state.NextGoalCost and state.Cash+state.RegisterCash>=state.NextGoalCost)) then
@@ -1240,7 +1430,7 @@ function UIController.Init()
 					then "ПЛАНШЕТ → АРТИСТЫ"
 					else "TABLET → ARTISTS"
 			elseif q.Id == "prep_venue" then
-				if not introduced and q.Progress == 0 then
+				if not introduced and not Arrival.Active() and q.Progress == 0 then
 					introduced = true
 					showToast(
 						if lang == "RU"
@@ -1320,19 +1510,34 @@ function UIController.Init()
              local eta=if info.Seconds and info.Seconds<=info.MaxTime then string.format("≈%d:%02d",math.floor(info.Seconds/60),info.Seconds%60) else (if lang=="RU" then "не достигнет" else "out of reach")
              offlineTitle.Text..=string.format(if lang=="RU" then "\nНачислено $%s · лимит $%s · %s" else "\nEarned $%s · cap $%s · %s",EconomyMath.formatNumber(info.Amount),EconomyMath.formatNumber(info.Limit),eta)
             end
-            offlineClaimBtn.Text = Localization.Get(lang, "BTN_CLAIM")
+            if info then
+            local lines={}
+            for _, artist in CelebConfig.List do
+                local delta=(info.ListenerDeltas or {})[artist.Id]
+                if delta and delta>0 then table.insert(lines,Localization.Get(lang,artist.NameKey).." +"..EconomyMath.formatNumber(delta)) end
+            end
+            offlineTitle.Text..="\n"..(if lang=="RU" then "Слушатели: " else "Listeners: ")..(if #lines>0 then table.concat(lines,", ") else "+0")
+            offlineTitle.Text..="\n"..(if lang=="RU" then "Готово к релизу: " else "Ready for release: ")..tostring(info.ReadyCount or 0)
+          end
+          offlineClaimBtn.Text = if lang=="RU" then "Забрать и в студию" else "Claim & open studio"
 		end
 
-		OnboardingController.UpdateWorldHighlight(state)
+		if not Arrival.Active() then OnboardingController.UpdateWorldHighlight(state) end
 		tablet.UpdateState(state, lang)
 		applyResponsiveLayout()
+		syncHUD()
 	end
 
 	-- Хоткеи ПК: F (планшет), C (концерт), M (mute), 1–4 в мини-игре — TAB свободен для лидерборда!
 	UserInputService.InputBegan:Connect(function(input: InputObject, gpe: boolean)
+  if (input.KeyCode==Enum.KeyCode.Escape or input.KeyCode==Enum.KeyCode.ButtonB) and not UserInputService:GetFocusedTextBox() then
+   if ModalStack.back() then return end
+  end
   if gpe or playerGui:GetAttribute("FestivalModal") then
 			return
 		end
+		local top=ModalStack.top()
+		if top and (top~=tablet.Root or input.KeyCode~=Enum.KeyCode.F) then return end
 		if input.KeyCode==Enum.KeyCode.J and game:GetService("RunService"):IsStudio()
    and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
    and not UserInputService:GetFocusedTextBox() and not tablet.IsOpen() then
@@ -1352,7 +1557,21 @@ function UIController.Init()
  Prism.observeOpen(settingsPanel)
  Prism.observeOpen(offlineModal)
  screenGui.Parent = playerGui
-	applyResponsiveLayout()
+ ModalStack.track(tablet.Root,function() tablet.SetOpen(false) end,nil)
+ ModalStack.track(settingsPanel,function() settingsPanel.Visible=false end,nil)
+ ModalStack.track(offlineModal,function() offlineModal.Visible=false end,nil)
+ local stackChanged=ModalStack.Changed:Connect(syncHUD)
+ local festivalChanged=playerGui:GetAttributeChangedSignal("FestivalModal"):Connect(syncHUD)
+ screenGui:GetAttributeChangedSignal("FocusMenu"):Connect(syncHUD)
+ screenGui.Destroying:Connect(function()
+  stackChanged:Disconnect()
+  festivalChanged:Disconnect()
+ end)
+ Prism.observeOpen(leftHud)
+ Prism.observeOpen(goalCard)
+ Prism.observeOpen(nowPill)
+ applyResponsiveLayout()
+ syncHUD()
 
 	-- Live HUD
 	task.spawn(function()
@@ -1360,12 +1579,10 @@ function UIController.Init()
         local prompts=game:GetService("ProximityPromptService")
         local restorePrompts=false
 		while screenGui.Parent do
-			task.wait(0.2)
+			task.wait(0.075)
 			local t = os.clock()
 			local live = ConcertController.IsActive()
-            local compactShow=live and (screenGui.AbsoluteSize.Y<495 or screenGui.AbsoluteSize.X<820)
-            leftHud.Visible=not compactShow
-            goalCard.Visible=not live
+            syncHUD()
 
 
 
@@ -1386,54 +1603,36 @@ function UIController.Init()
 
 
 
-			for idx, bar in eqBars do
-				local h = if live
-					then 6 + math.abs(math.sin(t * 9 + idx * 1.4)) * 13
-					else 5 + idx * 2
-				bar.Size = UDim2.fromOffset(4, math.floor(h))
-				bar.BackgroundColor3 = if live then PALETTE.Gold else PALETTE.Green
-			end
+			local status=AudioController.GetHudStatus()
+ local own=live and not (status.InsideAnyPlot and not status.InsideOwnPlot)
+ local playing=own or status.IsLive
+ local quiet=not live and not firstShowDone(currentState)
+ for idx,bar in eqBars do
+ bar.Visible=not quiet
+ local wave=math.abs(math.sin(t*7+idx*1.35))
+ local pulse=playing and not game.GuiService.ReducedMotionEnabled
+ bar.Size=UDim2.fromOffset(4,if pulse then math.floor(5+wave*14) else 5+idx*2)
+ bar.BackgroundColor3=if pulse then PALETTE.Green:Lerp(PALETTE.Gold,wave*.92) else PALETTE.Green
+ end
+ if quiet then
+ nowLabel.Text=if lang=="RU" then "Настройки" else "Settings"
+ elseif playing then
+ local id=if status.IsLive then status.ArtistId else (currentState and currentState.ActiveStageCeleb or "")
+ local def=CelebConfig.ById[id]
+ local artist=if def then Localization.Get(lang,def.NameKey) else (if id~="" then id else Brand.CityNameEn)
+ local deadline=if own then ConcertController.GetEndsAt() else status.EndTime
+ local left=math.max(0,math.ceil(deadline-Workspace:GetServerTimeNow()))
+   nowLabel.Text=string.format("LIVE • %d:%02d | %s",math.floor(left/60),left%60,artist)
+ else
+ nowLabel.Text=if status.InsideAnyPlot then (if lang=="RU" then "Сцена свободна" else "Stage empty") else Brand.CityNameEn
+ end
+ local width=math.min(if playing and not quiet then 354 else 296,math.max(1,screenGui.AbsoluteSize.X-16))
+  nowPill.Size=UDim2.fromOffset(width,46)
+  nowLabel.TextSize=if playing then math.clamp(math.floor((width-133)/math.max(1,utf8.len(nowLabel.Text) or 42)*1.46),8,14) else 14
+ end
+ end)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-			-- Строгая синхронизация верхней капсулы с AudioZoneController!
-			local status = AudioController.GetHudStatus()
-			if live and currentState then
-                local left=math.max(0,math.ceil(ConcertController.GetEndsAt()-Workspace:GetServerTimeNow()))
-                nowLabel.TextScaled=true
-                nowLabel.Text=string.format(if lang=="RU" then "0:%02d · зал %s · слуш. %s" else "0:%02d · seats %s · fans %s",left,ConcertController.GetSeats(),EconomyMath.formatNumber(currentState.Music.Fans))
-            elseif status.IsLive and status.ArtistId ~= "" then
-                nowLabel.TextScaled=false
-				local liveDef = CelebConfig.ById[status.ArtistId]
-				local artistName = if liveDef
-					then ((if lang=="RU" then (liveDef :: any).NameRu else (liveDef :: any).NameEn) or Localization.Get(lang, liveDef.NameKey))
-					else status.ArtistId
-				local left = math.max(0, math.ceil(status.EndTime - Workspace:GetServerTimeNow()))
-				nowLabel.Text = string.format("LIVE • 0:%02d | %s", left, artistName)
-			elseif status.InsideAnyPlot then
-                nowLabel.TextScaled=false
-				nowLabel.Text = if lang == "RU"
-					then "Сцена свободна"
-					else "Stage empty"
-			else
-				nowLabel.TextScaled=false
-                nowLabel.Text = if lang == "RU" then Brand.CityNameRu else Brand.CityNameEn
-			end
-		end
-	end)
-
-	stateSync.OnClientEvent:Connect(function(snapshot: any)
+ stateSync.OnClientEvent:Connect(function(snapshot: any)
 		if type(snapshot) ~= "table" or type(snapshot.Version) ~= "number" then
 			return
 		end

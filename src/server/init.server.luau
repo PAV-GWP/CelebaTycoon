@@ -144,7 +144,7 @@ bind(Remotes.C2S.SignCeleb, function(player: Player, rawCelebId: unknown)
 end)
 
 bind(Remotes.C2S.MusicAction, function(player: Player, op: unknown, id: unknown, slot: unknown, expected: unknown)
-	local index = Validation.IsPositiveInt(slot)
+ local index = Validation.IsPositiveInt(slot)
 	if
 		index
 		and index <= (if op=="Upgrade" then #Streaming.Prices else CelebConfig.MaxTracksPerCeleb)
@@ -299,7 +299,38 @@ local function previewArena(player:Player)
  PlotService.ApplyProfileVisuals(player,p)
  EconomyService.PushState(player,true)
 end
+local lastShopCheck:{[Player]:number}=setmetatable({}, {__mode="k"})
+local function testShop(player:Player)
+ if not RunService:IsStudio() then return end
+ local now=os.clock()
+ if now-(lastShopCheck[player] or -math.huge)<0.5 then return end
+ lastShopCheck[player]=now
+ local ran,passed,details=pcall(MonetizationService.SelfCheck)
+ if ran and passed then
+  print("[Studio /testshop] PASS | "..details)
+ else
+  warn("[Studio /testshop] FAIL | "..tostring(if ran then details else passed))
+ end
+end
 if RunService:IsStudio() then
+ local shopCommand=Instance.new("TextChatCommand")
+ shopCommand.Name="StudioShopCheck"
+ shopCommand.PrimaryAlias="/testshop"
+ shopCommand.Triggered:Connect(function(source:TextSource)
+  local player=Players:GetPlayerByUserId(source.UserId)
+  if player then testShop(player) end
+ end)
+ shopCommand.Parent=TextChatService
+ local localCheck=Instance.new("RemoteEvent")
+ localCheck.Name="StudioShopSelfCheck"
+ localCheck.OnServerEvent:Connect(testShop)
+ localCheck.Parent=ReplicatedStorage
+ local introCommand=Instance.new("TextChatCommand")
+ introCommand.Name="StudioIntroReplay";introCommand.PrimaryAlias="/intro";introCommand.Parent=TextChatService
+ introCommand.Triggered:Connect(function(source)
+ local pl=source and Players:GetPlayerByUserId(source.UserId)
+ if pl then pl:SetAttribute("ReplayArrival",(pl:GetAttribute("ReplayArrival") or 0)+1) end
+ end)
  local previewKey=Instance.new("RemoteEvent")
  previewKey.Name="StudioLocalArena"
  previewKey.OnServerEvent:Connect(function(player)
@@ -345,7 +376,8 @@ local function onPlayerAdded(player: Player)
 	if RunService:IsStudio() then
 		links[2] = player.Chatted:Connect(function(msg: string)
 			local norm = string.gsub(string.lower(msg), "%s+", "")
-			if norm=="/arena15" then previewArena(player) elseif norm == "/rich" or norm == "/testrich" then
+			if norm=="/testshop" then testShop(player) return end
+			if norm=="/intro" then player:SetAttribute("ReplayArrival",(player:GetAttribute("ReplayArrival") or 0)+1) elseif norm=="/arena15" then previewArena(player) elseif norm == "/rich" or norm == "/testrich" then
 				pushStudioTestResources(player)
 			end
 		end)

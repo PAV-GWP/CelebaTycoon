@@ -13,6 +13,13 @@
       },
       "$ignoreUnknownInstances": true
     },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "LoadSoundMasters": {
+        "$path": "src/storage/LoadSoundMasters.luau"
+      },
+      "$ignoreUnknownInstances": true
+    },
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "Server": {

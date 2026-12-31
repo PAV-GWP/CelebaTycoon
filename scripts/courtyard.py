@@ -4,7 +4,7 @@ import base64, re, sys, subprocess, tempfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
-# Use the Studio-saved map, including the local wardrobe and four new modules.
+# Use the Studio-saved map, including the local wardrobe and Studio audio helper.
 original = Path("CourtyardCareer.rbxlx")
 data = original.read_bytes()
 assert b'>NpcWardrobe<' in data, "Missing Music City NPC assets"
@@ -60,7 +60,7 @@ if "--qa" in sys.argv:
     qa = Path("scripts/tests/courtyard_studio.luau").read_text(encoding="utf8")
     target[root] = cls, script+"\nif RunService:IsStudio() and game.GameId==0 then\nlocal test=(function()\n"+qa+"\nend)()\ntest(script)\nend\n"
 before = index(data)
-assert len(before)==99 and before.keys()==target.keys()
+assert len(before)==106 and before.keys()==target.keys()
 sources = {}
 for k,(cls,src) in before.items():
     assert target[k][0]==cls
